@@ -1,0 +1,23 @@
+{
+  "name": "saintgits-fps",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Browser FPS set on the Saintgits College campus, built with three.js",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "dev": "node tools/build-dev.mjs",
+    "start": "node tools/serve.mjs",
+    "test": "node tools/ptest.mjs && node tools/aitest.mjs",
+    "bake": "node tools/bake.mjs nav && node tools/bake.mjs ao && node tools/bake.mjs roof"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1"
+  }
+}

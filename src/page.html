@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#5a121d">
+<title>Saintgits FPS</title>
+<style>
+/*FONTS*/
+:root{--board:#5e131e;--board2:#480d16;--chalk:#f6f1e6;--bus:#f3b61f;--ink:#17120f;--red:#ff5436;--sky:#7fd0ff;--u:clamp(12px,1.02vw + .52vh,19px);--c:"Barlow Condensed","Arial Narrow",sans-serif;--b:"Barlow","Segoe UI",sans-serif}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#1a1512;color:var(--chalk);font:400 16px/1.45 var(--b);-webkit-user-select:none;user-select:none;touch-action:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+[hidden]{display:none!important}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:3px solid var(--bus);outline-offset:2px}
+#fade{position:fixed;inset:0;background:#0d0a08;opacity:0;pointer-events:none;transition:opacity .55s}
+
+/* signboard: menu, pause, results share it */
+.board{position:fixed;inset:0 auto 0 0;width:min(470px,100vw);background:var(--board);display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#ffffff55 transparent;z-index:20}
+.board::before{content:"";position:absolute;inset:12px;border:1px solid #f6f1e64d;pointer-events:none;min-height:calc(100% - 24px)}
+.in{position:relative;padding:38px 38px 30px;display:flex;flex-direction:column;gap:22px;min-height:100%}
+h1,h2,h3{font-family:var(--c);font-weight:700;line-height:.92;letter-spacing:-.005em}
+h1{font-size:clamp(54px,11.2vh,92px);line-height:.84}
+h2{font-size:46px}
+.lede{font-size:18px;line-height:1.38;max-width:33ch;color:#f6f1e6e0}
+.modes{display:flex;flex-direction:column;border-top:1px solid #f6f1e63d}
+.modes button{display:block;width:100%;text-align:left;padding:11px 14px 12px;border-bottom:1px solid #f6f1e63d;transition:background .15s}
+.modes button b{display:block;font:600 25px/1.05 var(--c)}
+.modes button span{display:block;font-size:15px;line-height:1.35;color:#f6f1e6c4;margin-top:3px}
+.modes button:hover{background:#ffffff14}
+.modes button[aria-checked=true]{background:var(--chalk);color:var(--board2)}
+.modes button[aria-checked=true] span{color:#480d16cc}
+.pair{display:grid;grid-template-columns:88px 1fr;gap:10px 14px;align-items:center}
+.pair>label,.pair>span.l{font-size:15px;color:#f6f1e6cc}
+.seg{display:flex;border:1px solid #f6f1e659}
+.seg button{flex:1;padding:7px 4px 8px;font:500 18px/1.1 var(--c)}
+.seg button+button{border-left:1px solid #f6f1e659}
+.seg button:hover{background:#ffffff14}
+.seg button[aria-checked=true]{background:var(--chalk);color:var(--board2);font-weight:600}
+.go{background:var(--bus);color:var(--ink);font:700 28px/1 var(--c);padding:16px 20px 17px;width:100%;transition:background .15s}
+.go:hover{background:#ffcb4b}.go:active{background:#dca012}.go[disabled]{background:#f6f1e633;color:#f6f1e6aa;cursor:default}
+.links{display:flex;gap:22px;flex-wrap:wrap}
+.links button{font:500 19px/1 var(--c);padding:8px 0;border-bottom:1px solid #f6f1e666}
+.links button:hover{color:var(--bus);border-color:var(--bus)}
+.foot{margin-top:auto;font-size:13px;line-height:1.45;color:#f6f1e6b3}
+.bar{height:6px;background:#f6f1e62e}.bar i{display:block;height:100%;width:0;background:var(--bus);transition:width .25s}
+#cap{position:fixed;right:30px;bottom:26px;font:600 30px/1 var(--c);text-shadow:0 1px 14px #000a,0 1px 2px #000c;z-index:4;transition:opacity .5s}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:15.5px;align-items:baseline}
+.keys kbd{font:600 17px/1 var(--c);white-space:nowrap;color:var(--bus)}
+.set{display:grid;grid-template-columns:118px 1fr 44px;gap:13px 12px;align-items:center;font-size:15.5px}
+.set output{text-align:right;font:600 18px/1 var(--c)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:3px;background:#f6f1e680}
+input[type=range]::-moz-range-track{height:3px;background:#f6f1e680}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:20px;margin-top:-8.5px;background:var(--bus)}
+input[type=range]::-moz-range-thumb{width:12px;height:20px;border:0;border-radius:0;background:var(--bus)}
+.chk{grid-column:1/-1;display:flex;gap:10px 24px;flex-wrap:wrap}.chk label{display:flex;gap:9px;align-items:center;cursor:pointer}.chk input{width:18px;height:18px;accent-color:var(--bus)}
+table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border-bottom:1px solid #f6f1e633}td:last-child{text-align:right;font:600 23px/1 var(--c)}
+
+/* heads-up display */
+#hud{position:fixed;inset:0;pointer-events:none;font-family:var(--c);font-size:var(--u);text-shadow:0 0 .35em #0009,0 1px 2px #000b;z-index:5;transition:opacity .3s}
+#hud>*{position:absolute}
+#x{left:50%;top:50%;width:0;height:0}
+#x i{position:absolute;background:#fff;box-shadow:0 0 0 1px #0007}
+#x .h{width:9px;height:2px;top:-1px}#x .v{width:2px;height:9px;left:-1px}
+#x .d{width:3px;height:3px;left:-1.5px;top:-1.5px}
+#x .r{width:6px;height:6px;left:-3px;top:-3px;border-radius:50%;background:#ff4a30;box-shadow:0 0 7px 3px #ff3a24aa}
+#hm{left:50%;top:50%;width:0;height:0;opacity:0}
+#hm i{position:absolute;width:11px;height:2px;background:#fff;left:-5.5px;top:-1px;box-shadow:0 0 0 1px #0006}
+#hm.k i{background:var(--red)}#hm.c i{background:var(--bus)}
+#scope{inset:0;display:none;background:radial-gradient(circle at 50% 50%,transparent 0 41.6vh,#050505 42vh 100%)}
+#scope::before,#scope::after{content:"";position:absolute;background:#0b0b0bd9}
+#scope::before{left:50%;top:8vh;bottom:8vh;width:1.5px;margin-left:-.75px}#scope::after{top:50%;left:calc(50% - 42vh);width:84vh;height:1.5px;margin-top:-.75px}
+#scope b{position:absolute;left:50%;height:1.5px;background:#0b0b0bd9;transform:translateX(-50%)}
+#hurt{inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 42%,#8c0f0acc 112%)}
+#low{inset:0;opacity:0;box-shadow:inset 0 0 22vh 3vh #7a0c08}
+.dir{left:50%;top:50%;width:0;height:0;opacity:0}
+.dir::before{content:"";position:absolute;left:-7vh;top:-21vh;width:14vh;height:5vh;background:radial-gradient(ellipse 50% 60% at 50% 100%,transparent 62%,#ff3d22 66%,#ff3d2200 100%);clip-path:polygon(0 0,100% 0,88% 100%,12% 100%)}
+#comp{left:50%;top:1.1em;transform:translateX(-50%);width:27em;height:2.3em}
+#boss{left:50%;top:4.4em;transform:translateX(-50%);width:26em;text-align:center;font-weight:600;font-size:1.25em}
+#boss div{height:.42em;background:#0008;margin-top:.3em}#boss i{display:block;height:100%;background:var(--red)}
+#mini{left:1.4em;top:1.3em;width:12.2em}
+#mini canvas{width:12.2em;height:12.2em;display:block;box-shadow:0 0 0 2px #f6f1e6cc,0 2px 16px #0007}
+#zone{font-weight:600;font-size:1.45em;line-height:1;margin-top:.5em}
+#obj{right:1.5em;top:1.2em;text-align:right;max-width:19em}
+#obj .t{font-weight:700;font-size:1.75em;line-height:1}
+#obj .s{font-size:1.2em;line-height:1.2;margin-top:.22em;color:#f6f1e6e6}
+#obj .p{height:.36em;width:13em;background:#0008;margin:.5em 0 0 auto}#obj .p i{display:block;height:100%;background:var(--bus)}
+#score{font-weight:600;font-size:1.35em;margin-top:.4em;font-variant-numeric:tabular-nums}
+#score em{font-style:normal;color:var(--bus)}
+#feed{right:1.5em;top:11em;text-align:right;font-size:1.12em;font-weight:500;line-height:1.35}
+#feed div{transition:opacity .5s}#feed b{color:var(--bus);font-weight:600}
+#hp{left:1.5em;bottom:1.3em;display:flex;align-items:flex-end;gap:.7em}
+#hp .n{font-weight:700;font-size:3.7em;line-height:.76;font-variant-numeric:tabular-nums;min-width:1.45em}
+#hp .g{width:11.5em;padding-bottom:.1em}
+#hp .g div{height:.5em;background:#0009;margin-top:.3em}#hp .g i{display:block;height:100%;background:var(--chalk);transition:width .18s}#hp .g .a{height:.26em}#hp .g .a i{background:var(--sky)}
+#gun{right:1.5em;bottom:1.3em;text-align:right}
+#gun .m{font-weight:700;font-size:4.3em;line-height:.74;font-variant-numeric:tabular-nums}#gun .m small{font-size:.44em;font-weight:500;margin-left:.3em;color:#f6f1e6cc}
+#gun .m.e{color:var(--red)}
+#gun .w{font-weight:600;font-size:1.4em;line-height:1;margin-bottom:.55em}#gun .w span{font-weight:500;font-size:.78em;color:#f6f1e6bb;display:block;margin-top:.2em}
+#slots{display:flex;gap:.35em;justify-content:flex-end;margin-top:.75em;font-size:1.05em}
+#slots span{padding:.12em .5em .16em;background:#0007;color:#f6f1e6a8;text-shadow:none}#slots span.on{background:var(--chalk);color:var(--ink);font-weight:600}#slots span.n{background:none;color:var(--sky);font-weight:600;padding-right:0;text-shadow:0 1px 2px #000b}
+#say{left:50%;top:22%;transform:translateX(-50%);text-align:center;opacity:0;width:90vw}
+#say b{display:block;font-weight:700;font-size:3.5em;line-height:.95}#say span{display:block;font-size:1.45em;line-height:1.25;margin-top:.25em}
+#ask{left:50%;top:60%;transform:translateX(-50%);text-align:center;font-size:1.4em;font-weight:600}
+#ask kbd{font:700 1em/1 var(--c);background:var(--chalk);color:var(--ink);padding:.1em .42em .14em;margin-right:.35em;text-shadow:none}
+#ask div{height:.24em;background:#0008;margin-top:.35em}#ask i{display:block;height:100%;background:var(--bus)}
+#mark{left:0;top:0;text-align:center;font-weight:600;font-size:1.15em;line-height:1;will-change:transform}
+#mark svg{display:block;width:1.7em;height:1.7em;margin:0 auto .2em;filter:drop-shadow(0 1px 3px #000a)}
+#fps{left:50%;bottom:.5em;transform:translateX(-50%);font-size:1em;opacity:.8}
+#nolock{left:50%;bottom:7em;transform:translateX(-50%);text-align:center;font:500 1.05em/1.35 var(--b);background:#0009;padding:.6em 1em;max-width:36em;text-shadow:none}
+
+#map{position:fixed;inset:0;background:#15110ef2;z-index:12;display:flex;align-items:center;justify-content:center}
+#map canvas{height:min(94vh,calc(96vw*1.256));aspect-ratio:656/824;display:block}
+#map p{position:absolute;left:26px;top:22px;font:600 26px/1.1 var(--c);max-width:12em}#map p span{display:block;font:400 15px/1.4 var(--b);margin-top:8px;color:#f6f1e6cc}
+
+#touch{position:fixed;inset:0;z-index:6;touch-action:none}
+#touch .st{position:absolute;width:128px;height:128px;border-radius:50%;border:2px solid #f6f1e666;background:#0003;left:26px;bottom:96px}#touch .st i{position:absolute;left:39px;top:39px;width:46px;height:46px;border-radius:50%;background:#f6f1e6aa}
+#touch button{position:absolute;border-radius:50%;background:#0006;border:2px solid #f6f1e688;font:600 17px/1 var(--c);color:var(--chalk);touch-action:none}
+#touch button.on{background:#f6f1e6aa;color:var(--ink)}
+.tch #comp{width:16em}.tch #obj{right:132px;top:12px;max-width:15em}.tch #feed{display:none}.tch #slots{display:none}.tch #hp{left:26px;bottom:14px}.tch #hp .g{width:6em}.tch #gun{right:auto;left:calc(50% - 5em);bottom:14px;display:flex;align-items:flex-end;gap:.9em;flex-direction:row-reverse;text-align:left}.tch #gun .m{font-size:3.4em}.tch #gun .w{margin:0;font-size:1.2em}.tch #gun .w span{display:none}.tch #mini canvas{width:8em;height:8em}
+@media (max-width:640px){.in{padding:30px 26px 26px;gap:18px}#cap{display:none}#menu:not([data-sheet]){background:linear-gradient(#5e131e,#5e131eee)}}
+@media (max-height:700px){.in{gap:14px;padding-top:28px}.lede{font-size:16px}.modes button{padding:8px 12px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="-1" aria-label="Game view"></canvas>
+
+<div id="hud" hidden>
+  <div id="scope"><b style="top:58%;width:7vh"></b><b style="top:66%;width:5vh"></b><b style="top:74%;width:3.4vh"></b></div>
+  <div id="low"></div><div id="hurt"></div>
+  <div class="dir"></div><div class="dir"></div><div class="dir"></div><div class="dir"></div>
+  <div id="mark" hidden><svg viewBox="0 0 24 24"><path d="M12 1.5 22.5 12 12 22.5 1.5 12Z" fill="#17120f" stroke="#f3b61f" stroke-width="2.4"/><path d="M12 7.6 16.4 12 12 16.4 7.6 12Z" fill="#f3b61f"/></svg><span></span></div>
+  <div id="x"><i class="h"></i><i class="h"></i><i class="v"></i><i class="v"></i><i class="d"></i><i class="r"></i></div>
+  <div id="hm"><i style="transform:rotate(45deg) translateX(13px)"></i><i style="transform:rotate(135deg) translateX(13px)"></i><i style="transform:rotate(225deg) translateX(13px)"></i><i style="transform:rotate(315deg) translateX(13px)"></i></div>
+  <canvas id="comp"></canvas>
+  <div id="boss" hidden>Warden<div><i></i></div></div>
+  <div id="mini"><canvas width="244" height="244"></canvas><div id="zone"></div></div>
+  <div id="obj"><div class="t"></div><div class="s"></div><div class="p" hidden><i></i></div><div id="score"></div></div>
+  <div id="feed" aria-live="off"></div>
+  <div id="hp"><div class="n">100</div><div class="g"><div class="a"><i></i></div><div class="b"><i></i></div></div></div>
+  <div id="gun"><div class="w"></div><div class="m"></div><div id="slots"></div></div>
+  <div id="say" role="status"><b></b><span></span></div>
+  <div id="ask" hidden><span></span><div><i></i></div></div>
+  <div id="nolock" hidden></div>
+  <div id="fps" hidden></div>
+</div>
+
+<div id="map" hidden><canvas width="1312" height="1648"></canvas><p>Campus map<span></span></p></div>
+<div id="touch" hidden><div class="st"><i></i></div></div>
+<div id="cap"></div>
+<div id="fade"></div>
+
+<main class="board" id="menu"><div class="in">
+  <div><h1>Saintgits<br>FPS</h1></div>
+  <p class="lede">The tech-fest robots have gone rogue at Pathamuttom. Take the campus back.</p>
+  <div id="load"><div class="bar"><i></i></div><p style="margin-top:10px;font-size:15px" id="ltxt">Opening the gate</p></div>
+  <div id="main" hidden style="display:flex;flex-direction:column;gap:inherit">
+    <div class="modes" role="radiogroup" aria-label="Mode" id="mode">
+      <button role="radio" data-v="relay"><b>Relay run</b><span>Shut down six relays, gate to college ground. Then the Warden.</span></button>
+      <button role="radio" data-v="hold"><b>Hold out</b><span>Endless waves. How long can you keep the front lawn?</span></button>
+      <button role="radio" data-v="walk"><b>Walk the campus</b><span>No robots. Explore with your guns.</span></button>
+    </div>
+    <div class="pair">
+      <span class="l">Weather</span><div class="seg" role="radiogroup" aria-label="Weather" id="mood"><button role="radio" data-v="morning">Morning</button><button role="radio" data-v="evening">Evening</button><button role="radio" data-v="monsoon">Monsoon</button></div>
+      <span class="l">Difficulty</span><div class="seg" role="radiogroup" aria-label="Difficulty" id="diff"><button role="radio" data-v="easy">Easy</button><button role="radio" data-v="normal">Normal</button><button role="radio" data-v="hard">Hard</button></div>
+    </div>
+    <button class="go" id="play">Start</button>
+    <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Settings</button></div>
+  </div>
+  <p class="foot">Unofficial fan project, not affiliated with the college. Building outlines from OpenStreetMap contributors.</p>
+</div></main>
+
+<section class="board" id="pause" hidden><div class="in">
+  <h2>Paused</h2>
+  <button class="go" id="resume">Resume</button>
+  <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Settings</button><button id="again">Restart</button><button id="quit">Quit to menu</button></div>
+  <p class="lede" id="ptip"></p>
+</div></section>
+
+<section class="board" id="end" hidden><div class="in">
+  <h2 id="etitle"></h2><p class="lede" id="etext"></p>
+  <table><tbody id="stats"></tbody></table>
+  <button class="go" id="retry">Try again</button>
+  <div class="links"><button id="equit">Quit to menu</button></div>
+</div></section>
+
+<section class="board" id="keys" hidden><div class="in">
+  <h2>Controls</h2>
+  <div class="keys">
+    <kbd>W A S D</kbd><span>Move</span><kbd>Mouse</kbd><span>Look</span><kbd>Left click</kbd><span>Fire</span><kbd>Right click</kbd><span>Aim down sights</span>
+    <kbd>Shift</kbd><span>Sprint</span><kbd>C</kbd><span>Crouch. While sprinting: slide</span><kbd>Space</kbd><span>Jump</span><kbd>R</kbd><span>Reload</span>
+    <kbd>1 2 3 4 5</kbd><span>Weapons, or mouse wheel</span><kbd>Q</kbd><span>Last weapon</span><kbd>G</kbd><span>Pulse grenade: stuns robots</span><kbd>V</kbd><span>Rifle butt</span>
+    <kbd>E</kbd><span>Use relays and supply crates</span><kbd>M</kbd><span>Campus map</span><kbd>Esc or P</kbd><span>Pause</span>
+  </div>
+  <button class="go" data-close>Back</button>
+</div></section>
+
+<section class="board" id="opts" hidden><div class="in">
+  <h2>Settings</h2>
+  <div class="set">
+    <label for="o-sens">Mouse speed</label><input id="o-sens" type="range" min="0.2" max="3" step="0.05"><output></output>
+    <label for="o-fov">Field of view</label><input id="o-fov" type="range" min="70" max="110" step="1"><output></output>
+    <label for="o-master">Sound</label><input id="o-master" type="range" min="0" max="1" step="0.05"><output></output>
+    <label for="o-music">Drums</label><input id="o-music" type="range" min="0" max="1" step="0.05"><output></output>
+    <span>Graphics</span><div class="seg" role="radiogroup" aria-label="Graphics" id="o-gfx" style="grid-column:2/-1"><button role="radio" data-v="auto">Auto</button><button role="radio" data-v="low">Low</button><button role="radio" data-v="high">High</button></div>
+    <div class="chk"><label><input type="checkbox" id="o-inv">Invert look</label><label><input type="checkbox" id="o-bob">Camera bob</label><label><input type="checkbox" id="o-fps">Show frame rate</label></div>
+  </div>
+  <button class="go" data-close>Back</button>
+</div></section>
+<script>/*ASSETS*/</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
