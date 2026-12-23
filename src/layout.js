@@ -102,7 +102,7 @@ export const GROUND = [
 export const CURBS = ['north', 'south', 'oval', 'heart', 'palmN', 'palmS'];
 
 // gate geometry: circle centred on the axis at u = 95 (AB frame), radius 23.6, angles from the inward axis
-export const GATE = { cu: 95, r: 23.6, pin: 12.2, col0: 20.6, col1: 37.2, pout: 49.5, sign: 74 };
+export const GATE = { cu: 95, r: 23.6, pin: 12.2, col0: 23.3, col1: 38.1, pout: 49.5, sign: 74 };
 
 // workshop footprint as a zone polygon, with a margin in metres
 const wsRect = (k, m = 7) => { const w = WS[k], a = w.a * D2R, c = Math.cos(a), s = Math.sin(a); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [w.c[0] + u * (w.hl + m) * c - v * (w.hw + m) * s, w.c[1] + u * (w.hl + m) * s + v * (w.hw + m) * c]); };

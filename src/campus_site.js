@@ -16,48 +16,86 @@ export const ROADC = catmull(ROAD, 6);
 
 // wall along a polyline: top follows the ground (or zt), bottom buried; optional fence on top
 function wallLine(K, P, h, o = {}) { const t = o.t || .24, m = o.m || 'stone', R = resample(P, 3.2); for (let i = 0; i + 1 < R.length; i++) { const a = R[i], b = R[i + 1], L = len(a, b); if (L < .05) continue; const za = (o.zt ? o.zt(a) : gz(...a)) + h, zb = (o.zt ? o.zt(b) : gz(...b)) + h, lo = Math.min(gz(...a), gz(...b)) - 1.2, col = o.col; K.with(at(a, b), () => { K.quad(m, [0, -t / 2, lo], [L, -t / 2, lo], [L, -t / 2, zb], [0, -t / 2, za], { col, sub: 6 }); K.quad(m, [L, t / 2, lo], [0, t / 2, lo], [0, t / 2, za], [L, t / 2, zb], { col, sub: 6 }); K.quad(o.mt || m, [0, -t / 2 - .04, za], [L, -t / 2 - .04, zb], [L, t / 2 + .04, zb], [0, t / 2 + .04, za], { col: o.ct || col, sub: 6 }); if (o.fence) { K.cut(o.fence, [0, 0, za], [L, 0, zb], [L, 0, zb + o.fh], [0, 0, za + o.fh], Math.max(1, Math.round(L / 2.4))); } if (o.post) K.box('plaster', -.14, .14, -.2, .2, lo, za + o.post, {}); }); } }
-function pillar(K, x, y, h = 7.1, z = gz(x, y)) { K.with(frame(x, y, 0), () => { K.box('plaster', -.55, .55, -.55, .55, z - 1, z + .28); K.cyl('plaster', 0, 0, z + .28, z + h - .55, .36, .32, 16); K.cyl('plaster', 0, 0, z + h - .55, z + h - .3, .32, .5, 16, { solid: false }); K.box('plaster', -.52, .52, -.52, .52, z + h - .3, z + h - .12, { f: 'nsewtb', solid: false }); K.cyl('paint', 0, 0, z + h - .12, z + h + .16, .12, .2, 8, { col: IRON, solid: false }); K.cyl('paint', 0, 0, z + h + .16, z + h + .62, .17, .3, 8, { col: lin('#e8dcae'), solid: false }); K.cyl('paint', 0, 0, z + h + .62, z + h + .95, .33, .04, 8, { col: IRON, solid: false }); }); K.lights.push([x, y, z + h + .4]); }
-
-export function gate(K) {
-  const { cu, r } = GATE, P = (a, s, q = r) => [cu + q * Math.cos((180 - s * a) * D2R), q * Math.sin((180 - s * a) * D2R)], G = (a, s, q) => gz(...P(a, s, q)); K.chunk = 'GATE';
-  K.with(AB, () => {
-    for (const s of [1, -1]) {
-      const A = P(GATE.col0, s), B = P(GATE.col1, s), [p, q] = s > 0 ? [B, A] : [A, B], L = len(p, q); // u runs south->north or reverse; +v towards the campus is handled by the frame below
-      const F = (() => { const o = AB.w(...(s > 0 ? A : B)), e = AB.w(...(s > 0 ? B : A)); return at(o, e); })();
-      const g = Math.min(G(GATE.col0, s), G(GATE.col1, s)) - .05; // local ground under this bay
-      K.with(F, () => { // u along the bay, v across it
-        const top = g + 6.9, roof = lin('#40372f');
-        // square piers at each end of the bay
-        for (const u of [0, L]) {
-          K.box('plaster', u - .55, u + .55, -.6, .6, g - 1.2, top - .15, { f: 'nsew' });
-          K.box('plaster', u - .7, u + .7, -.75, .75, top - .35, top - .12, { f: 'nsewtb' });
-        }
-        // brackets carrying the eaves
-        for (const u of [.4, L - .4]) K.bar('paint', [u, -2.0, top - .2], [u, 2.0, top - .2], .13, .11, { col: WOOD });
-        // circular lattice arch in the plane of the gate
-        const c = L / 2, R = 2.5, zc = g + 2.9, N = 48, pt = (t, rr = R) => [c + rr * Math.cos(t), 0, zc + rr * Math.sin(t)];
-        for (let i = 0; i < N; i++) { const a = pt(i / N * 6.283), b = pt((i + 1) / N * 6.283); if (a[2] < g + .1 && b[2] < g + .1) continue; K.bar('paint', a, b, .13, .11, { col: IRON }); }
-        for (const sg of [1, -1]) for (let k = -5; k <= 5; k++) { const o = k / 5 * R * .8, dx = Math.SQRT1_2, dz = sg * Math.SQRT1_2, qx = -dz, qz = dx, hh = Math.sqrt(Math.max(0, R * R - o * o)) - .1; if (hh < .35) continue; const mx = c + qx * o, mz = zc + qz * o; K.bar('paint', [mx - dx * hh, 0, mz - dz * hh], [mx + dx * hh, 0, mz + dz * hh], .045, .04, { col: IRON }); }
-        // black lattice leaves and the centre post, drawn closed but not blocking the drive
-        K.cut('gate', [c - R + .25, .05, g + .05], [c + R - .25, .05, g + .05], [c + R - .25, .05, g + 2.85], [c - R + .25, .05, g + 2.85], 2, { block: false });
-        K.bar('paint', [c, 0, g], [c, 0, g + 2.95], .09, .08, { col: IRON });
-        // tiled hip roof with deep eaves and a timber fascia
-        K.hip(-.7, L + .7, -2.35, 2.35, top - .1, 1.75, { m: 'tile', col: roof, h0: 1, h1: 1, fin: false, gable: 'none', solid: false, ov: 0 });
-        K.box('paint', -.7, L + .7, -2.35, 2.35, top - .22, top + .02, { f: 'nsew', col: WOOD, solid: false });
-      });
-      // low wing walls with a capped top
-      for (const [a0, a1] of [[GATE.pin, GATE.col0], [GATE.col1, GATE.pout]]) {
-        const a = P(a0, s), b = P(a1, s), o = AB.w(...a), e = AB.w(...b), l = len(a, b), gw = Math.min(gz(...a), gz(...b)) - .05;
-        K.with(at(o, e), () => { const d0 = l * .5, d1 = d0 + 1.5; K.box('plaster', 0, d0, -.2, .2, gw - 1, gw + 2.15, { f: 'nsew' }); K.box('plaster', d1, l, -.2, .2, gw - 1, gw + 2.15, { f: 'nsew' }); K.box('plaster', d0, d1, -.2, .2, gw + 1.95, gw + 2.15, { f: 'nsew' }); K.box('plaster', -.12, l + .12, -.28, .28, gw + 2.15, gw + 2.32, { f: 'nsewtb', solid: false, mt: 'concrete' }); });
-      }
-      for (const a of [GATE.pin, GATE.pout]) { const w = AB.w(...P(a, s)); pillar(K, w[0], w[1], 7.2); }
-      // low red name board on a plinth
-      const a = AB.w(...P(52, s)), b = AB.w(...P(66, s)), [x, y] = s > 0 ? [b, a] : [a, b], l = len(x, y); K.with(at(y, x), () => { const z = gz(...x) - .05; K.box('plaster', 0, l, -.2, .2, z - .6, z + .35); K.box('paint', .1, l - .1, -.12, .12, z + .35, z + 1.5, { col: lin('#8a1c1c') }); for (const v of [1, -1]) { const d = [[.3, z + .5], [l - .3, z + .5], [l - .3, z + 1.36], [.3, z + 1.36]].map(q => [v > 0 ? q[0] : l - q[0], -v * .13, q[1]]); K.cell('sWelcome', ...d); } });
-    }
-
-    // iron fence with feather flags in front of the lawn
-    const N = 8, m = i => P(-GATE.pin + 2 * GATE.pin * i / N, 1); for (let i = 0; i < N; i++) { const a = AB.w(...m(i)), b = AB.w(...m(i + 1)), l = len(a, b), gf = Math.min(gz(...m(i)), gz(...m(i + 1))) - .05; K.with(at(a, b), () => { K.box('plaster', 0, l, -.16, .16, gf - 1, gf + .4, { f: 'nsewt' }); K.cut('fence', [0, 0, gf + .4], [l, 0, gf + .4], [l, 0, gf + 2.2], [0, 0, gf + 2.2], 1); }); const fp = P(-GATE.pin + 2 * GATE.pin * (i + .5) / N, 1, r + .9), q = AB.w(...fp), gq = gz(...fp) - .05; K.with(frame(q[0], q[1], 13.4), () => { K.cyl('paint', 0, 0, gq - .5, gq + 4.6, .035, .025, 5, { col: TARW, solid: false }); const c = lin(['#e23b2e', '#f1b521', '#2d8a4e', '#2459a8', '#e2641f', '#a02a80', '#22a0b8', '#e23b2e'][i]); for (const w of [0, 1]) { const a = [0, .03, gq + 2.2], b = [0, .85, gq + 2.5], e = [0, .7, gq + 4.4], d = [0, .03, gq + 4.6]; w ? K.quad('paint', b, a, d, e, { col: c, solid: false }) : K.quad('paint', a, b, e, d, { col: c, solid: false }); } }); }
+// tapered white lamp pillar with a square cap and a glass globe
+function pillar(K, x, y, h = 7.1, z = gz(x, y)) {
+  const t = z + h, S = { solid: false }, GL = { ...S, col: lin('#efe8d0') };
+  K.with(frame(x, y, 13.4), () => {
+    K.cyl('plaster', 0, 0, z - 1, t - .5, .40, .31, 18); K.cyl('plaster', 0, 0, t - .5, t - .42, .36, .36, 18, S); K.cyl('plaster', 0, 0, t - .42, t - .24, .31, .38, 18, S);
+    K.box('plaster', -.39, .39, -.39, .39, t - .24, t, { f: 'nsewtb', solid: false }); K.cyl('paint', 0, 0, t, t + .1, .15, .12, 8, { ...S, col: IRON });
+    const R = .31, c = t + .36, N = 7; for (let i = 0; i < N; i++) { const a = -1.35 + i / N * 2.92, e = -1.35 + (i + 1) / N * 2.92; K.cyl('gloss', 0, 0, c + R * Math.sin(a), c + R * Math.sin(e), R * Math.cos(a), Math.max(.004, R * Math.cos(e)), 14, GL); }
   });
+  K.lights.push([x, y, t + .4]);
+}
+// flat iron bar in the u-z plane of the current frame, a and b = [u, z]
+function slat(K, a, b, w = .06, t = .05, col = IRON, v = 0) {
+  const l = len(a, b); if (l < .03) return; const n = [-(b[1] - a[1]) / l * w / 2, (b[0] - a[0]) / l * w / 2], q = (p, k, e) => [p[0] + n[0] * k, v + e * t / 2, p[1] + n[1] * k], o = { col, solid: false, sub: 99 };
+  K.quad('paint', q(a, -1, -1), q(b, -1, -1), q(b, 1, -1), q(a, 1, -1), o); K.quad('paint', q(b, -1, 1), q(a, -1, 1), q(a, 1, 1), q(b, 1, 1), o);
+  K.quad('paint', q(a, 1, -1), q(b, 1, -1), q(b, 1, 1), q(a, 1, 1), o); K.quad('paint', q(a, -1, 1), q(b, -1, 1), q(b, -1, -1), q(a, -1, -1), o);
+}
+// fill the part of the rectangle [u0, u1] x [z0, z1] where inside(u, z) holds with parallel slats
+function hatch(K, u0, u1, z0, z1, deg, pitch, w, inside = () => true, t = .035) {
+  const c = Math.cos(deg * D2R), s = Math.sin(deg * D2R), m = [(u0 + u1) / 2, (z0 + z1) / 2], H = Math.hypot(u1 - u0, z1 - z0) / 2, D = .02;
+  for (let k = -Math.floor(H / pitch); k <= H / pitch; k++) { const at = d => [m[0] - s * k * pitch + c * d, m[1] + c * k * pitch + s * d]; let from = null;
+    for (let d = -H; d <= H + D; d += D) { const [u, z] = at(d), ok = d <= H && u > u0 && u < u1 && z > z0 && z < z1 && inside(u, z); if (ok && from === null) from = d; if (!ok && from !== null) { if (d - from > .08) slat(K, at(from), at(d - D), w, t); from = null; } } }
+}
+
+// Main gate, traced from a street-level photo: two identical gates either side of the lawn. In each, slim piers carry a tiled roof, the opening is a full circle
+// (latticed corners above, slatted leaves with a scooped top below) and stepped white wing walls with a wicket door run out to the lamp pillars.
+export function gate(K) {
+  const { cu, r } = GATE, P = (a, q = r) => AB.w(cu + q * Math.cos((180 - a) * D2R), q * Math.sin((180 - a) * D2R)), Z = (a, q) => gz(...P(a, q)); // a > 0 is north; P returns map coordinates, which is what gz needs
+  const TIMBER = lin('#3b2620'), TILE = lin('#74503f'), RIDGE = lin('#4d372e'), COPE = lin('#d9d6cc'), GRAN = lin('#8d8b86'), STEPC = lin('#9a958b'), PANE = lin('#66736f'), N0 = { solid: false }; K.chunk = 'GATE';
+  // every frame below runs south -> north, so -v faces the road and +v the campus
+  for (const s of [1, -1]) {
+    const lo = s > 0 ? GATE.col0 : -GATE.col1, hi = s > 0 ? GATE.col1 : -GATE.col0, A = P(lo), B = P(hi), L = len(A, B), b = (Z(lo) + Z(hi)) / 2 + .06, top = b + 7.2, pw = .32;
+    K.with(at(A, B), () => {
+      const c = L / 2, e0 = pw, e1 = L - pw, R = c - pw - .03, zc = top - R - .03;
+      for (const u of [0, L]) { K.box('plaster', u - pw, u + pw, -pw, pw, b - 1.3, top, { f: 'nsew' }); for (const z of [.7, 2.6, 4]) K.box('paint', u ? e1 - .05 : e0, u ? e1 : e0 + .05, -.08, .08, b + z, b + z + .22, { ...N0, col: IRON }); }
+      // roof: tie beams, rafters under the deep eaves, tiles, two finials on the ridge
+      const eu = 1.5, ev = 1.9; for (const v of [-.24, .24]) K.box('paint', -eu + .3, L + eu - .3, v - .08, v + .08, top, top + .2, { ...N0, col: TIMBER, f: 'nsewb' });
+      const nr = 17; for (let i = 0; i <= nr; i++) { const u = -eu + .12 + (L + 2 * eu - .24) * i / nr; K.box('paint', u - .035, u + .035, -ev + .05, ev - .05, top + .14, top + .26, { ...N0, col: TIMBER, f: 'nsewb' }); }
+      K.hip(0, L, 0, 0, top + .4, 1.35, { ov: ev, e0: eu, e1: eu, k: .8, fb: .16, fm: 'paint', fcol: TIMBER, col: TILE, rcol: RIDGE, fin: .95 });
+      const pt = (t, q = R) => [c + q * Math.cos(t), zc + q * Math.sin(t)], out = q => (u, z) => Math.hypot(u - c, z - zc) > q, arc = (q, t0, t1, n, w, t) => { for (let i = 0; i < n; i++) { const a = pt(t0 + (t1 - t0) * i / n, q), d = pt(t0 + (t1 - t0) * (i + 1.04) / n, q); if (a[0] > e0 && a[0] < e1 && d[0] > e0 && d[0] < e1) slat(K, a, d, w, t); } };
+      // fixed corners above the springing: double rim with rungs, slats behind it
+      const bd = .24, zs = zc + .1; arc(R, .04, Math.PI - .04, 40, .07, .09); arc(R + bd, .04, Math.PI - .04, 44, .05, .06);
+      for (let i = 1; i < 46; i++) { const t = i / 46 * Math.PI, a = pt(t, R), d = pt(t, R + bd); if (d[0] > e0 && d[0] < e1 && d[1] < top) slat(K, a, d, .05, .04); }
+      for (const [u, k] of [[e0 + .05, 1], [e1 - .05, -1]]) { slat(K, [u, zs], [u, top], .1, .08); hatch(K, k > 0 ? e0 : c, k > 0 ? c : e1, zs, top, k * -38, .125, .055, out(R + bd)); }
+      slat(K, [e0, top - .04], [e1, top - .04], .1, .08);
+      // two closed leaves; drawn only, so the drive stays passable for players and robots
+      const z0 = b + .1, z1 = zc - R - .07, w = c - e0, y = z1 - z0, m = e0 + w * .34, zr = z1 + .9; // z1: rail just under the circle
+      const leaf = (k, f) => { const U = u => k > 0 ? u : L - u, S = (p, q, ...o) => slat(K, [U(p[0]), p[1]], [U(q[0]), q[1]], ...o), H = (u0, u1, a0, a1, deg, pitch, fn) => hatch(K, Math.min(U(u0), U(u1)), Math.max(U(u0), U(u1)), a0, a1, k * deg, pitch, .055, fn && ((u, z) => fn(U(u), z)));
+        const h0 = e0 + .06, h1 = c - .05, rim = u => zc - Math.sqrt(Math.max(0, R * R - (u - c) ** 2));
+        S([h0, z0], [h0, zc - .1], .11, .07); S([h1, z0], [h1, z1 + .05], .09, .07); S([m, z0], [m, rim(m)], .09, .06); S([e0, z0], [c - .01, z0], .11, .07); S([e0, z1], [c - .01, z1], .1, .07); S([e0, zr], [Math.min(m, c - Math.sqrt(R * R - (zc - zr) ** 2)), zr], .08, .06);
+        H(h0, h1, z1, zc, 45, .185, out(R)); H(h0, m, z0, z1, -45, .185);
+        S([m, z1], [h1, z0], .075, .055); S([m, z0], [h1, z1], .075, .055); const q = (u, z) => [(u - m) / (h1 - m), (z - z0) / y]; // X-braced panel, slats turning from one triangle to the next
+        H(m, h1, z0, z1, -45, .185, (u, z) => { const [i, j] = q(u, z); return j > i && j > 1 - i || j < i && j > 1 - i; }); H(m, h1, z0, z1, 45, .185, (u, z) => { const [i, j] = q(u, z); return j < 1 - i; }); };
+      leaf(1); leaf(-1); arc(R + .02, Math.PI + .04, 2 * Math.PI - .04, 40, .09, .07);
+    });
+    // wing walls: x is measured from the pier outwards
+    for (const [ap, al] of [[GATE.col0, GATE.pin], [GATE.col1, GATE.pout]]) {
+      const pa = s * ap, la = s * al, flip = la < pa, p = P(Math.min(pa, la)), q = P(Math.max(pa, la)), l = len(p, q), T = .19, d0 = .92, d1 = 1.92, st = 2.6, sill = b + .42, base = Math.min(Z(pa), Z(la)) - 1.2;
+      K.with(at(p, q), () => {
+        const X = x => flip ? l - x : x, BX = (m, x0, x1, v0, v1, a0, a1, o) => K.box(m, Math.min(X(x0), X(x1)), Math.max(X(x0), X(x1)), v0, v1, a0, a1, o), g = (x, v) => gz(...K.F.w(X(x), v));
+        const zt = b + 4.75, zl = b + 3.35, zd = sill + 2.65;
+        const wall = (x0, x1, top, op = []) => { const u0 = Math.min(X(x0), X(x1)); K.wall([u0, -T], [u0 + x1 - x0, -T], base, top, { back: 2 * T, op: op.map(q => ({ ...q, x: (flip ? X(q.x + q.w) : X(q.x)) - u0 })) }); };
+        wall(.2, st, zt, [{ x: d0, w: d1 - d0, z: sill, h: zd - sill, t: 'open' }]); wall(st, l - .1, zl); BX('plaster', st - .1, st, -T, T, zl, zt, { f: flip ? 'w' : 'e' });
+        BX('plaster', .2, st + .07, -T - .07, T + .07, zt, zt + .2, { ...N0, f: 'nsewtb', col: COPE }); BX('plaster', st, l - .1, -T - .07, T + .07, zl, zl + .18, { ...N0, f: 'nsewtb', col: COPE });
+        // granite plinth, door sill
+        for (const [x0, x1] of [[.2, d0], [d1, l - .1]]) BX('stone', x0, x1, -T - .04, T + .04, base, b + .52, { ...N0, f: 'nsewt', col: GRAN }); BX('stone', d0, d1, -T - .02, T + .02, base, sill, { f: 'nsewt', col: STEPC });
+        // small square window
+        const wx = 3.35, wz = b + 2.35; BX('paint', wx - .29, wx + .29, -T - .03, T + .03, wz - .29, wz + .29, { ...N0, f: 'nsewtb', col: IRON }); BX('gloss', wx - .22, wx + .22, -T - .036, T + .036, wz - .22, wz + .22, { ...N0, f: 'ns', col: PANE });
+        // raised, stone-edged verge in front of the wall, then steps up to the door; more steps down on the campus side
+        const vg = Math.max(g(.4, -1.7), g(l - .4, -1.7)) + .16; BX('stone', pw, l - .3, -1.75, -T, base, vg, { f: 'nsewt', col: GRAN, mt: 'concrete' });
+        const mid = X((d0 + d1) / 2), hw = .78, zi = g((d0 + d1) / 2, 1.1); K.sub(mid, 0, 90, () => { K.steps(-1.2, -T, -hw, hw, vg, sill, { m: 'stone', col: STEPC, base }); }); K.sub(mid, 0, -90, () => { if (sill - zi > .1) K.steps(-1.1, -T, -hw, hw, zi, sill, { m: 'stone', col: STEPC, base }); });
+        // slatted iron wicket standing open towards the campus
+        K.sub(X(d0 + .03), T, flip ? 180 - 74 : 74, () => { const w = d1 - d0 - .06, a = sill + .06, e = sill + 2.1; for (const u of [.03, w - .03]) slat(K, [u, a], [u, e], .06, .05); for (const z of [a, e]) slat(K, [0, z], [w, z], .07, .05); hatch(K, .05, w - .05, a, e, -45, .19, .05); });
+      });
+    }
+    for (const a of [GATE.pin, GATE.pout]) pillar(K, ...P(s * a), 8.1);
+    // brick-red name board with a white coping, beside the outer pillar
+    const x = P(s > 0 ? 51.4 : -65.4), y = P(s > 0 ? 65.4 : -51.4), l = len(x, y); K.with(at(x, y), () => { const z = Math.max(gz(...x), gz(...y)) - .08; K.box('paint', 0, l, -.16, .16, z - 1, z + 1.55, { col: lin('#8c3a2d') }); K.box('plaster', -.08, l + .08, -.24, .24, z + 1.55, z + 1.76, { f: 'nsewtb', solid: false }); for (const v of [1, -1]) K.cell('sGate', ...[[.2, z + .12], [l - .2, z + .12], [l - .2, z + 1.45], [.2, z + 1.45]].map(q => [v > 0 ? q[0] : l - q[0], -v * .17, q[1]])); });
+  }
+  // black railing on a low kerb in front of the lawn
+  const N = 8, m = i => -GATE.pin + 2 * GATE.pin * i / N; for (let i = 0; i < N; i++) { const a = P(m(i)), e = P(m(i + 1)), l = len(a, e), g = Math.max(gz(...a), gz(...e)); K.with(at(a, e), () => { K.box('stone', 0, l, -.13, .13, g - 1, g + .14, { f: 'nsewt', col: GRAN }); K.cut('fence', [0, 0, g + .14], [l, 0, g + .14], [l, 0, g + 2], [0, 0, g + 2], 1); if (i) K.box('paint', -.06, .06, -.06, .06, g, g + 2.3, { ...N0, col: IRON }); }); }
   // ring of white lamp pillars around the junction (first five and the last read off the drone photo at an assumed height, the one at 117.4,4.2 interpolated)
   for (const [x, y] of [[92.7, 36.8], [105.6, 33.2], [115, 23.4], [118.8, 14.5], [117.4, 4.2], [106.7, -8.1]]) pillar(K, x, y, 7.2);
 }
@@ -129,7 +167,7 @@ export function vehicles(K) {
     ['sedan', -6.4, -40, 104, 1], ['hatch', -4.6, -47.6, 104, 0], ['suv', -45.6, 2.4, 96, 2], ['hatch', -46.6, -6, 92, 0], ['sedan', -45.4, -20, 74, 2], ['suv', -30.6, 28.4, 130, 0],
     ['hatch', -12.6, -92.4, 200, 0], ['sedan', -7.6, -90.6, 205, 1], ['hatch', -40, -86, 100, 0],
     ['suv', 60.4, 57, 165, 2], ['hatch', 61.6, 52.4, 165, 4], ['sedan', 62.8, 48, 165, 0], ['suv', 64, 43.6, 165, 1], ['hatch', 65, 39.6, 165, 3], ['sedan', 71.4, 57.6, 345, 1], ['hatch', 72.7, 53, 345, 0], ['suv', 73.4, 48.6, 345, 0], ['sedan', 62, 66, 150, 5],
-    ['hatch', 78.4, 31.2, 20, 0], ['sedan', 84, 32.6, 14, 1], ['van', 88.6, 20.6, -8, 0], ['hatch', 86.6, 15.4, -6, 0], ['hatch', 86.2, 12.2, -8, 1], ['suv', 76.6, 9.6, 60, 0], ['sedan', 109.2, 28.4, 150, 0], ['hatch', 111, 25.2, 146, 0], ['suv', 112, 21.6, 160, 4], ['sedan', 108.4, 18.6, 164, 0], ['suv', 113.4, 16.4, 168, 3], ['hatch', 108.6, 12.8, 172, 0], ['sedan', 109.6, 8.2, 176, 1], ['hatch', 104.4, -2.6, 196, 3], ['sedan', 101.2, -5.4, 200, 0],
+    ['sedan', 84, 32.6, 14, 1], ['van', 88.6, 20.6, -8, 0], ['hatch', 86.6, 15.4, -6, 0], ['hatch', 86.2, 12.2, -8, 1], ['sedan', 109.2, 28.4, 150, 0], ['hatch', 111, 25.2, 146, 0], ['suv', 112, 21.6, 160, 4], ['sedan', 108.4, 18.6, 164, 0], ['suv', 113.4, 16.4, 168, 3], ['hatch', 108.6, 12.8, 172, 0], ['sedan', 109.6, 8.2, 176, 1], ['hatch', 104.4, -2.6, 196, 3], ['sedan', 101.2, -5.4, 200, 0],
     ['suv', 91.6, -133.4, 100, 1], ['hatch', 95.4, -134.6, 98, 0], ['suv', 93.8, -128.6, 10, 2], ['suv', 100.6, -139.6, 20, 0], ['hatch', 103.4, -133.8, 340, 1], ['sedan', 66, -98, 340, 3], ['hatch', 74, -103.4, 80, 1], ['hatch', 24.6, -148, 5, 0], ['sedan', 146, 28, 20, 1], ['sedan', 128.6, 14, 85, 0], ['hatch', 128, 2, 88, 5]];
   for (const c of cars) V(...c);
 }
@@ -145,8 +183,8 @@ export function planting(K, trees) {
   for (let a = 160; a <= 230; a += 5.4) { const p = pol(56.2 + (a % 3) * .3, a); P('royal', p[0], p[1], .82 + (a % 7) * .03); }
   // young trees in front of both Admin Block wings, big shade trees at the south lawn
   K.with(AB, () => { for (const s of [1, -1]) for (let i = 0; i < 6; i++) { const [x, y] = AB.w(9.7 + (i % 2) * .7, s * (12.6 + i * 4.1)); P('young', x, y, .84 + ((i * 7 + (s > 0 ? 0 : 3)) % 5) * .06); } });
-  for (const [k, x, y, s] of [['broad', 24, -47.4, .78], ['broad', 30.6, -51.4, .7], ['tall', 20.6, -36, .62], ['young', 33.4, -40.6, 1], ['young', 14.6, 37.6, .6], ['young', 20.6, 31, .62], ['young', 40.4, 23.6, .52], ['young', 45.6, -17.4, .55], ['broad', 74.6, 27.8, .62], ['broad', 81, 34.8, .55], ['tall', 71.4, 38.8, .6], ['coco', 68.4, 66.4, .8], ['coco', 80, 38, .72], ['coco', 87.6, 37.6, .75], ['coco', 77.4, 56, .8],
-    ['tall', 77.6, -14.6, .62], ['tall', 81.4, -18.4, .68], ['tall', 85, -15, .6], ['tall', 86.6, -23, .66], ['tall', 78.6, -31, .7], ['broad', 72, -45, .7], ['tall', 80.4, -46.4, .66], ['broad', 69.6, -13.6, .55], ['broad', 72.4, 2.6, .42], ['broad', 72, 11.6, .4], ['broad', 122, 20, .8], ['broad', 124, 34, 1], ['broad', 116, 38, .95], ['broad', 109, 44, .9], ['tall', 121, -2, .8], ['broad', 118.6, -14, .9], ['broad', 126.4, -14, .85], ['tall', 108, -17, .7],
+  for (const [k, x, y, s] of [['broad', 24, -47.4, .78], ['broad', 30.6, -51.4, .7], ['tall', 20.6, -36, .62], ['young', 33.4, -40.6, 1], ['young', 14.6, 37.6, .6], ['young', 20.6, 31, .62], ['young', 40.4, 23.6, .52], ['young', 45.6, -17.4, .55], ['broad', 81, 34.8, .55], ['tall', 71.4, 38.8, .6], ['coco', 68.4, 66.4, .8], ['coco', 80, 38, .72], ['coco', 87.6, 37.6, .75], ['coco', 77.4, 56, .8],
+    ['tall', 77.6, -14.6, .62], ['tall', 81.4, -18.4, .68], ['tall', 85, -15, .6], ['tall', 86.6, -23, .66], ['tall', 78.6, -31, .7], ['broad', 72, -45, .7], ['tall', 80.4, -46.4, .66], ['broad', 69.6, -13.6, .55], ['broad', 122, 20, .8], ['broad', 124, 34, 1], ['broad', 116, 38, .95], ['broad', 109, 44, .9], ['tall', 121, -2, .8], ['broad', 118.6, -14, .9], ['broad', 126.4, -14, .85], ['tall', 108, -17, .7],
     ['broad', -40.6, -60, .6], ['broad', -8, -71, .55], ['tall', 1.4, -86, .62], ['broad', 2, -92.6, .8], ['broad', -2, -108, .9], ['tall', -14, -107, .8], ['broad', 23.4, -103, .85], ['broad', 28, -110, .8], ['broad', 30, -141.6, .6], ['broad', 25.6, -138, .62], ['broad', 34.6, -146, .5], ['broad', 57.6, -96, .8], ['tall', 63.6, -118, .8], ['broad', 78.6, -148, .9], ['broad', 74, -134, .8], ['broad', 84.6, -110, .95], ['broad', 86.4, -118, 1], ['tall', 90, -112, .8], ['broad', 92.6, -121, .85], ['broad', 86, -101, .7]]) P(k, x, y, s);
   // clipped bushes on the lawn edges
   const edge = (id, d, n, off = -1) => { const g = GROUND.find(q => q.id === id); let Q = g.p === 'ellipse' ? ELL(g) : smooth(g.p, 2); if (area(Q) < 0) Q = [...Q].reverse(); const cx = Q.reduce((s, p) => s + p[0], 0) / Q.length, cy = Q.reduce((s, p) => s + p[1], 0) / Q.length; let i = 0; walk(Q, d, p => { const l = len(p, [cx, cy]); P('topiary', p[0] + (cx - p[0]) / l * 1.1, p[1] + (cy - p[1]) / l * 1.1, .85 + (i++ % 3) * .12); }, true); };
@@ -155,6 +193,8 @@ export function planting(K, trees) {
   // flowering edge between the lane and the amphitheatre, hedges at the blocks, gate garden
   for (let i = 0; i < 9; i++) { const p = AB.w(-13.4 - (i % 2) * .8, -34 - i * 1.5); P(i % 3 ? 'hedgeY' : 'shrub', p[0], p[1], .9); const q = AB.w(-13.6 - (i % 2) * .8, 34 + i * 1.4); P(i % 3 ? 'hedgeY' : 'shrub', q[0], q[1], .9); }
   K.with(AB, () => { for (let i = 0; i < 9; i++) for (const s of [1, -1]) { const p = AB.w(-7.7, s * (11.4 + i * 2.7)); P(i % 4 === 3 ? 'bougain' : 'shrub', p[0], p[1], .62); } });
+  // palm clumps beside the inner lamp pillars
+  for (const s of [1, -1]) for (const [a, r, k] of [[8.4, 26.2, 1.7], [6.4, 27.6, 2]]) { const p = AB.w(95 - r * Math.cos(a * D2R), s * r * Math.sin(a * D2R)); P('areca', p[0], p[1], k); }
   for (let a = -10; a <= 10; a += 3.3) { const p = AB.w(95 - 25.4 * Math.cos(a * D2R), 25.4 * Math.sin(a * D2R)); P(a > 3 || a < -3 ? 'shrub' : 'hedgeY', p[0], p[1], .7); }
   for (const [x, y] of [[62, -90], [66, -101], [30, -84], [40, -82], [50, -79.4], [34, -192], [28, -191], [22, -190.4], [15, -190], [44, -186], [2, -189], [-8, -190]]) P('banana', x, y, 1.1);
   // grass tufts along walls and slopes (deterministic scatter)
