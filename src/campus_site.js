@@ -25,18 +25,22 @@ export function gate(K) {
       const A = P(GATE.col0, s), B = P(GATE.col1, s), [p, q] = s > 0 ? [B, A] : [A, B], L = len(p, q); // u runs south->north or reverse; +v towards the campus is handled by the frame below
       const F = (() => { const o = AB.w(...(s > 0 ? A : B)), e = AB.w(...(s > 0 ? B : A)); return at(o, e); })();
       K.with(F, () => { // u along the pavilion, v across it
-        const top = g + 5.5, roof = lin('#4b423b');
+        const top = g + 5.2, roof = REDT;
+        // corner piers at each end of the block
         for (const u of [0, L]) {
-          K.box('plaster', u - .44, u + .44, -.44, .44, g - 1.2, top - .25, { f: 'nsew' });
-          K.box('plaster', u - .54, u + .54, -.54, .54, top - .25, top, { f: 'nsewtb' });
-          K.cyl('paint', u, 0, top, top + .28, .09, .15, 8, { col: IRON, solid: false });
+          K.box('plaster', u - .5, u + .5, -1.95, 1.95, g - 1.2, top - .3, { f: 'nsew' });
+          K.box('plaster', u - .6, u + .6, -2.05, 2.05, top - .3, top, { f: 'nsewtb' });
+          K.cyl('paint', u, 0, top, top + .26, .09, .15, 8, { col: IRON, solid: false });
         }
-        K.box('plaster', 0, L, -.26, .26, top - .58, top - .22, { f: 'nsewb', solid: false });
-        // gatehouse wall with a door and a plaque
-        K.wall([L, .95], [0, .95], g - .6, g + 2.95, { op: [{ x: L / 2 - .7, w: 1.4, z: g - .6, h: 3.4, t: 'open', r: .05 }] });
-        K.box('paint', L / 2 - 1.1, L / 2 + 1.1, .9, 1.02, g + 1.5, g + 2.05, { col: DARK, solid: false });
-        // wide low tiled canopy with deep eaves
-        K.hip(-.5, L + .5, -2.1, 2.1, top, 1.25, { m: 'tile', col: roof, h0: 1, h1: 1, fin: false, gable: 'none', solid: false, ov: .15 });
+        // solid gatehouse body: arch straight through for pedestrians, windows either side
+        const body = g + 3.5, arch = { x: L / 2 - 1.7, w: 3.4, z: g - .7, h: 3.95, t: 'open', r: .06 }, win = x => ({ x, w: 1.7, z: g + .35, h: 1.55, t: 'win', c: 'win2', sh: .4 });
+        K.wall([0, 1.75], [L, 1.75], g - .9, body, { op: [arch, win(1.1), win(L - 2.8)] });
+        K.wall([L, -1.75], [0, -1.75], g - .9, body, { op: [arch, win(1.1), win(L - 2.8)] });
+        K.wall([0, -1.75], [0, 1.75], g - .9, body, {});
+        K.wall([L, -1.75], [L, 1.75], g - .9, body, {});
+        K.box('paint', 1.4, 3.6, 1.68, 1.8, g + 2.45, g + 3, { col: DARK, solid: false });
+        // steep tiled roof with deep eaves, ridge along the gate line
+        K.hip(-.55, L + .55, -2.35, 2.35, top - .15, 2.6, { m: 'tile', col: roof, h0: 1, h1: 1, fin: false, gable: 'none', solid: false, ov: .5 });
       });
       // low wing walls with a capped top
       for (const [a0, a1] of [[GATE.pin, GATE.col0], [GATE.col1, GATE.pout]]) {
@@ -55,6 +59,16 @@ export function gate(K) {
       for (let i = 1; i < 16; i += 2) K.bar('paint', arc(i / 16, 2.1), arc(i / 16, 2.8), .07, .06, { col: IRON });
       const c = arc(.5, 1.85);
       for (let i = 0; i < 18; i++) { const t0 = i / 18 * 6.283, t1 = (i + 1) / 18 * 6.283; K.bar('paint', [c[0], c[1] + Math.cos(t0) * .6, c[2] + Math.sin(t0) * .6], [c[0], c[1] + Math.cos(t1) * .6, c[2] + Math.sin(t1) * .6], .08, .07, { col: IRON }); }
+    }
+    // tiled gatehouse roof carried over the drive between the two side blocks
+    {
+      const a = AB.w(...P(GATE.col0, 1)), b = AB.w(...P(GATE.col0, -1)), W = len(a, b);
+      K.with(at(a, b), () => {
+        const e = g + 5.6;
+        for (const u of [0, W]) K.box('plaster', u - .55, u + .55, -2.7, 2.7, g - 1.2, e - .2, { f: 'nsew' });
+        K.box('plaster', 0, W, -2.8, 2.8, e - .2, e, { f: 'nsewtb' });
+        K.hip(-.6, W + .6, -3.1, 3.1, e, 2.5, { m: 'tile', col: REDT, h0: 1, h1: 1, fin: false, gable: 'none', solid: false, ov: .55 });
+      });
     }
     // iron fence with feather flags in front of the lawn
     const N = 8, m = i => P(-GATE.pin + 2 * GATE.pin * i / N, 1); for (let i = 0; i < N; i++) { const a = AB.w(...m(i)), b = AB.w(...m(i + 1)), l = len(a, b); K.with(at(a, b), () => { K.box('plaster', 0, l, -.16, .16, g - 1, g + .4, { f: 'nsewt' }); K.cut('fence', [0, 0, g + .4], [l, 0, g + .4], [l, 0, g + 2.2], [0, 0, g + 2.2], 1); }); const q = AB.w(...P(-GATE.pin + 2 * GATE.pin * (i + .5) / N, 1, r + .9)); K.with(frame(q[0], q[1], 13.4), () => { K.cyl('paint', 0, 0, g - .5, g + 4.6, .035, .025, 5, { col: TARW, solid: false }); const c = lin(['#e23b2e', '#f1b521', '#2d8a4e', '#2459a8', '#e2641f', '#a02a80', '#22a0b8', '#e23b2e'][i]); for (const w of [0, 1]) { const a = [0, .03, g + 2.2], b = [0, .85, g + 2.5], e = [0, .7, g + 4.4], d = [0, .03, g + 4.6]; w ? K.quad('paint', b, a, d, e, { col: c, solid: false }) : K.quad('paint', a, b, e, d, { col: c, solid: false }); } }); }

@@ -12,8 +12,8 @@ export const frame = (ox, oy, deg) => {
 
 // Campus is symmetrical about the line tower -> gate; u = towards the gate, v = north.
 export const AB = frame(1.0, -8.0, 13.4);
-export const NB = frame(-6.3, 55.1, 11.2);      // North Block, origin = west pavilion, u = east
-export const SB = frame(15.2, -71.1, 13.5);      // South Block
+export const NB = frame(-13, 51, 11.2);      // North Block, origin = west pavilion, u = east; re-measured against OSM + z19 satellite (west octagon -13,51; east turret 38,62)
+export const SB = frame(11, -74.5, 12);      // South Block; west pavilion 11,-74.5 and front/back ranges on the OSM outline
 export const ARC = { x: 16.1, y: -4.6, clcF: 64.7, clcB: 79, a0: 158, a1: 230, rim: 53.4, rowIn: 37.6, rows: 13, cutU: -15.2 };
 export const LV = { plaza: 4.9, court: -13.2, arts: -11, forecourt: -4.4 };   // measured ground levels
 
