@@ -115,9 +115,10 @@ export function hostels(K) {
     else if (o.skirt) { const n = P.length, I = offset(P, -2.4), z1 = T + 1.9; P.forEach((p, i) => { const j = (i + 1) % n; K.quad('tile', [...p, T - .2], [...P[j], T - .2], [...I[j], z1], [...I[i], z1]); }); K.poly('tile', I, z1, true); }
     else flatRoof(K, P, T - 1, .98); };
   H(FP.LHI, [.4, 3.9, 7.4, 10.9, 14.4], 3.5, 'LHI', { hip: true }); H(FP.LH, [.2, 3.7, 7.2], 3.5, 'LH', { skirt: true });
-  K.with(at([-43.9, 194.8], [-19.1, 187.6]), () => { }); const P = ccw(FP.LH), i = P.findIndex(p => Math.abs(p[0] + 46.9) < .1); { const a = P[i], b = P[(i + 1) % P.length], L = len(a, b); K.with(at(a, b), () => { K.box('plaster', L / 2 - 3, L / 2 + 3, -3.4, 0, 3.1, 3.45, { f: 'sewtb' }); for (const u of [L / 2 - 2.6, L / 2 + 2.6]) K.column(u, -3, -.6, 3.1, .22); K.cell('sLH', [L / 2 - 2.8, -3.44, 3.0], [L / 2 + 2.8, -3.44, 3.0], [L / 2 + 2.8, -3.44, 3.6], [L / 2 - 2.8, -3.44, 3.6]); K.cell('door2', [L / 2 - 1.4, -.2, .2], [L / 2 + 1.4, -.2, .2], [L / 2 + 1.4, -.2, 2.8], [L / 2 - 1.4, -.2, 2.8]); }); }
+  const P = ccw(FP.LH), i = P.reduce((bi, p, k) => { const q = P[(k + 1) % P.length], d = Math.hypot((p[0] + q[0]) / 2 + 51, (p[1] + q[1]) / 2 - 174); return d < (bi.d ?? 1e9) ? { i: k, d } : bi; }, {}).i; { const a = P[i], b = P[(i + 1) % P.length], L = len(a, b); K.with(at(a, b), () => { K.box('plaster', L / 2 - 3, L / 2 + 3, -3.4, 0, 3.1, 3.45, { f: 'sewtb' }); for (const u of [L / 2 - 2.6, L / 2 + 2.6]) K.column(u, -3, -.6, 3.1, .22); K.cell('sLH', [L / 2 - 2.8, -3.44, 3.0], [L / 2 + 2.8, -3.44, 3.0], [L / 2 + 2.8, -3.44, 3.6], [L / 2 - 2.8, -3.44, 3.6]); K.cell('door2', [L / 2 - 1.4, -.2, .2], [L / 2 + 1.4, -.2, .2], [L / 2 + 1.4, -.2, 2.8], [L / 2 - 1.4, -.2, 2.8]); }); }
   K.chunk = 'LH'; K.with(frame(-25, 176, -16), () => { K.box('plaster', -4, 4, -4, 4, 10.7, 14.6, { mt: 'concrete' }); K.hip(-22, -8, -7, 7, 11.8, 2.4, { m: 'metal', col: lin('#c08a80'), fin: false, ov: .6 }); });
-  K.with(frame(-52, 142, 15), () => { K.box('plaster', -3, 3, -3, 3, 17.9, 21.6, { mt: 'concrete' }); });
+  // roof head on the skirt roof (was floating at (-52, 142), off the new footprint)
+  K.with(frame(-42, 185, -16), () => { K.box('plaster', -3, 3, -3, 3, 13.4, 17.1, { mt: 'concrete' }); });
 }
 
 // five-storey block at the west end of the workshops
