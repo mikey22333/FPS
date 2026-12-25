@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildMaterials, assetURL, U } from './textures.js';
+import { buildMaterials, assetURL, U, rng } from './textures.js';
 import { buildTerrain, buildFar, setHeights, gz, gnorm, T } from './terrain.js';
 import { buildCampus } from './campus.js';
 import { buildModels, MODELS } from './models.js';
@@ -38,6 +38,7 @@ export async function buildWorld(o = {}) {
   const tick = o.tick || (async () => { }); await tick(.08, 'Surveying the campus'); const { K } = await prepare(); const far = new Int16Array(await bin('far.bin')), field = new Uint8Array(await bin('field.bin'));
   await tick(.25, 'Mixing plaster and tiles'); const M = await buildMaterials(o.an || 8), S = new THREE.Scene();
   let ao = null; if (o.ao !== false) try { ao = new Uint8Array(await bin('ao.bin.gz')); } catch (e) { console.warn('no ao'); }
+  let roof = null; try { roof = new Uint8Array(await bin('roof.bin.gz')); } catch (e) { console.warn('no roof'); }
   await tick(.5, 'Raising the blocks'); const nk = [...K.b.values()].reduce((s, b) => s + b.p.length / 3, 0); if (ao && ao.length < nk) { console.warn('ao size', ao.length, nk); ao = null; } const ms = kitMeshes(K, M, ao), G = new THREE.Group(); ms.forEach(m => G.add(m)); S.add(G);
   // entries are either [x, y, z] lamp positions or {p, c, i, d} interior fixtures; rooms first
   const lit = [...K.lights.filter(q => !Array.isArray(q)), ...K.lights.filter(q => Array.isArray(q))].slice(0, 8);
@@ -45,6 +46,10 @@ export async function buildWorld(o = {}) {
   await tick(.62, 'Laying lawns and laterite'); const Tr = await buildTerrain(null, groundPaint, field); S.add(Tr.mesh); S.add(buildFar(far));
   await tick(.8, 'Parking the college buses'); for (const t of K.inst) if (MODELS[t.k] && t.k !== 'bus' && t.z !== null) { const n = gnorm(t.x, t.y); t.nx = [n[0], n[2], -n[1]]; } else if (t.k === 'bus') { const n = gnorm(t.x, t.y); t.nx = [n[0], n[2], -n[1]]; } const V = buildModels(M, K.inst); S.add(V);
   await tick(.88, 'Growing palms'); const farH = (x, y) => { const u = (x + 1600) / 50, v = (y + 1600) / 50, a = u | 0, b = v | 0, s = u - a, t = v - b, z = (i, j) => far[j * 65 + i] / 100; return (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; };
+  { // painted grass tufts scattered over lawns, dry patches and rough ground (mask kinds 0,1,5,6)
+    const rn = rng(23); let tries = 0, n = 0;
+    while (n < 1500 && tries++ < 16000) { const x = -130 + rn() * 360, y = -215 + rn() * 425, k = Tr.mask.at(x, y); if (k !== 0 && k !== 1 && k !== 5 && k !== 6) continue; const ri = (x + 112) * 2 | 0, rj = (y + 206) * 2 | 0; if (roof && ri >= 0 && ri < 656 && rj >= 0 && rj < 824 && roof[rj * 656 + ri] > 2) continue; K.inst.push({ k: 'tuft', x, y, z: gz(x, y), r: rn() * 180, s: .55 + rn() * .85 }); n++; }
+  }
   const items = K.inst.filter(t => FLORA[t.k]).filter(t => { if (t.z === null) t.z = farH(t.x, t.y) - 6; if (t.scatter) { const k = Tr.mask.at(t.x, t.y); return (k === 1 || k === 6) && !(t.x > 154 && t.x < 200 && t.y > -72 && t.y < 18); } return true; }); const F = new Flora(M, items); S.add(F.group);
   if (K.wires) { const p = []; for (const [a, b] of K.wires) for (let i = 0; i < 8; i++) for (const t of [i / 8, (i + 1) / 8]) p.push(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t - 1.1 * 4 * t * (1 - t), -(a[1] + (b[1] - a[1]) * t)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); S.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2a2a2a' }))); }
   const hands = []; for (const c of K.marks) if (c.k === 'clock') { const g = new THREE.Group(), a = c.a * Math.PI / 180; g.position.set(c.p[0], c.p[2], -c.p[1]); g.rotation.y = a; const H = (l, w) => { const q = new THREE.BoxGeometry(w, l, .03); q.translate(0, l * .42, .03); const m = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ color: '#16110e', roughness: .6 })); g.add(m); return m; }; hands.push([H(.62, .10), H(.98, .07)]); S.add(g); }

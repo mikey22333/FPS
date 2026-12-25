@@ -51,11 +51,11 @@ export async function buildTerrain(aoArr, extra, field) {
   const mask = paintMask(extra), [ta, tn, tg] = await Promise.all([texArray('_d', 1), texArray('_n'), new Promise(ok => new THREE.TextureLoader().load(assetURL('gao.jpg'), ok, undefined, () => ok(null)))]);
   const fh = field && new Int16Array(field.buffer, field.byteOffset, 4), tf = fh && (() => { const [, , w, h] = fh, d = new Uint8Array(w * h * 2); for (let i = 0; i < w * h; i++) { d[i * 2] = field[8 + i]; d[i * 2 + 1] = field[8 + w * h + i]; } const t = new THREE.DataTexture(d, w, h, THREE.RGFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })(); // College Ground: grass and pale soil as measured in the drone photo
   const m = new THREE.MeshStandardMaterial({ roughness: .95, metalness: 0 });
-  patch(m); const pre = m.onBeforeCompile; m.onBeforeCompile = s => {
+  patch(m, 'terrain'); const pre = m.onBeforeCompile; m.onBeforeCompile = s => {
     pre(s); Object.assign(s.uniforms, { mA: { value: mask.A }, mB: { value: mask.B }, tA: { value: ta }, tN: { value: tn }, tG: { value: tg }, tF: { value: tf } });
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       uniform sampler2D mA,mB,tG,tF; uniform mediump sampler2DArray tA,tN; float gR; vec3 gN; float gAO;
-      const float RP[8]=float[8](${REP.map(v => (1 / v).toFixed(4)).join(',')}); const vec3 TI[8]=vec3[8](vec3(.74,.90,.72),vec3(1.),vec3(.82,.97,1.08),vec3(.75,.67,.73),vec3(1.),vec3(1.),vec3(1.),vec3(1.)); const float RF[8]=float[8](.95,.96,.93,.90,.86,.90,.97,.80);`)
+      const float RP[8]=float[8](${REP.map(v => (1 / v).toFixed(4)).join(',')}); const vec3 TI[8]=vec3[8](vec3(.52,1.02,.62),vec3(1.10,1.0,.74),vec3(.92,.98,1.08),vec3(.72,.78,.95),vec3(1.04,1.0,.93),vec3(.70,1.06,.76),vec3(.64,1.0,.74),vec3(1.02,1.0,.95)); const float RF[8]=float[8](.95,.96,.93,.90,.86,.90,.97,.80);`)
       .replace('#include <map_fragment>', `
       { vec2 xy=vec2(vW.x,-vW.z); vec2 mu=(xy-vec2(${T.x0}.,${T.y0}.))/vec2(${T.w - 1}.,${T.h - 1}.); float n1=vn(xy*1.7),n2=vn(xy*.16+3.),n3=vn(xy*.045+9.),n4=vn(xy*6.3);
         vec2 ju=mu+(vec2(n1,vn(xy*1.7+31.))-.5)*vec2(.0011,.001)+(vec2(n4,vn(xy*6.3+17.))-.5)*.0004; vec4 a=texture2D(mA,ju),b=texture2D(mB,ju); float w[8]; w[0]=a.r;w[1]=a.g;w[2]=a.b;w[3]=a.a;w[4]=b.r;w[5]=b.g;w[6]=b.b;w[7]=b.a;
@@ -73,7 +73,7 @@ export async function buildTerrain(aoArr, extra, field) {
 // distant hills: canopy surface from the elevation model
 export function buildFar(i16, n = 65, step = 50, f0 = -1600) {
   const R = 4, N = (n - 1) * R + 1, P = [], C = [], I = [], rn = rng(3), z = (i, j) => i16[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))] / 100, id = [];
-  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / R, v = j / R, a = Math.min(u | 0, n - 2), b = Math.min(v | 0, n - 2), s = u - a, t = v - b; let h = (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; const x = f0 + u * step, y = f0 + v * step, paddy = h < -10.5; h += paddy ? -.8 : (rn() - .5) * 5 - 1; const inn = x > T.x0 - 4 && x < T.x0 + T.w + 3 && y > T.y0 - 4 && y < T.y0 + T.h + 3; P.push(x, inn ? h - 45 : h, -y); const k = .75 + rn() * .5; C.push(...(paddy ? [.115 * k, .20 * k, .035 * k] : [.028 * k, .062 * k, .018 * k])); }
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / R, v = j / R, a = Math.min(u | 0, n - 2), b = Math.min(v | 0, n - 2), s = u - a, t = v - b; let h = (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; const x = f0 + u * step, y = f0 + v * step, paddy = h < -10.5; h += paddy ? -.8 : (rn() - .5) * 5 - 1; const inn = x > T.x0 - 4 && x < T.x0 + T.w + 3 && y > T.y0 - 4 && y < T.y0 + T.h + 3; P.push(x, inn ? h - 45 : h, -y); const k = .75 + rn() * .5, ridge = Math.min(1, Math.max(0, (h + 12) / 30)); C.push(...(paddy ? [.09 * k, .30 * k, .15 * k] : [.045 * k + ridge * .02, .13 * k, .15 * k + ridge * .05])); }
   for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const k = j * N + i; I.push(k, k + 1, k + N + 1, k, k + N + 1, k + N); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); g.computeVertexNormals();
   const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.name = 'far'; return m;
