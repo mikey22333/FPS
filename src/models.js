@@ -12,6 +12,42 @@ const BLK = lin('#17181a'), TYRE = lin('#1d1d1e'), HUB = lin('#9a9da0'), GREY = 
 const wheel = (K, x, y, r, w) => { const N = 14, s = Math.sign(y); for (let i = 0; i < N; i++) { const a = i / N * 6.2832, b = (i + 1) / N * 6.2832, p = (t, q, yy) => [x + q * Math.cos(t), yy, r + q * Math.sin(t)]; const y0 = y - w / 2, y1 = y + w / 2; K.quad('paint', p(a, r, y1), p(b, r, y1), p(b, r, y0), p(a, r, y0), { col: TYRE }); const yo = s > 0 ? y1 : y0; const f = (q0, q1, c, yy) => s < 0 ? K.quad('paint', p(a, q0, yy), p(a, q1, yy), p(b, q1, yy), p(b, q0, yy), { col: c }) : K.quad('paint', p(b, q0, yy), p(b, q1, yy), p(a, q1, yy), p(a, q0, yy), { col: c }); f(r * .6, r, TYRE, yo); f(.01, r * .62, i % 2 ? HUB : GREY, yo + s * .012); } };
 const arch = (K, x, y, r) => { const s = Math.sign(y), N = 10; for (let i = 0; i < N; i++) { const a = i / N * Math.PI, b = (i + 1) / N * Math.PI, p = t => [x + r * 1.17 * Math.cos(t), y, r * .96 + r * 1.17 * Math.sin(t)], c = [x, y, r]; s > 0 ? K.tri('paint', p(b), p(a), c, { col: BLK }) : K.tri('paint', p(a), p(b), c, { col: BLK }); } };
 
+// Raised trim gives the fleet a readable silhouette at street distance.
+function vehicleTrim(L, W, H, bus = false) {
+  const a = L / 2, w = W / 2, metal = lin('#56616a'), rubber = lin('#25292c'),
+    lamp = lin('#e9d8a5'), tail = lin('#a83229'), glass = lin('#506b77');
+  return fromKit(K => {
+    const box = (x0, x1, y0, y1, z0, z1, col) =>
+      K.box('paint', x0, x1, y0, y1, z0, z1, { col, f: 'nsewtb', solid: false });
+    for (const s of [-1, 1]) {
+      const side = (x0, x1, y0, y1, z0, z1, col) =>
+        box(x0, x1, s > 0 ? y0 : -y1, s > 0 ? y1 : -y0, z0, z1, col);
+      // Side mirrors and their supports.
+      const mx = bus ? a - .18 : a * .38, mz = bus ? 2.08 : H * .69;
+      side(mx, mx + .055, w - .03, w + .24, mz, mz + .045, rubber);
+      side(mx - .12, mx + .12, w + .17, w + .29, mz - .09, mz + .13, rubber);
+      side(mx - .125, mx - .115, w + .18, w + .28, mz - .07, mz + .1, glass);
+      // Sill moulding and end lamps.
+      side(-a + .12, a - .12, w + .008, w + .027, bus ? .82 : .36, bus ? .88 : .40, metal);
+      box(a - .012, a + .045, s > 0 ? w * .48 : -w * .9, s > 0 ? w * .9 : -w * .48,
+        bus ? .91 : .57, bus ? 1.18 : .73, lamp);
+      box(-a - .045, -a + .012, s > 0 ? w * .65 : -w * .91, s > 0 ? w * .91 : -w * .65,
+        bus ? .9 : .57, bus ? 1.28 : .82, tail);
+      if (bus) {
+        // Window posts sit just outside the painted glazing.
+        for (let j = 0; j <= 8; j++) {
+          const x = -a + L * (.105 + j * .098);
+          side(x - .025, x + .025, w + .012, w + .035, 1.59, H - .28, rubber);
+        }
+        for (const z of [1.58, H - .27]) side(-a + .2, a - .2, w + .012, w + .035, z, z + .035, metal);
+      }
+    }
+    if (bus) {
+      for (const x of [-a * .5, 0, a * .5]) box(x - .45, x + .45, -.48, .48, H + .05, H + .14, metal);
+      for (const z of [.55, .67, .79]) box(a + .045, a + .065, -w * .43, w * .43, z, z + .035, metal);
+    }
+  }).paint;
+}
 function car(o) {
   const { L, W, st, belt, roof, r } = o, wx = [-L * .315, L * .325], R = [];
   for (const [x, w, zl, zh] of st) { const y = W / 2 * w, m = (zl + zh) / 2; R.push([[x, -y * .86, zl], [x, -y * .985, zl + .1], [x, -y, m], [x, -y * .975, zh - .1], [x, -y * .9, zh - .02], [x, -y * .5, zh + .025], [x, 0, zh + .035], [x, y * .5, zh + .025], [x, y * .9, zh - .02], [x, y * .975, zh - .1], [x, y, m], [x, y * .985, zl + .1], [x, y * .86, zl]]); }
@@ -30,14 +66,14 @@ function car(o) {
   const K2 = fromKit(K => { const e = .014, q = (a, b, c, d) => K.quad('gloss', a, b, c, d, { sub: 9 }); // roof and pillars
     q([t0, -yt, zt], [t1, -yt, zt], [t1 - .1, -yt * .5, zt + .045], [t0 + .1, -yt * .5, zt + .045]); q([t0 + .1, -yt * .5, zt + .045], [t1 - .1, -yt * .5, zt + .045], [t1 - .1, yt * .5, zt + .045], [t0 + .1, yt * .5, zt + .045]); q([t0 + .1, yt * .5, zt + .045], [t1 - .1, yt * .5, zt + .045], [t1, yt, zt], [t0, yt, zt]); q([t1, -yt, zt], [t1, yt, zt], [t1 - .1, yt * .5, zt + .045], [t1 - .1, -yt * .5, zt + .045]); q([t0, yt, zt], [t0, -yt, zt], [t0 + .1, -yt * .5, zt + .045], [t0 + .1, yt * .5, zt + .045]);
     for (const s of [-1, 1]) for (const [xb, xt, w] of [[b0, t0, .13], [b1 - .07, t1 - .06, .07], [(b0 + b1) / 2 - .05, (t0 + t1) / 2, .08], ...(o.dp ? [[b0 * .55 + b1 * .45 - L * .13, t0 * .6 + t1 * .4 - L * .1, .07]] : [])]) { const A = [xb, s * (yb + e), zb], B = [xb + w, s * (yb + e), zb], C = [xt + w, s * (yt + e), zt], D = [xt, s * (yt + e), zt]; s < 0 ? q(A, B, C, D) : q(B, A, D, C); } });
-  return { gloss: merge([...body, K2.gloss]), glassd: K.glassd, paint: K.paint, atlas: K.atlas };
+  return { gloss: merge([...body, K2.gloss]), glassd: K.glassd, paint: merge([K.paint, vehicleTrim(L, W, o.roof.z)]), atlas: K.atlas };
 }
 function bus() {
   const L = 10.8, W = 2.46, H = 3.02, h = .42, R = .48, a = L / 2; const K = fromKit(K => {
     K.cell('busSide', [-a, -W / 2, h], [a, -W / 2, h], [a, -W / 2, H - .1], [-a, -W / 2, H - .1], { uv: [.5, .375, 0, .5] }); K.cell('busSide', [a, W / 2, h], [-a, W / 2, h], [-a, W / 2, H - .1], [a, W / 2, H - .1], {}); K.cell('busFront', [a + .02, -W / 2 + .06, h], [a + .02, W / 2 - .06, h], [a - .1, W / 2 - .06, H - .1], [a - .1, -W / 2 + .06, H - .1]); K.cell('busBack', [-a - .02, W / 2 - .04, h], [-a - .02, -W / 2 + .04, h], [-a, -W / 2 + .04, H - .1], [-a, W / 2 - .04, H - .1]);
     const O = lin('#e39a22'), D = lin('#6d5a4c'); K.box('paint', -a, a - .08, -W / 2, W / 2, H - .12, H, { col: O, f: 'nsewt' }); K.box('paint', -a + .5, a - 1.6, -W / 2 + .2, W / 2 - .2, H - .02, H + .06, { col: D, f: 'nsewt' }); for (const s of [-1, 1]) K.box('paint', -a + .5, a - 1.6, s * (W / 2 - .2) - .02, s * (W / 2 - .2) + .02, H + .06, H + .2, { col: O }); K.box('paint', -a, a, -W / 2 + .05, W / 2 - .05, .3, h + .02, { col: BLK, f: 'nsewb' }); K.box('paint', a, a + .1, -W / 2 + .1, W / 2 - .1, .36, .62, { col: BLK }); K.box('paint', -a - .1, -a, -W / 2 + .1, W / 2 - .1, .36, .62, { col: BLK });
     for (const x of [-a * .5, a * .66]) for (const s of [-1, 1]) { wheel(K, x, s * (W / 2 - .105), R, .27); arch(K, x, s * (W / 2 + .012), R * 1.08); } for (const s of [-1, 1]) K.box('paint', a - .1, a + .25, s * (W / 2 + .1) - .06, s * (W / 2 + .1) + .06, 1.75, 2.2, { col: BLK }); });
-  return { atlas: K.atlas, paint: K.paint };
+  return { atlas: K.atlas, paint: merge([K.paint, vehicleTrim(L, W, H, true)]) };
 }
 function bike() {
   const K = fromKit(K => { for (const x of [-.62, .64]) { const N = 14, r = .3; for (let i = 0; i < N; i++) { const a = i / N * 6.2832, b = (i + 1) / N * 6.2832, p = (t, q, y) => [x + q * Math.cos(t), y, r + q * Math.sin(t)]; K.quad('paint', p(a, r, .055), p(b, r, .055), p(b, r, -.055), p(a, r, -.055), { col: TYRE }); for (const s of [-1, 1]) { const A = p(a, r, s * .055), B = p(b, r, s * .055), C = p(b, r * .68, s * .05), D = p(a, r * .68, s * .05); s < 0 ? K.quad('paint', A, B, C, D, { col: TYRE }) : K.quad('paint', B, A, D, C, { col: TYRE }); if (i % 2) { const E = p((a + b) / 2, .02, 0); s < 0 ? K.tri('paint', p(a, r * .68, s * .02), p(a + .12, r * .68, s * .02), E, { col: HUB }) : K.tri('paint', p(a + .12, r * .68, s * .02), p(a, r * .68, s * .02), E, { col: HUB }); } } } }
@@ -46,6 +82,15 @@ function bike() {
 function pot() { const K = fromKit(K => { K.cyl('paint', 0, 0, 0, .42, .2, .29, 12, { col: lin('#9c4a30') }); K.cyl('paint', 0, 0, .42, .48, .32, .32, 12, { col: lin('#a8563a'), cap: true }); }); return { paint: K.paint }; }
 export const CARCOL = ['#e9e2cf', '#a3adb6', '#22262c', '#9c2226', '#c22a24', '#4f6d8f'], BIKECOL = ['#23252a', '#a51f24', '#274a75', '#23252a', '#8d949c', '#c63a2c'];
 export const MODELS = {
+  coupe: { l: 4.25, w: 1.78, h: 1.34, make: () => car({ L: 4.25, W: 1.78, r: .32, belt: .88, dp: 0,
+    st: [[-2.11,.83,.4,.76],[-1.9,.96,.25,.87],[-1.2,1,.22,.92],[.3,1,.22,.91],[1.25,.97,.24,.82],[1.9,.94,.28,.69],[2.1,.83,.32,.58]],
+    roof: { x: [-1.3,-.65,.12,1.12], w: .67, z: 1.29 } }) },
+  jeep: { l: 4.25, w: 1.86, h: 1.95, make: () => car({ L: 4.25, W: 1.86, r: .38, belt: 1.1, dp: 1,
+    st: [[-2.12,.94,.48,1.1],[-2.05,1,.32,1.15],[-1.3,1,.28,1.15],[.7,1,.28,1.13],[1.7,1,.3,1.1],[2.1,.94,.38,.98]],
+    roof: { x: [-2.0,-1.94,.62,.98], w: .85, z: 1.88 } }) },
+  mpv: { l: 4.7, w: 1.8, h: 1.85, make: () => car({ L: 4.7, W: 1.8, r: .32, belt: 1.15, dp: 1,
+    st: [[-2.34,.9,.42,1.12],[-2.28,.98,.28,1.19],[-1.5,1,.25,1.2],[.8,1,.25,1.18],[1.65,.98,.26,1.06],[2.2,.95,.3,.89],[2.34,.84,.37,.75]],
+    roof: { x: [-2.2,-2.03,.66,1.55], w: .78, z: 1.79 } }) },
   hatch: { l: 3.86, w: 1.68, h: 1.5, make: () => car({ L: 3.86, W: 1.68, r: .29, belt: .93, dp: 1, st: [[-1.92, .82, .42, .8], [-1.88, .93, .28, .93], [-1.5, .98, .22, .95], [-.6, 1, .2, .95], [.6, 1, .2, .94], [1.0, .985, .21, .92], [1.45, .96, .23, .82], [1.78, .94, .23, .72], [1.9, .86, .27, .62]], roof: { x: [-1.84, -1.5, .22, 1.06], w: .74, z: 1.46 } }) },
   sedan: { l: 4.36, w: 1.7, h: 1.47, make: () => car({ L: 4.36, W: 1.7, r: .3, belt: .92, dp: 1, st: [[-2.17, .8, .42, .82], [-2.12, .92, .28, .92], [-1.6, .97, .22, .97], [-.8, 1, .2, .95], [.6, 1, .2, .93], [1.05, .985, .21, .91], [1.6, .95, .23, .81], [2.0, .94, .23, .72], [2.14, .86, .27, .62]], roof: { x: [-1.58, -.98, .24, 1.08], w: .74, z: 1.43 } }) },
   suv: { l: 4.42, w: 1.8, h: 1.72, make: () => car({ L: 4.42, W: 1.8, r: .35, belt: 1.08, dp: 1, st: [[-2.2, .84, .48, .92], [-2.16, .95, .34, 1.08], [-1.5, .99, .28, 1.1], [-.6, 1, .27, 1.09], [.7, 1, .27, 1.08], [1.1, .99, .28, 1.06], [1.7, .97, .3, 1.0], [2.06, .96, .29, .92], [2.18, .89, .34, .8]], roof: { x: [-2.1, -1.84, .3, 1.08], w: .78, z: 1.68 } }) },
