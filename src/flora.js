@@ -35,7 +35,7 @@ function leafMat(map) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAo; varying vec3 vW; varying vec3 vWN; uniform vec3 uRimC; uniform float uRimI; uniform vec3 uSunDir, uSunCol;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n { vec2 tx=vMapUv*1024.; float lod=max(0.,.5*log2(max(dot(dFdx(tx),dFdx(tx)),dot(dFdy(tx),dFdy(tx))))); diffuseColor.a*=1.+lod*.32; }')
       .replace('#include <color_fragment>', `#include <color_fragment>
-      { vec3 lc = diffuseColor.rgb; float ll = dot(lc, vec3(.333)); diffuseColor.rgb = mix(vec3(ll), lc, 1.14); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.74,.92,1.22)+vec3(.006,.010,.036), (1.-clamp(ll*1.6,0.,1.))*.5); }`)
+      { vec3 lc = diffuseColor.rgb; float ll = dot(lc, vec3(.333)); diffuseColor.rgb = mix(vec3(ll), lc, 1.08); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.74,.92,1.22)+vec3(.006,.010,.036), (1.-clamp(ll*1.6,0.,1.))*.35); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       { vec3 Vv = normalize(vViewPosition); float fr = pow(1.-abs(dot(normalize(vNormal), Vv)), 2.5); totalEmissiveRadiance += uRimC * fr * uRimI * .5 * (0.35+0.65*vAo);
       { vec3 Vw=normalize(cameraPosition-vW); float thru=pow(clamp(dot(Vw,-uSunDir),0.,1.),2.5); float f2=clamp(abs(dot(normalize(vWN),uSunDir))*.6+.4,0.,1.); totalEmissiveRadiance += diffuseColor.rgb * uSunCol * thru * f2 * 1.5; } }`)

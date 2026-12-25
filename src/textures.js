@@ -83,7 +83,7 @@ export function patch(m, kind) {
         float bk = smoothstep(.34,.78,bp);
         diffuseColor.rgb = mix(mix(diffuseColor.rgb*vec3(.89,.97,1.09), diffuseColor.rgb*vec3(1.07,1.0,.91), bk), diffuseColor.rgb, ${kind === 'wall' ? '.30' : '.5'});
         float bs = vn(vec2((vW.x+vW.z)*2.7, vW.y*.32 + vW.x*.05));
-        diffuseColor.rgb *= .95 + .10*bs; float dn=vn(vW.xz*13.+vW.y*7.)*.6+vn(vW.xz*47.+3.)*.4; diffuseColor.rgb*=.975+.05*dn; }`);
+        diffuseColor.rgb *= .97 + .06*bs; float dn=vn(vW.xz*13.+vW.y*7.)*.6+vn(vW.xz*47.+3.)*.4; diffuseColor.rgb*=.985+.03*dn; }`);
     f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor=clamp(roughnessFactor*(0.88+0.24*vn(vW.xz*9.+vW.y*5.)),.05,1.);');
     // Arcane rim light: a sun-tinted fresnel edge, stronger where the surface turns toward the key light
     const rimK = kind === 'terrain' ? .05 : kind === 'roof' ? .18 : kind === 'wall' ? .30 : .42;
@@ -95,9 +95,9 @@ export function patch(m, kind) {
         if(sssK > 0.){ vec3 Vw = normalize(cameraPosition - vW); float thru = pow(clamp(dot(Vw, -uSunDir), 0., 1.), 3.); float f2 = clamp(abs(dot(normalize(vWN), uSunDir))*.5+.5, 0., 1.); totalEmissiveRadiance += diffuseColor.rgb * uSunCol * thru * f2 * sssK * 3.0; } }`);
     if (kind === 'wall') f = f.replace('#include <color_fragment>', `#include <color_fragment>
       { vec3 wn=normalize(vWN); float al=dot(vW.xz,vec2(-wn.z,wn.x)); float pt=vn(vW.xz*.23+vW.y*.17)*.6+vn(vec2(al,vW.y)*.9)*.4; float st=vn(vec2(al*3.1,vW.y*.22+7.))*vn(vec2(al*.45+3.,vW.y*.12)); float up=abs(wn.y);
-        float k=smoothstep(.42,.86,pt)*.06+smoothstep(.34,.72,st)*.17*(1.-up); k+=up*smoothstep(.4,.9,vn(vW.xz*.7))*.16*step(0.,wn.y); diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.63,.58),clamp(k*uDirt,0.,.7)); }`);
+        float k=smoothstep(.42,.86,pt)*.035+smoothstep(.34,.72,st)*.10*(1.-up); k+=up*smoothstep(.4,.9,vn(vW.xz*.7))*.09*step(0.,wn.y); diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.63,.58),clamp(k*uDirt,0.,.7)); }`);
     if (kind === 'roof') f = f.replace('#include <color_fragment>', `#include <color_fragment>
-      { float a=vn(vW.xz*.35+vW.y*.3),b=vn(vW.xz*1.9+11.); float c2=h21(floor(vW.xz*vec2(3.3)+floor(vW.y*3.3)*7.)); diffuseColor.rgb*=mix(.78,1.18,a)*mix(.86,1.14,c2); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.55,.58,.50),smoothstep(.55,.9,b)*.55); }`);
+      { float a=vn(vW.xz*.35+vW.y*.3),b=vn(vW.xz*1.9+11.); float c2=h21(floor(vW.xz*vec2(3.3)+floor(vW.y*3.3)*7.)); diffuseColor.rgb*=mix(.88,1.08,a)*mix(.93,1.07,c2); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.55,.58,.50),smoothstep(.55,.9,b)*.3); }`);
     f = f.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse*=vAo; reflectedLight.indirectSpecular*=vAo*vAo; reflectedLight.directDiffuse*=mix(.72,1.,vAo);');
     s.fragmentShader = f;
   };

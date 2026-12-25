@@ -46,7 +46,15 @@ async function texArray(suffix, srgb) {
 export async function buildTerrain(aoArr, extra, field) {
   const { V, I } = rtin(.035), n = V.length / 2, p = new Float32Array(n * 3), nn = new Float32Array(n * 3), ao = new Uint8Array(n).fill(255);
   for (let i = 0; i < n; i++) { const x = V[i * 2] + T.x0, y = V[i * 2 + 1] + T.y0, z = T.z[V[i * 2 + 1] * T.w + V[i * 2]], g = gnorm(x, y); p.set([x, z, -y], i * 3); nn.set([g[0], g[2], -g[1]], i * 3); }
-  if (aoArr && aoArr.length === n) ao.set(aoArr);
+  if (aoArr && aoArr.length === n) { ao.set(aoArr); // blur the baked vertex AO over neighbours: RTIN triangles are huge on flat roads, and per-vertex steps posterise into facet patches
+    const cell = 3, bk = new Map();
+    for (let i = 0; i < n; i++) { const k = (p[i * 3] / cell | 0) + ':' + (-p[i * 3 + 2] / cell | 0); let a = bk.get(k); if (!a) bk.set(k, a = []); a.push(i); }
+    for (let pass = 0; pass < 2; pass++) { const src = Uint8Array.from(ao);
+      for (let i = 0; i < n; i++) { const x = p[i * 3], y = -p[i * 3 + 2], cx = x / cell | 0, cy = y / cell | 0; let sw = 0, sv = 0;
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gy = cy - 1; gy <= cy + 1; gy++) { const a = bk.get(gx + ':' + gy); if (!a) continue;
+          for (const j of a) { const d2 = (p[j * 3] - x) ** 2 + (-p[j * 3 + 2] - y) ** 2; if (d2 > 12.25) continue; const w = 1 / (1 + d2); sw += w; sv += w * src[j]; } }
+        if (sw > 0) ao[i] = Math.round(sv / sw); } }
+  }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); g.setAttribute('ao', new THREE.BufferAttribute(ao, 1, true)); g.setIndex(I);
   const mask = paintMask(extra), [ta, tn, tg] = await Promise.all([texArray('_d', 1), texArray('_n'), new Promise(ok => new THREE.TextureLoader().load(assetURL('gao.jpg'), ok, undefined, () => ok(null)))]);
   const fh = field && new Int16Array(field.buffer, field.byteOffset, 4), tf = fh && (() => { const [, , w, h] = fh, d = new Uint8Array(w * h * 2); for (let i = 0; i < w * h; i++) { d[i * 2] = field[8 + i]; d[i * 2 + 1] = field[8 + w * h + i]; } const t = new THREE.DataTexture(d, w, h, THREE.RGFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })(); // College Ground: grass and pale soil as measured in the drone photo
