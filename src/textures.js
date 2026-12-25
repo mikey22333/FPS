@@ -83,8 +83,8 @@ export function patch(m, kind) {
         float bk = smoothstep(.34,.78,bp);
         diffuseColor.rgb = mix(mix(diffuseColor.rgb*vec3(.89,.97,1.09), diffuseColor.rgb*vec3(1.07,1.0,.91), bk), diffuseColor.rgb, ${kind === 'wall' ? '.30' : '.5'});
         float bs = vn(vec2((vW.x+vW.z)*2.7, vW.y*.32 + vW.x*.05));
-        diffuseColor.rgb *= .95 + .10*bs; float dn=vn(vW.xz*13.+vW.y*7.)*.6+vn(vW.xz*47.+3.)*.4; diffuseColor.rgb*=.95+.10*dn; }`);
-    f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor=clamp(roughnessFactor*(0.84+0.32*vn(vW.xz*9.+vW.y*5.)),.05,1.);');
+        diffuseColor.rgb *= .95 + .10*bs; float dn=vn(vW.xz*13.+vW.y*7.)*.6+vn(vW.xz*47.+3.)*.4; diffuseColor.rgb*=.975+.05*dn; }`);
+    f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor=clamp(roughnessFactor*(0.88+0.24*vn(vW.xz*9.+vW.y*5.)),.05,1.);');
     // Arcane rim light: a sun-tinted fresnel edge, stronger where the surface turns toward the key light
     const rimK = kind === 'terrain' ? .05 : kind === 'roof' ? .18 : kind === 'wall' ? .30 : .42;
     f = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>

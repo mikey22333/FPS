@@ -98,24 +98,24 @@ void main(){
   disp += vec3(.006,.010,.030)*(1.-smoothstep(0.,.45,l));
   disp = mix(vec3(l), disp, uSat);
   disp = clamp(disp*1.07-.025, 0., 1.);
-  if(uPoster > 0.){ float lv = 13.; float dn = (hash(gl_FragCoord.xy)-.5)/lv; vec3 p = floor((disp+dn)*lv+.5)/lv; disp = mix(disp, p, uPoster*(own ? .35 : 1.)); } // painted tone bands
+  if(uPoster > 0.){ float lv = 13.; float dn = (hash(gl_FragCoord.xy)-.5)/lv*.35; vec3 p = floor((disp+dn)*lv+.5)/lv; disp = mix(disp, p, uPoster*(own ? .35 : 1.)); } // painted tone bands
   if(uInk > 0. && !own && d < .9999){ // inked edges from luminance steps and silhouettes in depth (never on the sky)
     float e = max(abs(lum(tex(uv+vec2(px.x,0.)))-lum(raw)), abs(lum(tex(uv+vec2(0.,px.y)))-lum(raw)));
     float dz = abs(lz(uv+vec2(px.x,0.))-z) + abs(lz(uv+vec2(0.,px.y))-z);
-    float ink = clamp(e*2.4 + clamp(dz*.045, 0., 1.)*.6, 0., 1.)*uInk;
+    float ink = clamp(e*1.9 + clamp(dz*.045, 0., 1.)*.6, 0., 1.)*uInk;
     disp *= 1. - ink*.4*(.5+.5*exp(-z*.008));
   }
   vec2 e2 = uv-.5; disp *= 1.-dot(e2,e2)*uVig;
-  disp += (hash(gl_FragCoord.xy+fract(uTime)*371.)-.5)*(.020+.018*(1.-l)); // canvas grain
+  disp += (hash(gl_FragCoord.xy+fract(uTime)*371.)-.5)*(.006+.007*(1.-l)); // canvas grain (kept faint - clarity first)
   gl_FragColor = vec4(clamp(disp, 0., 1.), 1.);
 }`;
 
 // per quality level: MSAA samples, brush radius (px), paint mix, posterise, ink, fringe, glow
 const LV = [
-  { s: 4, rad: 3.0, paint: 1.0, poster: .72, ink: 1.0, ca: 1.0, glow: .5, ao: .8, fog: 1.0 },
-  { s: 4, rad: 2.5, paint: .92, poster: .66, ink: .9, ca: .8, glow: .45, ao: .7, fog: 1.0 },
-  { s: 4, rad: 2.0, paint: .80, poster: .55, ink: .75, ca: .6, glow: .35, ao: .5, fog: .85 },
-  { s: 2, rad: 1.5, paint: .55, poster: .40, ink: .5, ca: .4, glow: .25, ao: .3, fog: .55 },
+  { s: 4, rad: 2.0, paint: .88, poster: .72, ink: .85, ca: 1.0, glow: .5, ao: .8, fog: 1.0 },
+  { s: 4, rad: 1.7, paint: .82, poster: .66, ink: .75, ca: .8, glow: .45, ao: .7, fog: 1.0 },
+  { s: 4, rad: 1.4, paint: .72, poster: .55, ink: .65, ca: .6, glow: .35, ao: .5, fog: .85 },
+  { s: 2, rad: 1.1, paint: .55, poster: .40, ink: .5, ca: .4, glow: .25, ao: .3, fog: .55 },
   { s: 0, rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
 ];
 
