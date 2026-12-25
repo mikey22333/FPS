@@ -1,0 +1,177 @@
+// Arcane-style picture pipeline: the world is drawn into a linear HDR target, then one painterly pass turns it into
+// the final frame - a Kuwahara brush-smear, soft posterised tone bands, inked luminance/depth edges, a warm-gold /
+// indigo-teal split-tone grade, a touch of chromatic fringe and glow, painted aerial perspective, vignette and grain.
+// Strength scales with the graphics quality level; level 4 renders direct like the old build.
+import * as THREE from 'three';
+
+const VS = 'varying vec2 vU; void main(){ vU=uv; gl_Position=vec4(position.xy,0.,1.); }';
+const FS = `
+varying vec2 vU;
+uniform sampler2D tC, tD;
+uniform vec2 px, nf;
+uniform float uRad, uPaint, uPoster, uInk, uCA, uGlow, uExp, uSat, uTime, uVig, uFogK, uAO;
+uniform vec3 uFogCol, uSunDirW, uSunColW, uCamPos, uCamR, uCamU, uCamB;
+uniform vec4 pj;
+vec3 tex(vec2 u){ return texture2D(tC, clamp(u, vec2(0.), vec2(1.))).rgb; }
+float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
+vec3 curve(vec3 c){ c *= uExp; return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14), 0., 1.); }
+vec3 enc(vec3 c){ vec3 lo = c*12.92, hi = 1.055*pow(max(c, vec3(1e-5)), vec3(1./2.4))-.055; return mix(lo, hi, step(vec3(.0031308), c)); }
+float lz(vec2 u){ float d = texture2D(tD, u).r; return nf.x*nf.y/max(nf.y-d*(nf.y-nf.x), .0001); }
+vec3 vpos(vec2 u, float z){ return vec3(((u*2.-1.)*pj.xy+pj.zw)*z, -z); }
+vec3 wpos(vec2 u, float z){ vec3 v = vpos(u, z); return uCamPos + uCamR*v.x + uCamU*v.y + uCamB*v.z; }
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+// Kuwahara: the flattest of the four quadrants around the pixel becomes the brushstroke
+vec3 kuw(vec2 uv){
+  if(uRad < .35) return tex(uv);
+  vec3 best = tex(uv); float bv = 1e9;
+  for(int q = 0; q < 4; q++){
+    vec2 s = vec2((q==0 || q==3) ? -1. : 1., (q<2) ? -1. : 1.);
+    vec3 m = vec3(0.), m2 = vec3(0.); float n = 0.;
+    for(int i = 0; i <= 3; i++) for(int j = 0; j <= 3; j++){
+      vec2 o = s*vec2(float(i), float(j));
+      if(dot(o,o) > uRad*uRad+.8) continue;
+      vec3 c = tex(uv+o*px); m += c; m2 += c*c; n += 1.;
+    }
+    if(n < 1.) continue;
+    m /= n; vec3 v = m2/n - m*m; float va = v.r+v.g+v.b;
+    if(va < bv){ bv = va; best = m; }
+  }
+  return best;
+}
+void main(){
+  vec2 uv = vU;
+  float d = texture2D(tD, uv).r;
+  bool own = d < .041; // the weapon in hand (squeezed into the nearest depth by weapons.draw): keep it crisp
+  vec3 raw = tex(uv);
+  vec3 c = mix(raw, kuw(uv), uPaint*(own ? .12 : 1.));
+  if(uGlow > 0. && !own){ // wide bright taps: sun, flash and sky highlights bleed like painted light
+    vec3 g = vec3(0.);
+    for(int i = 0; i < 8; i++){ float a = float(i)*.785398; vec2 o = vec2(cos(a), sin(a))*px*24.*(1.+float(i%2)*.8); g += max(tex(uv+o)-vec3(1.12), vec3(0.)); }
+    c += g/8.*uGlow*1.7;
+  }
+  float z = d < .9999 ? lz(uv) : 4000.;
+  vec3 disp = enc(curve(c));
+  if(uCA > 0.){ // chromatic fringe grows toward the corners, like the show's lensing (taps the raw frame, so it runs before AO/fog)
+    vec2 off = (uv-.5)*.0042*uCA;
+    vec3 cr = enc(curve(tex(uv+off))), cb = enc(curve(tex(uv-off)));
+    disp = mix(disp, vec3(cr.r, disp.g, cb.b), .18+.5*uPaint);
+  }
+  float aoF = 1., fogMix = 0.; vec3 fogLin = vec3(0.);
+  if(uAO > 0. && !own && d < .9999 && z < 140.){ // ambient occlusion from depth: six hemisphere taps in view space
+    vec3 pv = vpos(uv, z);
+    float zl = lz(uv-vec2(px.x,0.)), zr = lz(uv+vec2(px.x,0.)), zd = lz(uv-vec2(0.,px.y)), zu = lz(uv+vec2(0.,px.y));
+    vec3 dxv = abs(zl-z) < abs(zr-z) ? pv-vpos(uv-vec2(px.x,0.), zl) : vpos(uv+vec2(px.x,0.), zr)-pv;
+    vec3 dyv = abs(zd-z) < abs(zu-z) ? pv-vpos(uv-vec2(0.,px.y), zd) : vpos(uv+vec2(0.,px.y), zu)-pv;
+    vec3 nn = normalize(cross(dxv, dyv)); if(nn.z < 0.) nn = -nn; if(nn.x != nn.x || nn.y != nn.y || nn.z != nn.z) nn = vec3(0., 0., 1.);
+    vec3 tv = normalize(cross(nn, abs(nn.y) > .9 ? vec3(1.,0.,0.) : vec3(0.,1.,0.)));
+    vec3 bv = cross(nn, tv);
+    float rad = clamp(z*.045, .04, .7), occ = 0.;
+    for(int i = 0; i < 6; i++){ float tt = (float(i)+.5)/6.; float aa = float(i)*2.39996; float hh = sqrt(max(0., 1.-tt*tt));
+      vec3 dir = tv*cos(aa)*hh + bv*sin(aa)*hh + nn*tt;
+      vec3 sp = pv + dir*rad*(.35+.65*tt);
+      if(sp.z > -.01) continue;
+      vec2 su = (sp.xy/max(-sp.z,.001) - pj.zw)/pj.xy*.5+.5;
+      if(su.x != su.x || su.y != su.y || su.x < 0. || su.x > 1. || su.y < 0. || su.y > 1.) continue;
+      float q = lz(su), dd2 = -sp.z;
+      occ += (q > .001 && q < dd2-.02-dd2*.03-rad*.3) ? 1. : 0.; }
+    aoF = clamp(1. - (occ/6.)*uAO*mix(1., .3, smoothstep(25., 140., z)), .45, 1.);
+  }
+  if(!own && uFogK > 0.){ // volumetric height fog: six steps along the view ray, density falls with height, sun forward-scatter (Mie)
+    vec3 ro = uCamPos;
+    vec3 Pp = wpos(uv, d < .9999 ? min(z, 600.) : 600.);
+    float maxD = max(length(Pp-ro), .001);
+    vec3 rd = (Pp-ro)/maxD;
+    float stepL = maxD/6., tr = 1.; vec3 fogAcc = vec3(0.);
+    for(int i = 0; i < 6; i++){ vec3 pp = ro + rd*(stepL*(float(i)+.5));
+      float dens = uFogK*exp(-max(pp.y-1., 0.)*.05);
+      float aa = 1.-exp(-dens*stepL);
+      fogAcc += tr*aa*uFogCol; tr *= 1.-aa; }
+    float fogF = 1.-tr;
+    float sd2 = max(dot(rd, uSunDirW), 0.);
+    float mie = pow(sd2, 5.)*.30 + pow(sd2, 48.)*1.15;
+    fogLin = fogAcc + uSunColW*mie*fogF*1.5; fogMix = fogF;
+  }
+  if(aoF < 1.) disp *= aoF; // AO + fog land in display space, after the fringe taps (which sample the raw frame)
+  if(fogMix > 0.) disp = mix(disp, enc(curve(fogLin)), fogMix);
+  float l = lum(disp);
+  disp *= mix(vec3(.90,1.03,1.24), vec3(1.09,1.0,.85), smoothstep(.02,.78,l)); // indigo-teal shadows, gold highlights
+  disp += vec3(.006,.010,.030)*(1.-smoothstep(0.,.45,l));
+  disp = mix(vec3(l), disp, uSat);
+  disp = clamp(disp*1.07-.025, 0., 1.);
+  if(uPoster > 0.){ float lv = 13.; float dn = (hash(gl_FragCoord.xy)-.5)/lv; vec3 p = floor((disp+dn)*lv+.5)/lv; disp = mix(disp, p, uPoster*(own ? .35 : 1.)); } // painted tone bands
+  if(uInk > 0. && !own && d < .9999){ // inked edges from luminance steps and silhouettes in depth (never on the sky)
+    float e = max(abs(lum(tex(uv+vec2(px.x,0.)))-lum(raw)), abs(lum(tex(uv+vec2(0.,px.y)))-lum(raw)));
+    float dz = abs(lz(uv+vec2(px.x,0.))-z) + abs(lz(uv+vec2(0.,px.y))-z);
+    float ink = clamp(e*2.4 + clamp(dz*.045, 0., 1.)*.6, 0., 1.)*uInk;
+    disp *= 1. - ink*.4*(.5+.5*exp(-z*.008));
+  }
+  vec2 e2 = uv-.5; disp *= 1.-dot(e2,e2)*uVig;
+  disp += (hash(gl_FragCoord.xy+fract(uTime)*371.)-.5)*(.020+.018*(1.-l)); // canvas grain
+  gl_FragColor = vec4(clamp(disp, 0., 1.), 1.);
+}`;
+
+// per quality level: MSAA samples, brush radius (px), paint mix, posterise, ink, fringe, glow
+const LV = [
+  { s: 4, rad: 3.0, paint: 1.0, poster: .72, ink: 1.0, ca: 1.0, glow: .5, ao: .8, fog: 1.0 },
+  { s: 4, rad: 2.5, paint: .92, poster: .66, ink: .9, ca: .8, glow: .45, ao: .7, fog: 1.0 },
+  { s: 4, rad: 2.0, paint: .80, poster: .55, ink: .75, ca: .6, glow: .35, ao: .5, fog: .85 },
+  { s: 2, rad: 1.5, paint: .55, poster: .40, ink: .5, ca: .4, glow: .25, ao: .3, fog: .55 },
+  { s: 0, rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
+];
+
+export class Arcane {
+  constructor(R) {
+    this.R = R;
+    this.ok = !!(R.extensions.has('EXT_color_buffer_float') || R.extensions.has('EXT_color_buffer_half_float'));
+    this.lv = 1; this.rt = null; this.snap = 3; this.sz = new THREE.Vector2();
+    if (!this.ok) return;
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this.q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.q.frustumCulled = false;
+    this.sc = new THREE.Scene(); this.sc.add(this.q);
+    const u = (k, v) => ({ [k]: { value: v } });
+    this.mF = new THREE.ShaderMaterial({
+      vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false, toneMapped: false,
+      uniforms: Object.assign(
+        { tC: { value: null }, tD: { value: null }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2(.08, 4200) }, uFogCol: { value: new THREE.Color('#d9a06b') }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) }, uSunColW: { value: new THREE.Color(0) }, uCamPos: { value: new THREE.Vector3() }, uCamR: { value: new THREE.Vector3(1, 0, 0) }, uCamU: { value: new THREE.Vector3(0, 1, 0) }, uCamB: { value: new THREE.Vector3(0, 0, 1) }, pj: { value: new THREE.Vector4(1, 1, 0, 0) } },
+        u('uRad', 2.5), u('uPaint', .92), u('uPoster', .66), u('uInk', .9), u('uCA', .8), u('uGlow', .45), u('uExp', 1.15), u('uSat', 1.28), u('uTime', 0), u('uVig', .9), u('uFogK', .0009), u('uAO', .7)),
+    });
+    this.q.material = this.mF;
+  }
+  get on() { return this.ok && this.lv < 4; }
+  size(lv = this.lv) {
+    if (!this.ok) return;
+    const s = this.R.getDrawingBufferSize(this.sz), w = Math.max(8, s.x), h = Math.max(8, s.y);
+    if (this.rt && this.rt.width === w && this.rt.height === h && lv === this.lv) return;
+    this.rt?.depthTexture?.dispose(); this.rt?.dispose();
+    this.lv = clampLv(lv);
+    const L = LV[this.lv];
+    this.rt = new THREE.WebGLRenderTarget(w, h, {
+      type: THREE.HalfFloatType, samples: w * h > 5e6 ? Math.min(L.s, 2) : L.s, stencilBuffer: true,
+      depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedInt248Type, undefined, undefined, undefined, THREE.NearestFilter, THREE.NearestFilter, undefined, THREE.DepthStencilFormat),
+    });
+    const f = this.mF.uniforms;
+    f.tC.value = this.rt.texture; f.tD.value = this.rt.depthTexture;
+    f.px.value.set(1 / w, 1 / h);
+    f.uRad.value = L.rad; f.uPaint.value = L.paint; f.uPoster.value = L.poster; f.uInk.value = L.ink; f.uCA.value = L.ca; f.uGlow.value = L.glow; f.uAO.value = L.ao; f.uFogK.value = (this.fogBase ?? .0009) * L.fog;
+  }
+  mood(m, dir) {
+    if (!this.ok) return;
+    const f = this.mF.uniforms;
+    f.uExp.value = (m.exp ?? 1) * 1.07;
+    f.uSat.value = m.sat ?? 1.28;
+    f.uVig.value = m.vig ?? .9;
+    f.uFogCol.value.set(m.fog);
+    this.fogBase = (m.fd ?? .0015) * .55; f.uFogK.value = this.fogBase * (LV[this.lv]?.fog ?? 1);
+    if (dir) f.uSunDirW.value.copy(dir);
+    f.uSunColW.value.set(m.sun).multiplyScalar((m.si ?? 3) * .22);
+  }
+  begin() { this.R.setRenderTarget(this.rt); this.R.clear(); }
+  end(dt, t, C) {
+    const f = this.mF.uniforms;
+    f.uTime.value = t % 60;
+    if (C) { f.nf.value.set(C.near, C.far); C.updateMatrixWorld(); const e = C.matrixWorld.elements, p = C.projectionMatrix.elements; f.uCamPos.value.set(e[12], e[13], e[14]); f.uCamR.value.set(e[0], e[1], e[2]); f.uCamU.value.set(e[4], e[5], e[6]); f.uCamB.value.set(e[8], e[9], e[10]); f.pj.value.set(1 / p[0], 1 / p[5], p[8] / p[0], p[9] / p[5]); }
+    this.R.setRenderTarget(null);
+    this.R.render(this.sc, this.cam);
+  }
+}
+const clampLv = v => Math.min(4, Math.max(0, v | 0));

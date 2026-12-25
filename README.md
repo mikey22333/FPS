@@ -20,6 +20,10 @@ Or just open `saintgits-fps.html` in a browser - it is the whole game inlined in
 
 Weather (morning / evening / monsoon), difficulty, graphics quality, FOV, sensitivity and audio are set in the menu and remembered in `localStorage`.
 
+## Art style
+
+Painterly "Arcane" treatment over the whole campus: the world renders into an HDR target and `src/arcane.js` finishes every frame with a Kuwahara brush-smear, soft posterised tone bands, inked luminance/depth edges, warm-gold/indigo-teal split toning, chromatic fringe, painted aerial perspective, vignette and grain. Materials carry brushy broken colour and a sun-tinted fresnel rim light (`src/textures.js`, `src/geo.js`); skies are banded gradients with flat-shaped clouds and a ringed sun (`src/sky.js`); foliage is chunky saturated leaf cards with rim-lit edges and scattered painted grass tufts (`src/flora.js`, `src/world.js`). On top of that: procedural micro-noise and roughness variation on surfaces, depth-based ambient occlusion and height fog with sun forward-scatter in the post pass (`src/arcane.js`), a wrap-light subsurface-scatter tint on skin, walls and leaves (`src/textures.js`, `src/geo.js`, `src/flora.js`), and soft PCF shadow edges (`src/sky.js`). Strength scales with the graphics setting - the lowest level renders direct.
+
 ## Controls
 
 `WASD` move, mouse look, left click fire, right click aim, `Shift` sprint, `C` crouch (slide while sprinting), `Space` jump, `R` reload, `1-4`/wheel weapons, `Q` last weapon, `G` pulse grenade, `V` melee, `E` use, `M` map, `Esc`/`P` pause.
@@ -30,6 +34,8 @@ Weather (morning / evening / monsoon), difficulty, graphics quality, FOV, sensit
   - `game.js` - bootstrap, loading, input, loop, menus
   - `world.js` - assembles the scene; `campus*.js` build the buildings from `layout.js` outlines
   - `terrain.js` - height field, RTIN mesh and splat-painted ground material
+  - `arcane.js` - painterly post pipeline (brush-smear, posterise, ink edges, split-tone grade)
+  - `sky.js`, `textures.js`, `flora.js` - banded skies and weather moods, brushy materials with rim light, leaf-card trees and palms
   - `player.js`, `solid.js`, `nav.js` - movement, collision, baked navigation graph
   - `enemies.js`, `robots.js` - robot AI and their procedural models
   - `weapons.js`, `guns.js`, `models.js`, `props.js`, `fx.js`, `audio.js`, `hud.js` - the rest of the game

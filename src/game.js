@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildWorld, collisionSoup, bin } from './world.js';
 import { Sky } from './sky.js';
+import { Arcane } from './arcane.js';
 import { Solid } from './solid.js';
 import { Nav } from './nav.js';
 import { Player } from './player.js';
@@ -29,9 +30,10 @@ if (DEV) { window.G = G; G.hold = /[?&]hold/.test(location.search); }
 
 // ---------- renderer
 const canvas = $('#view'), R = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEV }); R.toneMapping = THREE.ACESFilmicToneMapping; R.autoClear = false; G.R = R;
+const post = G.post = new Arcane(R); // Arcane painterly pass; falls back to direct rendering where HDR targets are unavailable
 const C = G.C = new THREE.PerspectiveCamera(60, 1, .08, 4200), vfov = () => 2 * Math.atan(Math.tan(opt.fov * D / 2) * 9 / 16) / D;
 const Q = [[2, 1.25], [1.5, 1], [1, .85], [.8, .7], [.62, .5]]; let ql = 1, qt = 0, qn = 0, qg = 0;
-function resize() { const w = innerWidth, h = innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, Q[ql][0]) * (Q[ql][0] < 1 ? 1 : 1)); R.setSize(w, h, false); C.aspect = w / h; C.updateProjectionMatrix(); G.hud?.res(); if (G.W) { G.W.F.q = Q[ql][1]; G.W.F.last = null; } }
+function resize() { const w = innerWidth, h = innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, Q[ql][0]) * (Q[ql][0] < 1 ? 1 : 1)); R.setSize(w, h, false); C.aspect = w / h; C.updateProjectionMatrix(); post.size(ql); G.hud?.res(); if (G.W) { G.W.F.q = Q[ql][1]; G.W.F.last = null; } }
 addEventListener('resize', resize);
 const quality = l => { l = clamp(l, 0, Q.length - 1); if (l !== ql) { ql = l; resize(); } }, setGfx = () => quality(opt.gfx === 'low' ? 3 : opt.gfx === 'high' ? 0 : TOUCH ? 2 : 1);
 
@@ -47,7 +49,7 @@ async function load() {
   $('#load').hidden = true; $('#main').hidden = false; G.state = 'menu'; menu(); if (DEV) { G.step = step; G.draw = draw; G.start = start; G.I = I; G.opt = opt; G.mood = mood; G.THREE = THREE; G.quality = quality; G.shots = SHOTS; G.RELAYS = RELAYS; G.DIFF = DIFF; G.openMap = openMap; }
   requestAnimationFrame(loop); window.ready = true;
 }
-function mood(n) { if (G.sky.name === n) return; G.sky.set(n); G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.view.sun.copy(G.sky.dir); G.W.setClock(); }
+function mood(n) { if (G.sky.name === n) return; G.sky.set(n); post.mood(G.sky.m, G.sky.dir); G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.view.sun.copy(G.sky.dir); G.W.setClock(); }
 // draw one of everything so no shader is compiled during play
 function warm() { const c = V(100, 0, -16); C.position.set(100, 0, -10); C.lookAt(c); G.view.begin(); let i = 0; for (const k in KIND) G.view.pose({ k, p: V(98 + i++, -4, -16), yaw: 0, ph: 0, sp: 0, aim: 1, spin: 0, gn: V(0, 1, 0), sun: true, gy: -4 }); G.view.end(); G.fx.explode(c, 2, { n: V(0, 1, 0) }); G.fx.casing(c, V()); G.props.setRelay(V(101, -4, -16)); G.props.zone(3); G.fx.update(.01, C, G.solid); G.pl.put(100, 0, -10, 0); G.arms.reset(); draw(.016); for (const k of ORDER) { G.arms.pick(k, true); G.arms.root.visible = true; G.arms.draw(R, .016); } G.fx.clear(); G.fx.L.length = 0; G.props.clear(); G.view.begin(); G.view.end(); }
 
@@ -139,7 +141,9 @@ function push(x, z, r, y0, y1) { const p = G.pl; if (p.p.y > y1 - .05 || p.p.y +
 function crates(dt, walk) { if (walk) return; let c = null; const p = G.pl.p; for (const q of G.props.crates) if (q.cd <= 0 && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 1.9 && Math.abs(q.p.y - p.y) < 1.4) c = q; const relay = G.mode.st === 'go' && G.mode.p && Math.hypot(G.mode.p.x - p.x, G.mode.p.z - p.z) < 2.6; if (c && !relay) { const A = G.arms; G.hud.ask('E', 'Restock ammo'); if (G.use && !G.pl.dead) { c.cd = 40; A.give(2); A.nades = Math.min(4, Math.max(2, A.nades + 1)); G.pl.hp = Math.min(100, G.pl.hp + 25); A.reload(); G.hud.weapon(A); G.hud.feed('Restocked'); G.snd('refill', { v: .6 }); G.hud.ask(); } } else if (!relay) G.hud.ask(); }
 // the nearest drone and the Warden carry a looping sound
 function drones() { let b = null, w = null; for (const e of G.army.list) { if (e.k === 'drone' && (!b || e.d < b.d)) b = e; if (e.k === 'warden') w = e; } const f = (e, id, n, v, r) => { let g = 0, pan = 0; if (e) { const dx = e.p.x - C.position.x, dy = e.p.y - C.position.y, dz = e.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; g = v / (1 + (L / 7) ** 1.6); pan = (dx * _r.x + dy * _r.y + dz * _r.z) / L * .8; } G.audio.loop(id, n, g, pan, r, 'sfx'); }; f(b, 'dr', 'hum', .22, 1 + (b ? b.v.length() * .03 : 0)); f(w, 'wd', 'servo', .4, 1 + (w ? w.sp * .1 : 0)); }
-function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2; G.W.F.update(C); R.clear(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt); }
+function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2; G.W.F.update(C);
+  if (post.on) { post.size(ql); post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true); post.end(dt, G.time2, C); }
+  else { R.clear(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt); } }
 
 // ---------- loop
 let last = 0, fpsN = 0, fpsT = 0; const cap = $('#cap'); let sh = 0, st = 0;

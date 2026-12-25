@@ -13,9 +13,9 @@ export function buildAtlas() {
   const R = (x, y, w, h, col, ro = .85, me = 0) => { c.fillStyle = col; c.fillRect(x, y, w, h); r.fillStyle = `rgb(0,${ro * 255 | 0},${me * 255 | 0})`; r.fillRect(x, y, w, h); };
   const at = (n, fn) => { const [x, y, w, h] = CELL[n]; c.save(); r.save(); for (const k of [c, r]) { k.beginPath(); k.rect(x, y, w, h); k.clip(); k.translate(x, y); } fn(w, h); c.restore(); r.restore(); };
   const pane = (x, y, w, h, o = {}) => { // dark glass with a soft sky reflection, curtain hints and a grille
-    const g = c.createLinearGradient(x, y, x + w * .4, y + h), t = rn(); g.addColorStop(0, t > .5 ? '#46545c' : '#38434a'); g.addColorStop(.45, '#252d32'); g.addColorStop(1, '#161a1d'); R(x, y, w, h, '#222', .12); c.fillStyle = g; c.fillRect(x, y, w, h);
-    if (o.cur && rn() < o.cur) { c.fillStyle = `rgba(${150 + rn() * 60 | 0},${140 + rn() * 50 | 0},${120 + rn() * 40 | 0},.35)`; c.fillRect(x, y, w * (.3 + rn() * .5), h); }
-    c.fillStyle = 'rgba(190,215,230,.10)'; c.beginPath(); c.moveTo(x, y + h * .55); c.lineTo(x + w, y + h * .1); c.lineTo(x + w, y + h * .35); c.lineTo(x, y + h * .85); c.fill();
+    const g = c.createLinearGradient(x, y, x + w * .4, y + h), t = rn(); g.addColorStop(0, t > .5 ? '#5b93b5' : '#43748f'); g.addColorStop(.45, '#34597a'); g.addColorStop(1, '#1d3550'); R(x, y, w, h, '#222', .12); c.fillStyle = g; c.fillRect(x, y, w, h);
+    if (o.cur && rn() < o.cur) { c.fillStyle = `rgba(${255 + rn() * 40 | 0},${205 + rn() * 30 | 0},${130 + rn() * 40 | 0},.38)`; c.fillRect(x, y, w * (.3 + rn() * .5), h); }
+    c.fillStyle = 'rgba(150,210,240,.16)'; c.beginPath(); c.moveTo(x, y + h * .55); c.lineTo(x + w, y + h * .1); c.lineTo(x + w, y + h * .35); c.lineTo(x, y + h * .85); c.fill();
     const n = o.bars ?? 5; c.fillStyle = 'rgba(205,205,198,.42)'; for (let i = 1; i <= n; i++) c.fillRect(x, y + h * i / (n + 1) - 1, w, 2);
     c.fillStyle = 'rgba(0,0,0,.45)'; c.fillRect(x, y, w, 3); c.fillRect(x, y, 3, h);
   };
@@ -67,19 +67,35 @@ export function buildCut() {
 }
 
 // ---------------------------------------------------------------- materials
-export const U = { time: { value: 0 }, dirt: { value: 1 } };
+export const U = { time: { value: 0 }, dirt: { value: 1 }, rim: { value: new THREE.Color('#ffcf9e') }, rimI: { value: .5 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color('#ffcf9e') } };
 const LD = new THREE.TextureLoader();
 export function loadTex(n, o = {}) { return new Promise((ok, no) => LD.load(assetURL('tex/' + n + '.jpg'), t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; if (o.srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = o.an || 8; if (o.rep) t.repeat.set(1 / o.rep, 1 / o.rep); ok(t); }, undefined, no)); }
 const NOISE = `float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);} float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}`;
 // vertex AO on the indirect term, plus rain streaks / patchy grime on painted walls
 export function patch(m, kind) {
   m.onBeforeCompile = s => {
-    s.uniforms.uDirt = U.dirt;
+    s.uniforms.uDirt = U.dirt; s.uniforms.uRimC = U.rim; s.uniforms.uRimI = U.rimI; s.uniforms.uSunDir = U.sunDir; s.uniforms.uSunCol = U.sunCol;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float ao; varying float vAo; varying vec3 vW; varying vec3 vWN;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vAo=ao; vec4 wpp=vec4(position,1.); vec3 wnn=normal;\n#ifdef USE_INSTANCING\n wpp=instanceMatrix*wpp; wnn=mat3(instanceMatrix)*wnn;\n#endif\n vW=(modelMatrix*wpp).xyz; vWN=mat3(modelMatrix)*wnn;');
-    let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAo; varying vec3 vW; varying vec3 vWN; uniform float uDirt;' + NOISE);
+    let f = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAo; varying vec3 vW; varying vec3 vWN; uniform float uDirt; uniform vec3 uRimC, uSunDir, uSunCol; uniform float uRimI;' + NOISE);
+    // Arcane broken colour: large warm/cool paint patches and elongated brush streaks over the map/photo albedo
+    f = f.replace('#include <map_fragment>', `#include <map_fragment>
+      { float bp = vn(vW.xz*1.3 + vW.y*.85)*.55 + vn(vW.xz*.17 + 7. + vW.y*.22)*.45;
+        float bk = smoothstep(.34,.78,bp);
+        diffuseColor.rgb = mix(mix(diffuseColor.rgb*vec3(.89,.97,1.09), diffuseColor.rgb*vec3(1.07,1.0,.91), bk), diffuseColor.rgb, ${kind === 'wall' ? '.30' : '.5'});
+        float bs = vn(vec2((vW.x+vW.z)*2.7, vW.y*.32 + vW.x*.05));
+        diffuseColor.rgb *= .95 + .10*bs; float dn=vn(vW.xz*13.+vW.y*7.)*.6+vn(vW.xz*47.+3.)*.4; diffuseColor.rgb*=.95+.10*dn; }`);
+    f = f.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor=clamp(roughnessFactor*(0.84+0.32*vn(vW.xz*9.+vW.y*5.)),.05,1.);');
+    // Arcane rim light: a sun-tinted fresnel edge, stronger where the surface turns toward the key light
+    const rimK = kind === 'terrain' ? .05 : kind === 'roof' ? .18 : kind === 'wall' ? .30 : .42;
+    f = f.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      { vec3 Vv = normalize(vViewPosition); float fr = pow(1.-abs(dot(normalize(normal), Vv)), 3.);
+        float sf = .45 + .55*clamp(dot(normalize(vWN), uSunDir), 0., 1.);
+        totalEmissiveRadiance += uRimC * fr * uRimI * ${rimK.toFixed(2)} * sf * 2.2;
+        float sssK = ${kind === 'terrain' || kind === 'roof' ? '0.' : kind === 'wall' ? '.05' : '.08'};
+        if(sssK > 0.){ vec3 Vw = normalize(cameraPosition - vW); float thru = pow(clamp(dot(Vw, -uSunDir), 0., 1.), 3.); float f2 = clamp(abs(dot(normalize(vWN), uSunDir))*.5+.5, 0., 1.); totalEmissiveRadiance += diffuseColor.rgb * uSunCol * thru * f2 * sssK * 3.0; } }`);
     if (kind === 'wall') f = f.replace('#include <color_fragment>', `#include <color_fragment>
       { vec3 wn=normalize(vWN); float al=dot(vW.xz,vec2(-wn.z,wn.x)); float pt=vn(vW.xz*.23+vW.y*.17)*.6+vn(vec2(al,vW.y)*.9)*.4; float st=vn(vec2(al*3.1,vW.y*.22+7.))*vn(vec2(al*.45+3.,vW.y*.12)); float up=abs(wn.y);
-        float k=smoothstep(.42,.86,pt)*.10+smoothstep(.34,.72,st)*.30*(1.-up); k+=up*smoothstep(.4,.9,vn(vW.xz*.7))*.28*step(0.,wn.y); diffuseColor.rgb*=mix(vec3(1.),vec3(.60,.61,.55),clamp(k*uDirt,0.,.7)); }`);
+        float k=smoothstep(.42,.86,pt)*.06+smoothstep(.34,.72,st)*.17*(1.-up); k+=up*smoothstep(.4,.9,vn(vW.xz*.7))*.16*step(0.,wn.y); diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.63,.58),clamp(k*uDirt,0.,.7)); }`);
     if (kind === 'roof') f = f.replace('#include <color_fragment>', `#include <color_fragment>
       { float a=vn(vW.xz*.35+vW.y*.3),b=vn(vW.xz*1.9+11.); float c2=h21(floor(vW.xz*vec2(3.3)+floor(vW.y*3.3)*7.)); diffuseColor.rgb*=mix(.78,1.18,a)*mix(.86,1.14,c2); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.55,.58,.50),smoothstep(.55,.9,b)*.55); }`);
     f = f.replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse*=vAo; reflectedLight.indirectSpecular*=vAo*vAo; reflectedLight.directDiffuse*=mix(.72,1.,vAo);');
@@ -91,7 +107,7 @@ export async function buildMaterials(an = 8) {
   const [A, B] = buildAtlas(), T = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = an; return t; };
   const M = {}, pbr = async (n, rep, o = {}) => { const [d, nn, r] = await Promise.all([loadTex((o.src || n) + '_d', { srgb: 1, rep, an }), loadTex((o.src || n) + '_n', { rep, an }), loadTex((o.src || n) + '_r', { rep, an })]); M[n] = patch(new THREE.MeshStandardMaterial({ map: d, normalMap: nn, roughnessMap: r, vertexColors: true, metalness: o.me || 0, normalScale: new THREE.Vector2(o.ns ?? 1, o.ns ?? 1), envMapIntensity: o.env ?? 1, side: o.side ?? THREE.FrontSide }), o.k); };
   const DS = THREE.DoubleSide;
-  await Promise.all([pbr('plaster', 3.2, { k: 'wall', ns: .5, side: DS }), pbr('tile', 2.3, { k: 'roof', side: DS }), pbr('metal', 2.2, { me: .15, k: 'roof', ns: 1.2, side: DS }), pbr('asbestos', 2.4, { k: 'roof', side: DS }), pbr('concrete', 3, { ns: .5, side: DS }), pbr('stone', 2.6, { k: 'wall', side: DS }), pbr('brick', 2.4, { side: DS }), pbr('grass', 2.6, { src: 'g_lawn' }), pbr('paver', 2.4, { src: 'g_paver' }), pbr('asphalt', 3.2, { src: 'g_asphalt' }), pbr('soil', 3.6, { src: 'g_soil' })]);
+  await Promise.all([pbr('plaster', 3.2, { k: 'wall', ns: .85, side: DS }), pbr('tile', 2.3, { k: 'roof', side: DS }), pbr('metal', 2.2, { me: .15, k: 'roof', ns: 1.2, side: DS }), pbr('asbestos', 2.4, { k: 'roof', side: DS }), pbr('concrete', 3, { ns: .8, side: DS }), pbr('stone', 2.6, { k: 'wall', side: DS }), pbr('brick', 2.4, { side: DS }), pbr('grass', 2.6, { src: 'g_lawn' }), pbr('paver', 2.4, { src: 'g_paver' }), pbr('asphalt', 3.2, { src: 'g_asphalt' }), pbr('soil', 3.6, { src: 'g_soil' })]);
   await Promise.all([pbr('bark', 1), pbr('palmbark', 1)]); for (const k of ['bark', 'palmbark']) for (const t of ['map', 'normalMap', 'roughnessMap']) M[k][t].repeat.set(1, 1);
   M.paint = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .62, side: DS }));
   M.gloss = patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .22, metalness: .25, side: DS }));
