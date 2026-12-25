@@ -79,7 +79,10 @@ export function adminBlock(K) {
           if (front || rear) { K.cell('clock', [FL / 2 - 1.3, -.05, 15.8], [FL / 2 + 1.3, -.05, 15.8], [FL / 2 + 1.3, -.05, 18.4], [FL / 2 - 1.3, -.05, 18.4]); K.marks.push({ k: 'clock', p: K.W([FL / 2, -.09, 17.1]), a: K.F.deg }); }
         });
       }
-      K.wall(a, b, -.52, .62, { m: 'paint', col: DARK, solid: false, op: front || rear ? [{ x: .9, w: FL - 1.8, z: -.52, h: 1.14, t: 'none', r: .02 }] : [] , sub: 9});
+      // Stand the plinth just proud of the plaster face to avoid coplanar
+      // surfaces flickering as the camera moves.
+      const plinth = p => [p[0] * 1.004, p[1] * 1.004];
+      K.wall(plinth(a), plinth(b), -.52, .62, { m: 'paint', col: DARK, solid: false, op: front || rear ? [{ x: .9, w: FL - 1.8, z: -.52, h: 1.14, t: 'none', r: .02 }] : [] , sub: 9});
     }
     K.spire(K.ngon(0, 0, 12.2, 8), [0, 0], T, 10.2, { fin: 2.4 });
     for (let i = 0; i < 4; i++) K.sub(0, 0, i * 90, () => { // roof gablets
@@ -92,7 +95,7 @@ export function adminBlock(K) {
     { const lp = K.F.w(0, 0); K.lights.push({ p: [lp[0], lp[1], LC - 2.4], c: '#ffe6b8', i: 1.1, d: 14 }); }
     for (const s of [1, -1]) {
       M.wall(s, [-9.7, 4.6], [9.9, 4.6], G, LC, { op: [{ x: 2.2, w: 1.3, z: G, h: 2.3, t: 'win', c: 'door2' }, { x: 5, w: 3.4, z: G + 1, h: 1.6, t: 'win', c: 'notice', r: .04 }, { x: 9.6, w: 1.3, z: G, h: 2.3, t: 'win', c: 'door2' }, { x: 13.35, w: 2.1, z: G, h: 2.6, t: 'open' }] });
-      M.wall(s, [3.6, 4.6], [3.6, 11.5], G, LC); M.wall(s, [5.95, 9.1], [5.95, 4.6], G, LC);
+      M.wall(s, [3.6, 4.6], [3.6, 8.4], G, LC); M.wall(s, [5.95, 9.1], [5.95, 4.6], G, LC);
       for (const u of [-6.6, 0, 6.6]) K.column(u, s * 3.4, G, LC, .24);
       for (const u of [-10.45, 10.45]) K.column(u, s * 1.25, G, LC, .2);
     }

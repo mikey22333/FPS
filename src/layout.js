@@ -12,7 +12,7 @@ export const frame = (ox, oy, deg) => {
 
 // Campus is symmetrical about the line tower -> gate; u = towards the gate, v = north.
 export const AB = frame(1.0, -8.0, 13.4);
-export const NB = frame(-13, 51, 11.2);      // North Block, origin = west pavilion, u = east; re-measured against OSM + z19 satellite (west octagon -13,51; east turret 38,62)
+export const NB = frame(-6.3, 61.1, 11.2);   // North Block, moved north to widen the Admin Block passage to the campus road width
 export const SB = frame(11, -74.5, 12);      // South Block; west pavilion 11,-74.5 and front/back ranges on the OSM outline
 export const ARC = { x: 16.1, y: -4.6, clcF: 64.7, clcB: 79, a0: 158, a1: 230, rim: 53.4, rowIn: 37.6, rows: 13, cutU: -15.2 };
 export const LV = { plaza: 4.9, court: -13.2, arts: -11, forecourt: -4.4 };   // measured ground levels
@@ -94,6 +94,8 @@ export const GROUND = [
   { k: 'lawn', id: 'palmS', p: [[62.4, -22.6], [66.2, -23], [68.6, -26.6], [68.2, -31.4], [63.4, -38.2], [50, -49.8], [45, -51.6], [36, -49.6], [42.9, -43.9], [48.7, -36.6], [55.5, -29.6]] },
   { k: 'lawn', id: 'gate', p: [[70.4, 14.6], [73.2, 14.2], [73, 10], [73.6, 6.4], [75, 3.2], [72.2, 1], [70.6, 4.6], [70, 9.6]] },
   { k: 'lawn', id: 'gateN', p: [[74.6, 25.6], [79, 29], [84, 32.2], [89, 34.4], [89, 37.6], [82, 36.6], [74, 34.2], [72, 29]] },
+  // planted front bike shelter garden: grass beneath and around the two covered rows
+  { k: 'lawn', id: 'bikeFront', p: [[66.8, 34.5], [72, 36.2], [78.4, 39.1], [84.8, 41.1], [91.8, 40.8], [98.2, 37.4], [98, 42], [94.7, 48.5], [91.3, 55.4], [87.6, 62.4], [83.7, 67.2], [79, 66], [75.6, 61.1], [72.9, 54.8], [69.8, 48.2], [67.2, 42]] },
   { k: 'lawn', p: [[-24, 33.5], [-20.6, 14.4], [-17.8, 6.2], [-21, 10], [-27, 24]] },
   { k: 'lawn', p: [[-9.6, -33.4], [-7.4, -44], [-4, -54.4], [-9, -53], [-13, -40]] },
   { k: 'lawn', p: [[20, -84], [40, -79], [58, -74.6], [60, -70], [70, -67.5], [73, -69], [70, -75], [56, -77.4], [30, -85.4]] },
