@@ -7,10 +7,10 @@ import * as THREE from 'three';
 const VS = 'varying vec2 vU; void main(){ vU=uv; gl_Position=vec4(position.xy,0.,1.); }';
 const FS = `
 varying vec2 vU;
-uniform sampler2D tC, tD;
+uniform sampler2D tC, tD, tB;
 uniform vec2 px, nf;
-uniform float uRad, uPaint, uPoster, uInk, uCA, uGlow, uExp, uSat, uTime, uVig, uFogK, uAO;
-uniform vec3 uFogCol, uSunDirW, uSunColW, uCamPos, uCamR, uCamU, uCamB;
+uniform float uRad, uPaint, uPoster, uInk, uCA, uBloom, uExp, uSat, uTime, uVig, uFogK, uAO;
+uniform vec3 uFogCol, uSunDirW, uSunColW, uCamPos, uCamR, uCamU, uCamB, uTintA, uTintB;
 uniform vec4 pj;
 vec3 tex(vec2 u){ return texture2D(tC, clamp(u, vec2(0.), vec2(1.))).rgb; }
 float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
@@ -44,16 +44,13 @@ void main(){
   bool own = d < .041; // the weapon in hand (squeezed into the nearest depth by weapons.draw): keep it crisp
   vec3 raw = tex(uv);
   vec3 c = mix(raw, kuw(uv), uPaint*(own ? .12 : 1.));
-  if(uGlow > 0. && !own){ // wide bright taps: sun, flash and sky highlights bleed like painted light
-    vec3 g = vec3(0.);
-    for(int i = 0; i < 8; i++){ float a = float(i)*.785398; vec2 o = vec2(cos(a), sin(a))*px*24.*(1.+float(i%2)*.8); g += max(tex(uv+o)-vec3(1.12), vec3(0.)); }
-    c += g/8.*uGlow*1.7;
-  }
+  if(uBloom > 0. && !own) c += texture2D(tB, uv).rgb * uBloom; // quarter-res bright-pass bloom: lamps, sun disc and lightning bleed into the dark
   float z = d < .9999 ? lz(uv) : 4000.;
   vec3 disp = enc(curve(c));
   if(uCA > 0.){ // chromatic fringe grows toward the corners, like the show's lensing (taps the raw frame, so it runs before AO/fog)
     vec2 off = (uv-.5)*.0042*uCA;
-    vec3 cr = enc(curve(tex(uv+off))), cb = enc(curve(tex(uv-off)));
+    vec3 ra = tex(uv+off) + (uBloom > 0. ? texture2D(tB, uv+off).rgb*uBloom : vec3(0.)), rb = tex(uv-off) + (uBloom > 0. ? texture2D(tB, uv-off).rgb*uBloom : vec3(0.));
+    vec3 cr = enc(curve(ra)), cb = enc(curve(rb)); // bloom included: sampling the raw frame alone would erase the halo's R/B and leave a green fringe
     disp = mix(disp, vec3(cr.r, disp.g, cb.b), .18+.5*uPaint);
   }
   float aoF = 1., fogMix = 0.; vec3 fogLin = vec3(0.);
@@ -101,7 +98,7 @@ void main(){
   if(aoF < 1.) disp *= aoF; // AO + fog land in display space, after the fringe taps (which sample the raw frame)
   if(fogMix > 0.) disp = mix(disp, enc(curve(fogLin)), fogMix);
   float l = lum(disp);
-  disp *= mix(vec3(.90,1.03,1.24), vec3(1.09,1.0,.85), smoothstep(.02,.78,l)); // indigo-teal shadows, gold highlights
+  disp *= mix(uTintA, uTintB, smoothstep(.02,.78,l)); // mood split-tone: indigo-teal shadows/gold highlights by default, warm-warm at golden hour
   disp += vec3(.006,.010,.030)*(1.-smoothstep(0.,.45,l));
   disp = mix(vec3(l), disp, uSat);
   disp = clamp(disp*1.07-.025, 0., 1.);
@@ -117,7 +114,16 @@ void main(){
   gl_FragColor = vec4(clamp(disp, 0., 1.), 1.);
 }`;
 
-// per quality level: brush radius (px), paint mix, posterise, ink, fringe, glow
+const FSX = `varying vec2 vU; uniform sampler2D tC; uniform float uThr, uKnee;
+void main(){ vec3 c = texture2D(tC, vU).rgb; float l = dot(c, vec3(.2126,.7152,.0722)); float k = smoothstep(uThr-uKnee*.5, uThr+uKnee*.5, l); gl_FragColor = vec4(c*k, 1.); }`;
+const FSB = `varying vec2 vU; uniform sampler2D tC; uniform vec2 uDir;
+void main(){ vec3 c = texture2D(tC, vU).rgb*.227027;
+  c += (texture2D(tC, vU+uDir).rgb + texture2D(tC, vU-uDir).rgb)*.194594;
+  c += (texture2D(tC, vU+uDir*2.).rgb + texture2D(tC, vU-uDir*2.).rgb)*.121621;
+  c += (texture2D(tC, vU+uDir*3.).rgb + texture2D(tC, vU-uDir*3.).rgb)*.054054;
+  c += (texture2D(tC, vU+uDir*4.).rgb + texture2D(tC, vU-uDir*4.).rgb)*.016216;
+  gl_FragColor = vec4(c, 1.); }`;
+// per quality level: brush radius (px), paint mix, posterise, ink, fringe, glow(=bloom base)
 const LV = [
   { rad: 1.5, paint: .80, poster: .60, ink: .70, ca: 1.0, glow: .5, ao: .8, fog: 1.0 },
   { rad: 1.3, paint: .75, poster: .55, ink: .65, ca: .8, glow: .45, ao: .8, fog: 1.0 },
@@ -141,17 +147,20 @@ export class Arcane {
     this.mF = new THREE.ShaderMaterial({
       vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: Object.assign(
-        { tC: { value: null }, tD: { value: null }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2(.08, 4200) }, uFogCol: { value: new THREE.Color('#d9a06b') }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) }, uSunColW: { value: new THREE.Color(0) }, uCamPos: { value: new THREE.Vector3() }, uCamR: { value: new THREE.Vector3(1, 0, 0) }, uCamU: { value: new THREE.Vector3(0, 1, 0) }, uCamB: { value: new THREE.Vector3(0, 0, 1) }, pj: { value: new THREE.Vector4(1, 1, 0, 0) } },
-        u('uRad', 2.5), u('uPaint', .92), u('uPoster', .66), u('uInk', .9), u('uCA', .8), u('uGlow', .45), u('uExp', 1.15), u('uSat', 1.28), u('uTime', 0), u('uVig', .9), u('uFogK', .0009), u('uAO', .7)),
+        { tC: { value: null }, tD: { value: null }, tB: { value: null }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2(.08, 4200) }, uFogCol: { value: new THREE.Color('#d9a06b') }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) }, uSunColW: { value: new THREE.Color(0) }, uCamPos: { value: new THREE.Vector3() }, uCamR: { value: new THREE.Vector3(1, 0, 0) }, uCamU: { value: new THREE.Vector3(0, 1, 0) }, uCamB: { value: new THREE.Vector3(0, 0, 1) }, uTintA: { value: new THREE.Vector3(.90, 1.03, 1.24) }, uTintB: { value: new THREE.Vector3(1.09, 1.0, .85) }, pj: { value: new THREE.Vector4(1, 1, 0, 0) } },
+        u('uRad', 2.5), u('uPaint', .92), u('uPoster', .66), u('uInk', .9), u('uCA', .8), u('uBloom', .9), u('uExp', 1.15), u('uSat', 1.28), u('uTime', 0), u('uVig', .9), u('uFogK', .0009), u('uAO', .7)),
     });
     this.q.material = this.mF;
+    this.mX = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FSX, uniforms: { tC: { value: null }, uThr: { value: 1.0 }, uKnee: { value: .55 } }, depthTest: false, depthWrite: false, toneMapped: false });
+    this.mB = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FSB, uniforms: { tC: { value: null }, uDir: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, toneMapped: false });
+    this.rtB = null; this.bloomLv = .9; this.bm = 1;
   }
   get on() { return this.ok && this.lv < 4; }
   size(lv = this.lv) {
     if (!this.ok) return;
     const s = this.R.getDrawingBufferSize(this.sz), w = Math.max(8, s.x), h = Math.max(8, s.y);
     if (this.rt && this.rt.width === w && this.rt.height === h && lv === this.lv) return;
-    this.rt?.depthTexture?.dispose(); this.rt?.dispose();
+    this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.rtB?.forEach(t => t.dispose()); this.rtB = null;
     this.lv = clampLv(lv);
     if (this.lv >= 4) { this.rt = null; return; } // straight to the canvas: no HDR target needed
     const L = LV[this.lv];
@@ -161,10 +170,12 @@ export class Arcane {
       type: THREE.HalfFloatType, stencilBuffer: true,
       depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedInt248Type, undefined, undefined, undefined, THREE.NearestFilter, THREE.NearestFilter, undefined, THREE.DepthStencilFormat),
     });
+    { const bw = Math.max(8, w >> 2), bh = Math.max(8, h >> 2), bo = { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
+      this.rtB = [new THREE.WebGLRenderTarget(bw, bh, bo), new THREE.WebGLRenderTarget(bw, bh, bo)]; }
     const f = this.mF.uniforms;
     f.tC.value = this.rt.texture; f.tD.value = this.rt.depthTexture;
     f.px.value.set(1 / w, 1 / h);
-    f.uRad.value = L.rad; f.uPaint.value = L.paint; f.uPoster.value = L.poster; f.uInk.value = L.ink; f.uCA.value = L.ca; f.uGlow.value = L.glow; f.uAO.value = L.ao; f.uFogK.value = (this.fogBase ?? .0009) * L.fog;
+    f.uRad.value = L.rad; f.uPaint.value = L.paint; this.posterLv = L.poster; f.uPoster.value = L.poster * (this.mp ?? 1); f.uInk.value = L.ink; f.uCA.value = L.ca; this.bloomLv = L.glow * 3.4; f.uBloom.value = this.bloomLv * (this.bm ?? 1); f.uAO.value = L.ao; f.uFogK.value = (this.fogBase ?? .0009) * L.fog;
   }
   mood(m, dir) {
     if (!this.ok) return;
@@ -172,6 +183,10 @@ export class Arcane {
     f.uExp.value = (m.exp ?? 1) * 1.0;
     f.uSat.value = m.sat ?? 1.28;
     f.uVig.value = m.vig ?? .9;
+    this.bm = m.bloom ?? 1; f.uBloom.value = (this.bloomLv ?? .9) * this.bm;
+    this.mp = m.post ?? 1; f.uPoster.value = (this.posterLv ?? f.uPoster.value) * this.mp; // per-mood posterise boost (flatter cel bands)
+    if (m.tintA) f.uTintA.value.set(m.tintA[0], m.tintA[1], m.tintA[2]); else f.uTintA.value.set(.90, 1.03, 1.24);
+    if (m.tintB) f.uTintB.value.set(m.tintB[0], m.tintB[1], m.tintB[2]); else f.uTintB.value.set(1.09, 1.0, .85);
     f.uFogCol.value.set(m.fog);
     this.fogBase = (m.fd ?? .0015) * .55; f.uFogK.value = this.fogBase * (LV[this.lv]?.fog ?? 1);
     if (dir) f.uSunDirW.value.copy(dir);
@@ -182,8 +197,20 @@ export class Arcane {
     const f = this.mF.uniforms;
     f.uTime.value = t % 60;
     if (C) { f.nf.value.set(C.near, C.far); C.updateMatrixWorld(); const e = C.matrixWorld.elements, p = C.projectionMatrix.elements; f.uCamPos.value.set(e[12], e[13], e[14]); f.uCamR.value.set(e[0], e[1], e[2]); f.uCamU.value.set(e[4], e[5], e[6]); f.uCamB.value.set(e[8], e[9], e[10]); f.pj.value.set(1 / p[0], 1 / p[5], p[8] / p[0], p[9] / p[5]); }
-    this.R.setRenderTarget(null);
-    this.R.render(this.sc, this.cam);
+    const R = this.R;
+    if (this.rtB && this.rt) { // bright-pass + separable blur at quarter res, then composite in the main pass
+      const [b0, b1] = this.rtB;
+      this.q.material = this.mX; this.mX.uniforms.tC.value = this.rt.texture;
+      R.setRenderTarget(b0); R.render(this.sc, this.cam);
+      const blur = (src, dst, dx, dy) => { this.q.material = this.mB; this.mB.uniforms.tC.value = src.texture; this.mB.uniforms.uDir.value.set(dx, dy); R.setRenderTarget(dst); R.render(this.sc, this.cam); };
+      const tx = 1 / b0.width, ty = 1 / b0.height;
+      blur(b0, b1, tx, 0); blur(b1, b0, 0, ty);
+      blur(b0, b1, tx * 2.2, 0); blur(b1, b0, 0, ty * 2.2);
+      f.tB.value = b0.texture;
+    }
+    this.q.material = this.mF;
+    R.setRenderTarget(null);
+    R.render(this.sc, this.cam);
   }
 }
 const clampLv = v => Math.min(LV.length - 1, Math.max(0, v | 0));

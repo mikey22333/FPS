@@ -1,4 +1,3 @@
-import { loadVandalVisual } from './vandal-visual.js';
 // Weapon rules and the first-person view model (own scene, own field of view, lit by the same sun and sky)
 import * as THREE from 'three';
 import * as GN from './guns.js';
@@ -26,9 +25,8 @@ function rocketMesh() {
 }
 export class Arsenal {
   constructor(G) {
-    this.G = G; const S = this.S = new THREE.Scene(); this.C = new THREE.PerspectiveCamera(54, 1, .008, 6); this.M = partMaterial(); this.sun = new THREE.DirectionalLight(); this.hemi = new THREE.HemisphereLight(); this.fl = new THREE.PointLight('#ffb560', 0, 3, 1.6); S.add(this.sun, this.sun.target, this.hemi, this.C); this.rig = new THREE.Group(); S.add(this.rig); this.root = new THREE.Group(); this.rig.add(this.root); this.rig.add(this.fl); this.sv = 1;
+    this.G = G; const S = this.S = new THREE.Scene(); this.C = new THREE.PerspectiveCamera(54, 1, .008, 6); this.M = partMaterial({ rim: .22 }); this.sun = new THREE.DirectionalLight(); this.hemi = new THREE.HemisphereLight(); this.fl = new THREE.PointLight('#ffb560', 0, 3, 1.6); S.add(this.sun, this.sun.target, this.hemi, this.C); this.rig = new THREE.Group(); S.add(this.rig); this.root = new THREE.Group(); this.rig.add(this.root); this.rig.add(this.fl); this.sv = 1;
     this.m = {}; const HR = {}, HL = {}; for (const k of ORDER) { const g = ARMS[k].make(), o = new THREE.Group(); o.add(new THREE.Mesh(g.body, this.M)); const mv = {}; for (const n in g.move) { const [q, p] = g.move[n], m = mv[n] = new THREE.Mesh(q, this.M); m.position.set(...p); m.userData.p = V(...p); o.add(m); } const r = new THREE.Mesh(HR[0] ||= GN.hand(1, 'grip'), this.M), l = new THREE.Mesh(HL[g.Lk] ||= GN.hand(-1, g.Lk), this.M); r.position.set(...g.R); l.position.set(...g.L); o.add(r, l); if (g.glass) { const [w, h, z, y] = g.glass, q = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: '#8fd0e8', transparent: true, opacity: .07, depthWrite: false })); q.position.set(0, y, z); o.add(q); } o.visible = false; this.root.add(o); this.m[k] = { o, mv, r, l, g, R: V(...g.R), L: V(...g.L) }; }
-    loadVandalVisual(this.m.carbine);
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.translate(64, 64); const q = x.createRadialGradient(0, 0, 0, 0, 0, 60); q.addColorStop(0, 'rgba(255,250,225,1)'); q.addColorStop(.22, 'rgba(255,214,130,.95)'); q.addColorStop(.6, 'rgba(255,130,40,.28)'); q.addColorStop(1, 'rgba(255,90,20,0)'); x.fillStyle = q; x.beginPath(); for (let i = 0; i < 18; i++) { const r = i % 2 ? 16 : 40 + Math.random() * 22, a = i / 18 * 6.283; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.fill(); x.beginPath(); x.arc(0, 0, 26, 0, 7); x.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; this.mf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.mf.visible = false; this.root.add(this.mf);
     // thrown pulse grenades
     const gg = GN.grenade(); this.gm = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(gg, this.M); m.visible = false; G.S.add(m); return m; }); this.gn = []; this.hg = new THREE.Mesh(gg, this.M); this.hg.visible = false; this.root.add(this.hg); this.gl = new THREE.Mesh(GN.hand(-1, 'cup'), this.M); this.gl.visible = false; this.rig.add(this.gl);
@@ -109,7 +107,7 @@ export class Arsenal {
       else q.p.addScaledVector(d, L);
       G.fx.add(q.p.clone(), V(rnd(.2), rnd(.2), rnd(.2)), { l: rnd(.3, .6), s0: .12, s1: rnd(.35, .7), k: 'smoke', c: [.6, .58, .55], a: .32, d: 1.4, vr: rnd(1.5) });
       G.fx.add(q.p.clone(), V(rnd(.1), rnd(.1), rnd(.1)), { l: .09, s0: .22, s1: .10, k: 'fire', c: [1, .62, .22], a: .85 });
-      if (blow) { G.blast(q.p, 9, 260, { rocket: true, n: h?.n, bdmg: 520 }); q.m.visible = false; this.rc.splice(i, 1); continue; }
+      if (blow) { G.blast(q.p, 9, 260, { rocket: true, n: h?.n }); q.m.visible = false; this.rc.splice(i, 1); continue; }
       q.m.position.copy(q.p); q.m.quaternion.setFromUnitVectors(V(0, 0, 1), d);
     }
   }

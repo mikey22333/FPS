@@ -5,16 +5,13 @@ import { gz, gnorm } from './terrain.js';
 export const ground = (x, z) => gz(x, -z);
 const _r = new THREE.Ray(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _seg = new THREE.Line3(), _box = new THREE.Box3();
 export class Solid {
-  constructor(so) { this.so = so; this.dead = new Set(); this.build(); }
-  // rebuild the BVH from the triangles whose chunk is still standing
+  constructor(so) { this.so = so; this.build(); }
   build() {
-    const so = this.so, T = so.T, idx = [], C = [];
-    for (let t = 0; t < T.length; t++) { if (this.dead.has(T[t])) continue; idx.push(so.I[t * 3], so.I[t * 3 + 1], so.I[t * 3 + 2]); C.push(so.C[t]); }
+    const so = this.so, idx = [], C = [];
+    for (let t = 0; t < so.C.length; t++) { idx.push(so.I[t * 3], so.I[t * 3 + 1], so.I[t * 3 + 2]); C.push(so.C[t]); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(so.P, 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
     this.g?.dispose(); this.g = g; this.C = new Uint8Array(C); this.bvh = new MeshBVH(g, { indirect: true, maxLeafSize: 8 });
   }
-  kill(ids) { let any = false; for (const i of ids) if (!this.dead.has(i)) { this.dead.add(i); any = true; } if (any) this.build(); }
-  reviveAll() { if (this.dead.size) { this.dead.clear(); this.build(); } }
   // terrain along a ray: distance or Infinity
   tray(o, d, max) { let t = 0, p = 0, dy = o.y - ground(o.x, o.z); if (dy < 0) return 0; if (d.y > 0 && dy > 30) return Infinity; const s0 = Math.max(.5, Math.min(2.2, max / 40)); while (t < max) { p = t; t = Math.min(max, t + Math.max(s0, dy * .55)); const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t; dy = y - ground(x, z); if (dy < 0) { let a = p, b = t; for (let i = 0; i < 12; i++) { const m = (a + b) / 2; if (o.y + d.y * m < ground(o.x + d.x * m, o.z + d.z * m)) b = m; else a = m; } return b; } if (d.y > .05 && dy > 25) return Infinity; if (t >= max) break; } return Infinity; }
   // nearest hit: {t, n, code} (code 3 = earth) or null

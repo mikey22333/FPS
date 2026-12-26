@@ -20,7 +20,7 @@ export const MATCODE = { plaster: 0, metal: 1, gloss: 1, paint: 1, cut: 1, tile:
 const uvr = (c, S) => [c[0] / S, 1 - (c[1] + c[3]) / S, (c[0] + c[2]) / S, 1 - c[1] / S];
 
 export class Kit {
-  constructor() { this.b = new Map(); this.cp = []; this.ci = []; this.ct = []; this.cm = 'plaster'; this.chunk = 'x'; this.F = frame(0, 0, 0); this.solid = true; this.inst = []; this.lights = []; this.marks = []; this.cn = []; this.ck = []; this.cm2 = new Map(); }
+  constructor() { this.b = new Map(); this.cp = []; this.ci = []; this.ct = []; this.cm = 'plaster'; this.chunk = 'x'; this.F = frame(0, 0, 0); this.solid = true; this.inst = []; this.lights = []; this.marks = []; }
   with(F, fn) { const o = this.F; this.F = F; fn(); this.F = o; }
   sub(u, v, deg, fn) { const [x, y] = this.F.w(u, v); this.with(frame(x, y, this.F.deg + deg), fn); }
   buf(m) { const k = this.chunk + '|' + m; let b = this.b.get(k); if (!b) this.b.set(k, b = { m, p: [], n: [], t: [], c: [], i: [] }); return b; }
@@ -28,9 +28,8 @@ export class Kit {
   put(kind, u, v, z, rot = 0, s = 1, o = {}) { const [x, y] = this.F.w(u, v); this.inst.push({ k: kind, x, y, z, r: rot + this.F.deg, s, ...o }); }
 
   code() { return MATCODE[this.cm] ?? 0; }
-  cid() { let i = this.cm2.get(this.chunk); if (i === undefined) { i = this.cm2.size; this.cm2.set(this.chunk, i); this.cn.push(this.chunk); } return i; }
-  ctri(a, b, c) { this.ct.push(this.code()); this.ck.push(this.cid()); const n = this.cp.length / 3; for (const q of [a, b, c]) this.cp.push(q[0], q[2], -q[1]); this.ci.push(n, n + 1, n + 2); }
-  cquad(a, b, c, d) { const k = this.code(), id = this.cid(); this.ct.push(k, k); this.ck.push(id, id); const A = this.W(a), B = this.W(b), C = this.W(c), D = this.W(d), n = this.cp.length / 3; for (const q of [A, B, C, D]) this.cp.push(q[0], q[2], -q[1]); this.ci.push(n, n + 1, n + 2, n, n + 2, n + 3); }
+  ctri(a, b, c) { this.ct.push(this.code()); const n = this.cp.length / 3; for (const q of [a, b, c]) this.cp.push(q[0], q[2], -q[1]); this.ci.push(n, n + 1, n + 2); }
+  cquad(a, b, c, d) { const k = this.code(); this.ct.push(k, k); const A = this.W(a), B = this.W(b), C = this.W(c), D = this.W(d), n = this.cp.length / 3; for (const q of [A, B, C, D]) this.cp.push(q[0], q[2], -q[1]); this.ci.push(n, n + 1, n + 2, n, n + 2, n + 3); }
 
   // quad a,b,c,d counter-clockwise seen from outside. o: {uv:[u0,v0,u1,v1], col, solid, sub}
   quad(m, a, b, c, d, o = {}) {
