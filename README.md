@@ -26,7 +26,7 @@ Painterly "Arcane" treatment over the whole campus: the world renders into an HD
 
 ## Controls
 
-`WASD` move, mouse look, left click fire, right click aim, `Shift` sprint, `C` crouch (slide while sprinting), `Space` jump, `R` reload, `1-4`/wheel weapons, `Q` last weapon, `G` pulse grenade, `V` melee, `E` use, `M` map, `Esc`/`P` pause.
+`WASD` move, mouse look, left click fire, right click aim, `Shift` sprint, `C` crouch (slide while sprinting), `Space` jump, `R` reload, `1-4`/wheel weapons, `Q` last weapon, `G` frag grenade, `V` melee, `E` use, `M` map, `Esc`/`P` pause.
 
 ## Project layout
 

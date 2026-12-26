@@ -1,5 +1,5 @@
 // First-person weapon models. Metres, -z forward, y up, origin at the receiver above the grip. Each returns {body, move:{name: [geometry, pivot]}, sight, muzzle, hands}
-// Modelled on real firearms: M4 carbine, pump shotgun (870 style), bolt-action precision rifle, striker pistol, RPG-7.
+// Modelled on real firearms: M4 carbine, pump shotgun (870 style), bolt-action precision rifle, striker pistol.
 // Finishes are [colour, roughness, metalness] triples matched to blued steel, polymer, walnut and olive drab.
 import { PB, F } from './geo.js';
 const GM = ['#2a2d31', .44, .82], GM2 = ['#3a3f45', .38, .85], BLU = ['#454b52', .33, .9], BLK = ['#17191c', .5, .65];
@@ -182,64 +182,23 @@ export function pistol() {
   const m = new PB(); m.prof([[-.024, -.030], [-.066, -.030], [-.092, -.116], [-.048, -.122]], .020, .002, POL2); m.box(.027, .007, .050, .002, RUB, { p: [0, -.123, .071], r: [.16, 0, 0] });
   return { body: b.build(), move: { slide: [s.build(), [0, 0, 0]], mag: [m.build(), [0, 0, 0]] }, sight: [0, .0382, 0], eye: .30, muzzle: [0, .013, -.128], eject: [.015, .026, 0], R: [0, -.036, .056], L: [-.012, -.052, .050], Lk: 'cup' };
 }
-export function bazooka() {
-  const b = new PB();
-  // RPG-7 launcher: tube, muzzle rim and bore, flared rear venturi
-  b.cyl(.060, .060, .96, 20, ODV, { p: [0, .034, -.20] });
-  b.cyl(.080, .062, .15, 20, ODV, { p: [0, .034, .355] });
-  b.tor(.060, .004, GM2, { p: [0, .034, -.68] }); b.cyl(.054, .054, .004, 18, BLK, { p: [0, .034, -.682] });
-  b.tor(.078, .004, GM2, { p: [0, .034, .43] }); b.cyl(.070, .070, .004, 18, BLK, { p: [0, .034, .432] });
-  b.cyl(.066, .066, .055, 18, GM2, { p: [0, .034, -.69] });
-  b.cyl(.070, .070, .030, 18, GM2, { p: [0, .034, .13] });
-  for (let i = 0; i < 4; i++) b.cyl(.064, .064, .012, 18, ODV2, { p: [0, .034, -.46 + i * .09] });
-  // wooden heat shield with grooves and steel bands
-  b.cyl(.064, .0665, .340, 18, BRN, { p: [0, .034, -.020] });
-  for (let i = 0; i < 5; i++) b.tor(.066, .0018, BRND, { p: [0, .034, -.15 + i * .07] });
-  for (const z of [-.18, .14]) b.tor(.067, .004, GM2, { p: [0, .034, z] });
-  b.box(.014, .012, .34, .002, BLK, { p: [0, .102, -.08] });
-  // wooden fore grip, pistol grip with grooves, trigger, guard, hammer
-  b.tor(.062, .005, GM2, { p: [0, .034, -.30] });
-  b.at([0, -.030, -.30], [-.25, 0, 0], () => { b.box(.030, .072, .040, .006, BRN, { p: [0, -.030, 0] }); for (let i = 0; i < 3; i++) b.box(.031, .003, .041, .001, BRND, { p: [0, -.016 - i * .016, 0] }); });
-  b.at([0, -.018, .07], [.18, 0, 0], () => { b.box(.032, .078, .046, .008, BRN, { p: [0, -.032, 0] }); for (let i = 0; i < 3; i++) b.box(.033, .003, .047, .001, BRND, { p: [0, -.016 - i * .018, 0] }); });
-  b.prof([[-.016, -.056], [.016, -.056], [.020, -.030], [-.012, -.030]], .010, .001, BLK, { p: [0, 0, .07] });
-  b.prof([[-.018, -.058], [.018, -.058], [.022, -.050], [-.014, -.050]], .006, .001, GM2, { p: [0, 0, .07] });
-  b.box(.008, .014, .020, .002, STL, { p: [.012, .038, .095], r: [.4, 0, 0] });
-  b.box(.038, .100, .050, .012, RUB, { p: [0, -.006, .41] });
-  // iron sights: front post with ears, rear ladder leaf
-  b.box(.016, .012, .030, .002, GM2, { p: [0, .096, -.55] });
-  b.box(.004, .032, .004, .001, GM2, { p: [0, .114, -.55] });
-  for (const q of [-1, 1]) b.box(.003, .028, .006, .001, GM2, { p: [q * .008, .112, -.55] });
-  // rear ladder sight folded flat along the tube (optic is mounted)
-  b.box(.016, .008, .028, .002, GM2, { p: [0, .096, .17] });
-  b.box(.010, .002, .040, .001, BLK, { p: [0, .099, .195], r: [.07, 0, 0] });
-  // optic on the centre rail
-  b.box(.030, .026, .070, .003, GM, { p: [0, .105, -.02] });
-  b.cyl(.027, .027, .090, 18, BLK, { p: [0, .124, -.02], open: true });
-  b.cyl(.027, .033, .030, 18, BLK, { p: [0, .124, -.075], open: true });
-  b.tor(.032, .004, BLK, { p: [0, .124, -.090] });
-  b.cyl(.020, .020, .025, 14, BLK, { p: [0, .124, .035], open: true });
-  b.tor(.020, .005, RUB, { p: [0, .124, .048] });
-  b.cyl(.009, .009, .014, 12, GM2, { p: [0, .156, -.02], ax: 'y' });
-  b.box(.008, .040, .060, .002, RUB, { p: [.052, .020, .10] });
-  for (const s of [-1, 1]) b.box(.004, .008, .020, .001, GM2, { p: [s * .060, .030, -.30] });
-  // loaded PG-7 round: motor tube, HEAT warhead with standoff spike, tail fins
-  const wr = new PB(); wr.cyl(.044, .044, .16, 14, ODV2, { p: [0, 0, -.08] }); wr.cyl(.045, .045, .012, 14, GM2, { p: [0, 0, -.155] });
-  wr.cyl(.044, .013, .13, 14, ['#7a2b23', .45, .35], { p: [0, 0, -.225] });
-  wr.cyl(.004, .004, .070, 8, STL, { p: [0, 0, -.320] }); wr.cyl(.008, .001, .018, 8, STL, { p: [0, 0, -.360] });
-  wr.cyl(.030, .030, .012, 10, STL, { p: [0, 0, .005] });
-  return { body: b.build(), move: { mag: [wr.build(), [0, .034, -.55]] }, sight: [0, .124, -.02], eye: .30, muzzle: [0, .034, -.735], R: [0, -.030, .070], L: [0, -.060, -.300], Lk: 'fore', glass: [.028, .020, -.02, .124] };
-}
+// M67-style fragmentation grenade: olive steel body with yellow band, fuze assembly, safety lever and pull ring
 export function grenade() {
-  const b = new PB();
-  b.sph(.034, ODV, { s: [1, 1.18, 1], n: 18, m: 14 });
-  for (let i = 0; i < 3; i++) b.tor(.0335 - Math.abs(i - 1) * .004, .0018, ODV2, { p: [0, -.018 + i * .018, 0], r: [Math.PI / 2, 0, 0] });
-  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; b.box(.003, .052, .003, .001, ODV2, { p: [Math.cos(a) * .0332, 0, Math.sin(a) * .0332], r: [0, -a, 0] }); }
-  b.cyl(.013, .012, .022, 10, STL, { p: [0, .046, 0], ax: 'y' });
-  b.box(.010, .006, .040, .002, STL, { p: [0, .058, .010] });
-  b.box(.010, .050, .004, .001, STL, { p: [0, .032, .036], r: [.14, 0, 0] });
-  b.tor(.013, .0018, STL2, { p: [.022, .050, 0], r: [0, Math.PI / 2, 0] });
-  b.cyl(.006, .006, .012, 8, STL2, { p: [.014, .052, 0], ax: 'x' });
-  b.cyl(.0355, .0355, .010, 16, ['#7a2b23', .5, .2], { p: [0, 0, 0], ax: 'y' });
+  const b = new PB(), OL = ['#3d4a2b', .5, .38], OL2 = ['#2f3922', .56, .4], YEL = ['#cfa11d', .5, .2], FZ = ['#5d646c', .36, .85], FZ2 = ['#7b838b', .3, .9], SPN = ['#3a4429', .48, .5];
+  b.sph(.035, OL, { s: [1, 1.12, 1], n: 24, m: 16 });
+  b.tor(.0351, .0011, OL2, { p: [0, 0, 0], r: [Math.PI / 2, 0, 0], n: 28, m: 6 });   // equatorial weld seam
+  b.tor(.0274, .0026, YEL, { p: [0, -.025, 0], r: [Math.PI / 2, 0, 0], n: 26, m: 6 });   // yellow markings band
+  b.cyl(.0155, .0165, .014, 16, FZ, { p: [0, .042, 0], ax: 'y' });                         // threaded collar
+  b.tor(.0168, .0015, FZ2, { p: [0, .047, 0], r: [Math.PI / 2, 0, 0], n: 18, m: 6 });
+  b.cyl(.018, .017, .022, 16, FZ, { p: [0, .061, 0], ax: 'y' });                           // fuze head
+  b.cyl(.0186, .0186, .005, 16, FZ2, { p: [0, .0515, 0], ax: 'y' });
+  b.sph(.016, FZ2, { p: [0, .072, 0], s: [1, .5, 1], n: 16, m: 8 });
+  for (const s of [-1, 1]) b.box(.0055, .015, .013, .002, FZ, { p: [s * .0195, .065, .002] }); // hinge ears
+  b.cyl(.0028, .0028, .064, 8, FZ2, { p: [.006, .066, .002], ax: 'x' });                       // safety pin
+  // safety lever (spoon) arching over the fuze and down the front of the body
+  b.prof([[-.025, .072], [-.016, .079], [-.002, .0815], [.011, .0805], [.019, .076], [.024, .068], [.0245, .056], [.028, .045], [.033, .033], [.0375, .019], [.0400, .004], [.0402, -.009], [.0385, -.021], [.0345, -.0305], [.029, -.038], [.022, -.042], [.017, -.0435], [.0155, -.0422], [.020, -.040], [.0265, -.0362], [.0318, -.0293], [.035, -.0205], [.0368, -.009], [.0365, .004], [.034, .019], [.0298, .0325], [.025, .0445], [.0215, .0555], [.021, .067], [.017, .0725], [.010, .0765], [-.002, .0793], [-.015, .077], [-.024, .070]], .016, .0012, SPN);
+  // pull ring hanging from the pin on the right side
+  b.tor(.015, .002, FZ2, { p: [.034, .049, .006], r: [.2, Math.PI / 2, .2], n: 18, m: 6 });
   return b.build();
 }
 

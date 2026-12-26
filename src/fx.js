@@ -65,6 +65,29 @@ export class FX {
     for (let i = 0; i < 12; i++) this.add(p.clone().add(V(rnd(.4), rnd(0, .7), rnd(.4))), V(rnd(3.4), rnd(1, 5), rnd(3.4)).multiplyScalar(s), { l: rnd(.22, .5), s0: .7 * s, s1: rnd(1.6, 2.6) * s, k: 'fire', ad: .85, c: [1, rnd(.38, .6), .14], a: .8, d: 4, vr: rnd(2) }); for (let i = 0; i < 15; i++) this.add(p.clone().add(V(rnd(.7), rnd(0, .8), rnd(.7))), V(rnd(2.4), rnd(.6, 3.4), rnd(2.4)).multiplyScalar(s), { l: rnd(1.2, 2.9), s0: .8 * s, s1: rnd(2.4, 4.2) * s, k: 'smoke', c: (q => [q, q * .97, q * .94])(rnd(.12, .34)), a: .5, d: 2, g: -.5, vr: rnd(.8), fi: .1 });
     for (let i = 0; i < 26; i++) this.add(p, V(rnd(9), rnd(2, 11), rnd(9)).multiplyScalar(s), { l: rnd(.4, 1.1), s0: .028, len: rnd(.15, .5), k: 'streak', ad: 1, c: [1, .66, .26], g: 14, d: .6 }); for (let i = 0; i < 16; i++) this.add(p, V(rnd(5), rnd(2, 8), rnd(5)).multiplyScalar(s), { l: rnd(.7, 1.5), s0: rnd(.03, .10), k: 'chip', c: [.2, .17, .14], g: 15, vr: rnd(16) }); if (o.n) this.mark(p, o.n, 4, 3.4 * s);
   }
+  // fragmentation grenade: white-hot flash, rolling fireball, dark rising smoke, steel splinters, dirt plume, debris and scorch
+  frag(p, R = 6, o = {}) {
+    const s = R / 5, soil = o.soil || [.36, .27, .2], g = o.at || p;
+    this.flash(p.clone().add(V(0, 1, 0)), 210 * s, .32, '#ffc27a');
+    this.add(p, V(), { l: .09, s0: 3.0 * s, s1: 6.2 * s, k: 'soft', ad: 1, c: [1, .8, .5], a: .95 });
+    this.add(p.clone().add(V(0, .1, 0)), V(), { l: .32, s0: .8 * s, s1: 10.5 * s, k: 'shock', c: [.94, .89, .82], a: .32, fl: 1, r: 0 });
+    this.add(p.clone().add(V(0, .18, 0)), V(), { l: .52, s0: .4 * s, s1: 9 * s, k: 'shock', c: [.8, .74, .66], a: .18, fl: 1, r: 0 });
+    // fireball: orange puffs thrown out and up, cooling as they rise
+    for (let i = 0; i < 20; i++) { const a = rnd(6.283), rr = rnd(.15, .8) * s, y = rnd(.05, .8); this.add(p.clone().add(V(Math.cos(a) * rr, y, Math.sin(a) * rr)), V(Math.cos(a) * rnd(1, 3.2), rnd(1.2, 4.8), Math.sin(a) * rnd(1, 3.2)).multiplyScalar(s), { l: rnd(.34, .74), s0: rnd(.6, .95) * s, s1: rnd(1.5, 2.7) * s, k: 'fire', ad: 1, c: [1, rnd(.34, .58), rnd(.07, .16)], a: .9, d: 3.4, g: -1.8, vr: rnd(2) }); }
+    this.add(p.clone().add(V(0, .28, 0)), V(0, 1.4 * s, 0), { l: .24, s0: 1.0 * s, s1: 2.1 * s, k: 'fire', ad: 1, c: [1, .88, .58], a: .95, d: 1.6 });
+    // dark rolling smoke that lingers and climbs
+    for (let i = 0; i < 26; i++) { const q = rnd(.09, .3), a = rnd(6.283), rr = rnd(.15, .95) * s; this.add(p.clone().add(V(Math.cos(a) * rr, rnd(.05, 1.05), Math.sin(a) * rr)), V(Math.cos(a) * rnd(.8, 2.8), rnd(1.5, 4.6), Math.sin(a) * rnd(.8, 2.8)).multiplyScalar(s), { l: rnd(2.3, 4.4), s0: rnd(.75, 1.05) * s, s1: rnd(2.7, 4.7) * s, k: 'smoke', c: [q, q * .97, q * .93], a: .6, d: 1.25, g: -1.15, vr: rnd(.8), fi: .07 }); }
+    // lighter grey wisps inside the cloud
+    for (let i = 0; i < 10; i++) { const q = rnd(.34, .52), a = rnd(6.283), rr = rnd(.3, 1.1) * s; this.add(p.clone().add(V(Math.cos(a) * rr, rnd(.2, 1.4), Math.sin(a) * rr)), V(Math.cos(a) * rnd(.6,2.2), rnd(1.2, 3.6), Math.sin(a) * rnd(.6, 2.2)).multiplyScalar(s), { l: rnd(1.5, 3.1), s0: .6 * s, s1: rnd(1.8, 3.2) * s, k: 'smoke', c: [q, q, q * .98], a: .38, d: 1.3, g: -1.0, vr: rnd(.8), fi: .1 }); }
+    // shrapnel: fast grey steel splinters, every fourth one still glowing hot
+    for (let i = 0; i < 44; i++) { const a = rnd(6.283), y = rnd(-.35, .95), q = Math.sqrt(Math.max(0, 1 - y * y)), d = V(Math.cos(a) * q, y, Math.sin(a) * q), sp = rnd(15, 28) * s, hot = i % 4 === 0; this.add(p.clone().addScaledVector(d, .25), d.multiplyScalar(sp), { l: rnd(.32, .8), s0: hot ? .026 : .02, len: rnd(.24, .55), k: 'streak', ad: hot ? 1 : .35, c: hot ? [1, .68, .32] : [.62, .6, .54], g: 9, d: .3 }); }
+    // dirt and dust thrown up from the ground under the burst
+    for (let i = 0; i < 12; i++) this.add(g.clone().add(V(rnd(.9), rnd(0, .3), rnd(.9))), V(rnd(3.2), rnd(.9, 3.4), rnd(3.2)).multiplyScalar(s), { l: rnd(1.1, 2.5), s0: .45 * s, s1: rnd(1.7, 3.2) * s, k: 'dust', c: soil, a: .48, d: 2.1, g: .45, vr: rnd(1), fi: .05 });
+    this.add(g.clone().add(V(0, .07, 0)), V(), { l: .75, s0: .8 * s, s1: 10.5 * s, k: 'dust', c: soil, a: .34, fl: 1, r: 0 });
+    for (let i = 0; i < 28; i++) this.add(g.clone().add(V(rnd(.4), rnd(.05, .4), rnd(.4))), V(rnd(7.5), rnd(2.5, 10.5), rnd(7.5)).multiplyScalar(s), { l: rnd(.8, 1.8), s0: rnd(.035, .085), k: 'chip', c: i % 3 ? [.24, .2, .16] : soil.map(v => v * .8), g: 16, vr: rnd(16) });
+    for (let i = 0; i < 22; i++) this.add(p, V(rnd(6), rnd(2, 9), rnd(6)).multiplyScalar(s), { l: rnd(.5, 1.4), s0: .026, len: rnd(.12, .32), k: 'streak', ad: 1, c: [1, .64, .24], g: 11, d: .8 });
+    if (o.n && o.at) this.mark(o.at, o.n, 4, 2.9 * s);
+  }
   emp(p, R) { this.flash(p.clone().add(V(0, 1, 0)), 190, .5, '#6fd0ff'); this.add(p, V(), { l: .16, s0: R, s1: R * 1.5, k: 'soft', ad: 1, c: [.5, .85, 1], a: .8 }); for (const y of [.1, .7]) this.add(p.clone().add(V(0, y, 0)), V(), { l: .5, s0: .6, s1: R * 2.3, k: 'shock', ad: 1, c: [.35, .78, 1], a: .9, fl: 1, r: 0 }); for (let i = 0; i < 26; i++) { const a = rnd(3.14), d = Math.random() * R * .9; this.add(p.clone().add(V(Math.cos(a) * d, rnd(.1, 1.6), Math.sin(a) * d)), V(), { l: rnd(.06, .42), s0: rnd(.5, 1.5), k: 'arc', ad: 1, c: [.5, .85, 1], a: .9, fi: .4 }); } for (let i = 0; i < 18; i++) this.add(p, V(rnd(8), rnd(1, 7), rnd(8)), { l: rnd(.3, .8), s0: .022, len: .3, k: 'streak', ad: 1, c: [.55, .88, 1], g: 9, d: 1 }); }
   smoke(p, s = 1, a = .3, c = .3) { this.add(p, V(rnd(.25), rnd(.5, 1.1), rnd(.25)), { l: rnd(1, 2.1), s0: .16 * s, s1: rnd(.7, 1.2) * s, k: 'smoke', c: [c, c, c], a, d: .7, vr: rnd(.8), fi: .2 }); }
   dust(p, c, k = 3, s = 1) { for (let i = 0; i < k; i++) this.add(p.clone().add(V(rnd(.15), .04, rnd(.15))), V(rnd(.6), rnd(.15, .5), rnd(.6)), { l: rnd(.5, 1), s0: .12 * s, s1: rnd(.4, .8) * s, k: 'dust', c, a: .24, d: 2.4, vr: rnd(1) }); }

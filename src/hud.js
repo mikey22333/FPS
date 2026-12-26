@@ -18,7 +18,7 @@ export class HUD {
   set(k, el, v) { if (this.c[k] !== v) { this.c[k] = v; el.textContent = v; } }
   css(k, el, p, v) { if (this.c[k] !== v) { this.c[k] = v; el.style.setProperty(p, v); } }
   show(on) { this.e.hud.hidden = !on; if (on) this.res(); }
-  weapon(A) { if (!A?.cur) return; const w = ARMS[A.cur], a = A.am[A.cur], m = this.e.gun.querySelector('.m'); m.innerHTML = `${a.m}<small>${a.r}</small>`; m.classList.toggle('e', a.m <= w.mag * .2); this.e.gun.querySelector('.w').innerHTML = `${w.n}<span>${A.st === 'reload' ? 'Reloading' : 'Dept. of ' + w.by}</span>`; this.e.slots.innerHTML = ORDER.map((k, i) => A.own.has(k) ? `<span class="${(A.want || A.cur) === k ? 'on' : ''}">${i + 1}</span>` : '').join('') + `<span class="n">${A.nades} pulse</span>`; }
+  weapon(A) { if (!A?.cur) return; const w = ARMS[A.cur], a = A.am[A.cur], m = this.e.gun.querySelector('.m'); m.innerHTML = `${a.m}<small>${a.r}</small>`; m.classList.toggle('e', a.m <= w.mag * .2); this.e.gun.querySelector('.w').innerHTML = `${w.n}<span>${A.st === 'reload' ? 'Reloading' : 'Dept. of ' + w.by}</span>`; this.e.slots.innerHTML = ORDER.map((k, i) => A.own.has(k) ? `<span class="${(A.want || A.cur) === k ? 'on' : ''}">${i + 1}</span>` : '').join('') + `<span class="n">${A.nades} frag</span>`; }
   hit(k) { this.hmT = k === 2 ? .34 : .2; this.e.hm.className = k === 2 ? 'k' : k === 1 ? 'c' : ''; }
   damage(from) { this.hurtT = Math.min(1, this.hurtT + .5); if (!from) return; let s = this.dirs.find(d => d.t <= 0) || this.dirs.reduce((a, b) => a.t < b.t ? a : b); s.t = 1.1; s.p = from.clone(); }
   say(a, b = '', t = 2.8) { this.e.say.children[0].textContent = a; this.e.say.children[1].textContent = b; this.sayT = t; this.sayD = t; }
