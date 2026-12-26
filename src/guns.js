@@ -102,7 +102,7 @@ export function shotgun() {
   for (let i = 0; i < 9; i++) p.box(.047, .034, .004, .001, BRND, { p: [0, -.002, -.060 + i * .015] });
   for (const s of [-1, 1]) p.box(.047, .042, .004, .001, GM2, { p: [0, 0, s * .079] });
   const sh = new PB(); sh.cyl(.0092, .0092, .046, 10, RED, {}); sh.cyl(.0096, .0096, .010, 10, BRS, { p: [0, 0, .024] });
-  return { body: b.build(), move: { pump: [p.build(), [0, .001, -.300]], shell: [sh.build(), [0, -.09, .05]] }, sight: [0, .052, -.3], eye: .19, muzzle: [0, .030, -.632], eject: [.024, .022, -.02], R: [0, -.030, .150], L: [0, -.028, -.300], Lk: 'pump' };
+  return { body: b.build(), move: { pump: [p.build(), [0, .001, -.300]], shell: [sh.build(), [0, -.09, .05]] }, sight: [0, .0715, .028], eye: .19, muzzle: [0, .030, -.640], eject: [.024, .016, -.050], R: [0, -.030, .150], L: [0, -.028, -.300], Lk: 'pump' };
 }
 export function sniper() {
   const b = new PB();

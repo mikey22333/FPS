@@ -1,7 +1,7 @@
 // Weapon rules and the first-person view model (own scene, own field of view, lit by the same sun and sky)
 import * as THREE from 'three';
 import * as GN from './guns.js';
-import { loadVandalVisual, loadSniperVisual, loadPistolVisual } from './vandal-visual.js';
+import { loadVandalVisual, loadSniperVisual, loadPistolVisual, loadShotgunVisual } from './vandal-visual.js';
 import { partMaterial } from './geo.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), D = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, bump = (a, b, c, t) => ss(a, b, t) * (1 - ss(b, c, t)), rnd = (a = 1) => (Math.random() - .5) * 2 * a;
 // spread in degrees (half angle), rec = [pitch, yaw, climb], fall = [start, end, factor]
@@ -34,6 +34,7 @@ export class Arsenal {
     // rocket projectiles
     this.rm = Array.from({ length: 5 }, () => { const m = rocketMesh(); m.visible = false; G.S.add(m); return m; }); this.rc = [];
     loadVandalVisual(this.m.carbine);
+    loadShotgunVisual(this.m.shotgun);
     loadSniperVisual(this.m.sniper);
     loadPistolVisual(this.m.pistol);
     this.reset();

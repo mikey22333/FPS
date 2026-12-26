@@ -17,6 +17,8 @@ import { assetURL } from './textures.js';
 // the geometry (game space, origin at the receiver) so cycle()/doReload()
 // animate it exactly like the procedural original.
 const ANCH = ['grip', 'hand_l', 'sight', 'muzzle'];
+// separate moving parts a model may ship, and the procedural mover each replaces
+const MOVERS = [['Bolt', 'bolt'], ['Pump', 'pump'], ['Shell', 'shell']];
 
 // A glTF node with several primitives imports as a Group of meshes, so bake
 // every mesh under it into slot.o space (fit is still unparented while this
@@ -46,7 +48,7 @@ export function loadGunVisual(slot, file) {
   new GLTFLoader().load(assetURL(file), gltf => {
     const model = gltf.scene;
     const an = {};
-    model.traverse(o => { if (ANCH.includes(o.name) || o.name === 'Bolt') an[o.name] = o; });
+    model.traverse(o => { if (ANCH.includes(o.name) || MOVERS.some(m => m[0] === o.name)) an[o.name] = o; });
     if (!an.grip) { console.warn(file, 'is missing anchor empties'); return; }
     const fit = new THREE.Group();
     fit.rotation.x = Math.PI / 2;          // undo the exporter's y-up axis swap
@@ -61,15 +63,16 @@ export function loadGunVisual(slot, file) {
     if (lp.distanceTo(slot.L) > 0.02) {
       console.warn(file, 'hand_l anchor off by', lp.distanceTo(slot.L).toFixed(4));
     }
-    // bolt: bake game-space geometry and replace the procedural mover
-    if (an.Bolt && slot.mv.bolt) {
-      const nb = bakeNode(an.Bolt);
+    // moving parts: bake game-space geometry and replace the procedural movers
+    for (const [node, key] of MOVERS) {
+      if (!an[node] || !slot.mv[key]) continue;
+      const nb = bakeNode(an[node]);
       if (nb) {
         nb.userData.p = new THREE.Vector3();
         slot.o.add(nb);
-        slot.mv.bolt = nb;
-        an.Bolt.removeFromParent();
-      } else console.warn(file, 'Bolt node has no mesh');
+        slot.mv[key] = nb;
+        an[node].removeFromParent();
+      } else console.warn(file, node, 'node has no mesh');
     }
     slot.o.add(fit);
     original.visible = false;
@@ -123,3 +126,4 @@ export function loadPistolVisual(slot) {
 
 export function loadVandalVisual(slot) { loadGunVisual(slot, 'vandal.glb'); }
 export function loadSniperVisual(slot) { loadGunVisual(slot, 'sniper.glb'); }
+export function loadShotgunVisual(slot) { loadGunVisual(slot, 'shotgun.glb'); }
