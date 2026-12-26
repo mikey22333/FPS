@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { assetURL } from './textures.js';
 
 // Visual replacement for the first person model.
@@ -122,6 +123,44 @@ export function loadPistolVisual(slot) {
     original.visible = false;
     moving.forEach(m => { m.visible = false; });
   }, undefined, error => console.warn('Could not load imported model', error));
+}
+
+// Arin's first-person arms: arin_arms.glb ships one node per hand pose, each authored
+// in hand-local space (origin = the weapon's R / L anchor, sleeve reaching back toward
+// the camera) with the same layout as the procedural GN.hand(). Every node is baked into
+// a single multi-material mesh and dropped onto the rig's existing right / left hand
+// slots, so all hand animation (reload, pump, bolt, grenade throw) keeps working as is.
+export function loadArinArms(ar) {
+  new GLTFLoader().load(assetURL('arin_arms.glb'), gltf => {
+    const model = gltf.scene;
+    const fit = new THREE.Group();
+    fit.rotation.x = Math.PI / 2;          // undo the exporter's y-up axis swap
+    fit.add(model);
+    fit.updateMatrixWorld(true);
+    const arms = {};
+    model.traverse(o => {
+      if (!o.name || !o.name.startsWith('Arm')) return;
+      const geos = [], mats = [];
+      o.traverse(m => {
+        if (!m.isMesh) return;
+        const geo = m.geometry.clone();
+        geo.applyMatrix4(m.matrixWorld);
+        geos.push(geo); mats.push(m.material);
+      });
+      if (!geos.length) return;
+      const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos, true);
+      if (!merged) { console.warn('arin_arms.glb', o.name, 'primitives could not be merged'); return; }
+      arms[o.name] = { geo: merged, mat: geos.length === 1 ? mats[0] : mats };
+    });
+    if (!arms.ArmR || !arms.ArmL_fore || !arms.ArmL_cup) { console.warn('arin_arms.glb is missing arm nodes'); return; }
+    const set = (mesh, a) => { if (!mesh || !a) return; mesh.geometry = a.geo; mesh.material = a.mat; };
+    for (const k in ar.m) {
+      const m = ar.m[k];
+      set(m.r, arms.ArmR);
+      set(m.l, arms['ArmL_' + m.g.Lk] || arms.ArmL_fore);
+    }
+    set(ar.gl, arms.ArmL_cup);
+  }, undefined, error => console.warn('Could not load Arin arms', error));
 }
 
 export function loadVandalVisual(slot) { loadGunVisual(slot, 'vandal.glb'); }
