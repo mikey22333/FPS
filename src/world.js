@@ -32,15 +32,12 @@ export const groundPaint = ({ fill, stroke, KIND }) => {
   fill(KIND.soil, [[-34, -94], [-10, -87], [-2, -82], [4, -80], [12, -96], [4, -100], [-20, -101], [-34, -99]]); fill(KIND.conc, [[-26, -153], [15, -148.6], [23, -147], [23, -145], [14, -147.6], [-25, -152]]); fill(KIND.lawn, [[-7.6, -90], [-1, -83.4], [2.4, -78], [3.6, -80], [0, -86], [-6, -91.6]]);
 };
 export function collisionSoup(K, inst) { // campus shell + boxes for vehicles + prisms for trunks (three.js space)
-  const P = K.cp, I = K.ci, C = K.ct, T = K.ck.slice(), add = (V, F, code) => { const n = P.length / 3; for (const v of V) P.push(...v); for (const f of F) { I.push(...f.map(k => k + n)); C.push(code); T.push(65535); } };
+  const P = K.cp, I = K.ci, C = K.ct, add = (V, F, code) => { const n = P.length / 3; for (const v of V) P.push(...v); for (const f of F) { I.push(...f.map(k => k + n)); C.push(code); } };
   for (const t of inst) { const m = MODELS[t.k], f = FLORA[t.k], c = Math.cos(t.r * Math.PI / 180), s = Math.sin(t.r * Math.PI / 180);
     if (m) { const B = (x0, x1, w, z0, z1) => add([[x0, -w], [x1, -w], [x1, w], [x0, w]].flatMap(([u, v]) => [z0, z1].map(z => [t.x + u * c - v * s, t.z + z, -(t.y + u * s + v * c)])), [[0, 2, 3], [0, 3, 1], [2, 4, 5], [2, 5, 3], [4, 6, 7], [4, 7, 5], [6, 0, 1], [6, 1, 7], [1, 3, 5], [1, 5, 7]], t.k === 'pot' ? 0 : 1); const a = m.l / 2, w = m.w / 2; if (t.k === 'bus' || t.k === 'bike' || t.k === 'pot') B(-a, a, w, 0, m.h); else { B(-a, a, w, 0, m.h * .62); B(-a * .74, a * .3, w * .8, m.h * .6, m.h); } }
     else if (f && f.r && t.z !== null && (t.x > -155 && t.x < 255 && t.y > -235 && t.y < 205)) { const r = f.r * t.s, V = []; for (let i = 0; i < 5; i++) { const a = i / 5 * 6.2832; V.push([t.x + r * Math.cos(a), t.z - .5, -(t.y + r * Math.sin(a))], [t.x + r * Math.cos(a), t.z + 4.5 * t.s, -(t.y + r * Math.sin(a))]); } const F = []; for (let i = 0; i < 5; i++) { const a = i * 2, b = (i + 1) % 5 * 2; F.push([a, b, b + 1], [a, b + 1, a + 1]); } add(V, F, 4); } }
-  // per-chunk centroid and triangle count, for blast damage
-  const cn = K.cn.slice(), n = cn.length, cnt = new Uint32Array(n), sum = new Float64Array(n * 3);
-  for (let t = 0; t < T.length; t++) { const id = T[t]; if (id === 65535) continue; cnt[id]++; const a = I[t * 3] * 3, b = I[t * 3 + 1] * 3, c = I[t * 3 + 2] * 3; sum[id * 3] += (P[a] + P[b] + P[c]) / 3; sum[id * 3 + 1] += (P[a + 1] + P[b + 1] + P[c + 1]) / 3; sum[id * 3 + 2] += (P[a + 2] + P[b + 2] + P[c + 2]) / 3; }
-  const cc = new Float32Array(n * 3); for (let i = 0; i < n; i++) if (cnt[i]) for (let k = 0; k < 3; k++) cc[i * 3 + k] = sum[i * 3 + k] / cnt[i];
-  return { P: new Float32Array(P), I: new Uint32Array(I), C: new Uint8Array(C), T: new Uint16Array(T), cn, cc, cnt };
+
+  return { P: new Float32Array(P), I: new Uint32Array(I), C: new Uint8Array(C) };
 }
 export async function prepare() { setHeights(new Int16Array(await bin('terrain.bin'))); return { K: buildCampus(JSON.parse(await text('trees.json'))) }; }
 export async function buildWorld(o = {}) {
@@ -50,10 +47,29 @@ export async function buildWorld(o = {}) {
   let roof = null; try { roof = new Uint8Array(await bin('roof.bin.gz')); } catch (e) { console.warn('no roof'); }
   await tick(.5, 'Raising the blocks'); const nk = [...K.b.values()].reduce((s, b) => s + b.p.length / 3, 0); if (ao && ao.length < nk) { console.warn('ao size', ao.length, nk); ao = null; } const ms = kitMeshes(K, M, ao), G = new THREE.Group(); ms.forEach(m => G.add(m)); S.add(G);
   // entries are either [x, y, z] lamp positions or {p, c, i, d} interior fixtures; rooms first
-  const lit = [...K.lights.filter(q => !Array.isArray(q)), ...K.lights.filter(q => Array.isArray(q))].slice(0, 8);
-  for (const q of lit) { const p = q.p || q, l = new THREE.PointLight(q.c || '#ffd9a0', q.i ?? 1.1, q.d ?? 13, 1.8); l.position.set(p[0], p[2], -p[1]); G.add(l); }
+  const lampPts3 = K.lights.filter(q => Array.isArray(q)).map(p => [p[0], p[2], -p[1]]);
+  for (const q of K.lights.filter(q => !Array.isArray(q)).slice(0, 6)) { const l = new THREE.PointLight(q.c || '#ffe2b0', (q.i ?? 1.1) * 6, q.d ?? 13, 1.8); l.position.set(q.p[0], q.p[2], -q.p[1]); G.add(l); }
+  const lampPool = [];
+  for (let i = 0; i < 8; i++) { const l = new THREE.PointLight('#ffb36b', 0, 24, 1.8); G.add(l); lampPool.push(l); }
+  const glowMat = new THREE.MeshBasicMaterial({ color: '#e6dfc4' });
+  const glow = new THREE.InstancedMesh(new THREE.SphereGeometry(.3, 10, 8), glowMat, lampPts3.length);
+  { const d = new THREE.Object3D(); lampPts3.forEach((p, i) => { const s = p[1] - gz(p[0], -p[2]) > 5 ? 1.3 : 1; d.position.set(p[0], p[1], p[2]); d.scale.setScalar(s); d.updateMatrix(); glow.setMatrixAt(i, d.matrix); }); glow.frustumCulled = false; glow.visible = false; }
+  G.add(glow);
+  let lampLevel = 0; const glowOff = new THREE.Color('#e6dfc4'), glowOn = new THREE.Color(2.3, 1.28, .42);
+  const setLamps = k => { lampLevel = k; glow.visible = k > .02; glowMat.color.copy(glowOff).lerp(glowOn, k); for (const l of lampPool) l.intensity = 72 * k; };
+  const lampPoolPos = cam => { if (!lampLevel) return; const cp = cam.position; lampPts3.sort((a, b) => { const da = (a[0] - cp.x) * (a[0] - cp.x) + (a[1] - cp.y) * (a[1] - cp.y) + (a[2] - cp.z) * (a[2] - cp.z), db = (b[0] - cp.x) * (b[0] - cp.x) + (b[1] - cp.y) * (b[1] - cp.y) + (b[2] - cp.z) * (b[2] - cp.z); return da - db; }); lampPool.forEach((l, i) => { const p = lampPts3[i]; if (p) l.position.set(p[0], p[1], p[2]); }); };
   await tick(.62, 'Laying lawns and laterite'); const Tr = await buildTerrain(null, groundPaint, field); S.add(Tr.mesh); S.add(buildFar(far));
-  await tick(.8, 'Parking the college buses'); for (const t of K.inst) if (MODELS[t.k] && t.k !== 'bus' && t.z !== null) { const n = gnorm(t.x, t.y); t.nx = [n[0], n[2], -n[1]]; } else if (t.k === 'bus') { const n = gnorm(t.x, t.y); t.nx = [n[0], n[2], -n[1]]; } const V = buildModels(M, K.inst); S.add(V);
+  await tick(.8, 'Parking the college buses'); for (const t of K.inst) { const m = MODELS[t.k]; if (!m || t.z === null) continue;
+      const a = t.r * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), P = [[0, 0]];
+      for (const lx of [-.28 * m.l, .32 * m.l]) for (const ly of [-.44 * m.w, .44 * m.w]) P.push([lx * ca - ly * sa, lx * sa + ly * ca]);
+      let s01 = 0, s02 = 0, s11 = 0, s12 = 0, s22 = 0, b0 = 0, b1 = 0, b2 = 0; const H = []; // least-squares ground plane h = c + gx*dx + gy*dy over centre + 4 wheel points
+      for (const [dx, dy] of P) { const h = gz(t.x + dx, t.y + dy); H.push(h); s01 += dx; s02 += dy; s11 += dx * dx; s12 += dx * dy; s22 += dy * dy; b0 += h; b1 += dx * h; b2 += dy * h; }
+      const A = [[P.length, s01, s02], [s01, s11, s12], [s02, s12, s22]], det = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+      if (Math.abs(det) < 1e-9) { const n = gnorm(t.x, t.y); t.nx = [n[0], n[2], -n[1]]; continue; }
+      const inv = (i, j) => (A[(i + 1) % 3][(j + 1) % 3] * A[(i + 2) % 3][(j + 2) % 3] - A[(i + 1) % 3][(j + 2) % 3] * A[(i + 2) % 3][(j + 1) % 3]) / det, B = [b0, b1, b2];
+      const c = inv(0, 0) * B[0] + inv(0, 1) * B[1] + inv(0, 2) * B[2], gx = inv(1, 0) * B[0] + inv(1, 1) * B[1] + inv(1, 2) * B[2], gy = inv(2, 0) * B[0] + inv(2, 1) * B[1] + inv(2, 2) * B[2];
+      let mx = -1e9; P.forEach(([dx, dy], i) => mx = Math.max(mx, c + gx * dx + gy * dy - H[i]));
+      t.z = c - Math.min(.10, Math.max(0, mx) + .03); const il = 1 / Math.hypot(gx, gy, 1); t.nx = [-gx * il, il, gy * il]; } const V = buildModels(M, K.inst); S.add(V);
   await tick(.88, 'Growing palms'); const farH = (x, y) => { const u = (x + 1600) / 50, v = (y + 1600) / 50, a = u | 0, b = v | 0, s = u - a, t = v - b, z = (i, j) => far[j * 65 + i] / 100; return (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; };
   { // painted grass tufts scattered over lawns, dry patches and rough ground (mask kinds 0,1,5,6)
     const rn = rng(23); let tries = 0, n = 0;
@@ -63,5 +79,5 @@ export async function buildWorld(o = {}) {
   if (K.wires) { const p = []; for (const [a, b] of K.wires) for (let i = 0; i < 8; i++) for (const t of [i / 8, (i + 1) / 8]) p.push(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t - 1.1 * 4 * t * (1 - t), -(a[1] + (b[1] - a[1]) * t)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); S.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2a2a2a' }))); }
   const hands = []; for (const c of K.marks) if (c.k === 'clock') { const g = new THREE.Group(), a = c.a * Math.PI / 180; g.position.set(c.p[0], c.p[2], -c.p[1]); g.rotation.y = a; const H = (l, w) => { const q = new THREE.BoxGeometry(w, l, .03); q.translate(0, l * .42, .03); const m = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ color: '#16110e', roughness: .6 })); g.add(m); return m; }; hands.push([H(.62, .10), H(.98, .07)]); S.add(g); }
   const setClock = (d = new Date()) => { const m = d.getMinutes() + d.getSeconds() / 60, h = d.getHours() % 12 + m / 60; for (const [a, b] of hands) { a.rotation.z = -h * Math.PI / 6; b.rotation.z = -m * Math.PI / 30; } }; setClock();
-  await tick(.94, 'Checking the corridors'); return { S, M, K, T: Tr, G, F, V, U, setClock };
+  await tick(.94, 'Checking the corridors'); return { S, M, K, T: Tr, G, F, V, U, setClock, setLamps, lampPool: lampPoolPos };
 }

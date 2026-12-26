@@ -4,9 +4,9 @@
 import * as THREE from 'three';
 import { U } from './textures.js';
 export const MOODS = {
-  morning: { name: 'Morning', az: 116, el: 37, sun: '#ffd9a0', si: 3.6, top: '#28556e', mid: '#70a9aa', hor: '#e9c99c', ground: '#5f6d4a', hemiS: '#a2c9d4', hemiG: '#777560', hi: 1.0, env: .62, fog: '#d9b58d', fd: .0028, cover: .32, cl: '#ffe9c4', cd: '#7d84c0', exp: 1.0, rim: '#ffcf9e', rimI: .45, sat: 1.06, vig: .85 },
-  evening: { name: 'Golden evening', az: 262, el: 13, sun: '#ffb35c', si: 4.3, top: '#2e2a63', mid: '#b45a8c', hor: '#ffab5e', ground: '#6b4a3d', hemiS: '#8a7bd8', hemiG: '#7a4a3a', hi: .85, env: .60, fog: '#d98a68', fd: .0021, cover: .45, cl: '#ffd9ae', cd: '#5f4a8a', exp: 1.08, rim: '#ffa25e', rimI: .65, sat: 1.26, vig: 1.0 },
-  monsoon: { name: 'Monsoon', az: 200, el: 55, sun: '#cfd8dc', si: .7, top: '#2e3d55', mid: '#54687a', hor: '#93a89e', ground: '#3f4c38', hemiS: '#8fb8c2', hemiG: '#56543f', hi: .9, env: .55, fog: '#71857d', fd: .0042, cover: .92, cl: '#c3d2d4', cd: '#3d4c63', exp: .98, rim: '#bfe0e8', rimI: .25, sat: 1.08, vig: .95 },
+  morning: { name: 'Morning', az: 116, el: 37, sun: '#ffd9a0', si: 3.6, top: '#28556e', mid: '#70a9aa', hor: '#e9c99c', ground: '#5f6d4a', hemiS: '#a2c9d4', hemiG: '#777560', hi: 1.0, env: .62, fog: '#d9b58d', fd: .0028, cover: .32, cl: '#ffe9c4', cd: '#7d84c0', exp: 1.0, rim: '#ffcf9e', rimI: .45, sat: 1.06, vig: .85, bloom: .55 },
+  evening: { name: 'Golden evening', az: 262, el: 13, sun: '#ffbe6e', si: 4.3, top: '#5b7d9e', mid: '#e98a5f', hor: '#ffc06a', ground: '#6b4a3d', hemiS: '#f2bd84', hemiG: '#8a5a3c', hi: .85, env: .60, fog: '#eaa96f', fd: .0021, cover: .45, cl: '#ffe3b0', cd: '#96604f', exp: 1.08, rim: '#ffb35c', rimI: .65, sat: 1.14, vig: 1.0, bloom: .85, post: 1.15, tintA: [1.07, .99, .86], tintB: [1.13, 1.02, .80] },
+  monsoon: { name: 'Monsoon', az: 200, el: 55, sun: '#cfd8dc', si: .5, top: '#121a25', mid: '#26364a', hor: '#4e5f61', ground: '#2e3a2f', hemiS: '#7d99a8', hemiG: '#3d4034', hi: .82, env: .5, fog: '#4a585c', fd: .0048, cover: .97, cl: '#6d7c89', cd: '#18222e', exp: .86, rim: '#9fc4d4', rimI: .3, sat: 1.12, vig: 1.05, bloom: 1.2, rain: true },
 };
 const VS = `varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.); gl_Position=p.xyww; }`;
 const FS = `varying vec3 vD; uniform vec3 top,mid,hor,ground,sun,sd,cl,cd; uniform float cover,uT,env,flash;
@@ -17,8 +17,8 @@ void main(){ vec3 d=normalize(vD); float y=max(d.y,0.); vec3 c=mix(hor,mid,smoot
  float s=max(dot(d,sd),0.);
  c+=sun*(pow(s,6.)*.10+pow(s,48.)*.22+smoothstep(.78,.84,s)*.05+smoothstep(.92,.96,s)*.09); // stepped halo rings round the sun
  if(env<.5) c+=sun*smoothstep(.99955,.9998,s)*5.*(1.-cover*cover);
- if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*.004,uT*.0016); float w=fbm(p*.9+fbm(p*2.1)*.35); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98-.035,1.-cover*.98+.20,wq+.12); k*=mix(.74,1.,smoothstep(.25,.75,w)); float w2=fbm(p*.9+vec2(sd.x,sd.z)*.11+fbm(p*2.1)*.35); float lit0=clamp(.28+(w-.40)*2.6+(w-w2)*1.2,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
- c+=vec3(.52,.58,.68)*flash*(.35+.65*max(d.y,0.)); c=mix(c,ground,smoothstep(0.,-.10,d.y)); gl_FragColor=vec4(c,1.);
+ if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*(.004+cover*.011),uT*(.0016+cover*.004)); float w=fbm(p*.9+fbm(p*2.1)*.35); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98-.035,1.-cover*.98+.20,wq+.12); k*=mix(.74,1.,smoothstep(.25,.75,w)); float w2=fbm(p*.9+vec2(sd.x,sd.z)*.11+fbm(p*2.1)*.35); float lit0=clamp(.16+(w-.42)*3.4+(w-w2)*1.4,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
+ c+=vec3(1.05,1.18,1.4)*flash*(.3+.7*max(d.y,0.)); c+=vec3(.34,.38,.48)*flash*(1.-smoothstep(.04,.5,d.y)); c=mix(c,ground,smoothstep(0.,-.10,d.y)); gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
 }`;
@@ -45,5 +45,5 @@ export class Sky {
   // one shadow pass with every tree present, then the map is kept (PCFSoft was removed in three r188; the wider shadow radius gives the soft edge)
   bakeShadow(flora, scene, cam, hide = []) { const R = this.R; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.shadowMap.autoUpdate = false; flora?.shadowMode(true); hide.forEach(o => o.visible = false); R.shadowMap.needsUpdate = true; /* straight to the canvas: an off-screen target would compile a second variant of every material */ R.render(scene, cam); hide.forEach(o => o.visible = true); flora?.shadowMode(false); flora?.update(cam, true); }
   strike() { this.fl = 1; }
-  tick(t) { this.T.value = t; const dt = Math.min(.1, t - (this.lt ?? t)); this.lt = t; this.fl = Math.max(0, (this.fl || 0) - dt * 2.6); this.u.flash.value = this.fl * this.fl * (this.fl > .45 ? 1 : .55); }
+  tick(t) { this.T.value = t; const dt = Math.min(.1, t - (this.lt ?? t)); this.lt = t; this.fl = Math.max(0, (this.fl || 0) - dt * 1.5); this.u.flash.value = this.fl * this.fl * (this.fl > .45 ? 1 : .55); if (this.m) { this.hemi.intensity = this.m.hi * (1 + this.fl * 1.7); this.sun.intensity = this.m.si * (1 + this.fl * 2.4); } }
 }
