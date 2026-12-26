@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { U } from './textures.js';
 export const MOODS = {
-  morning: { name: 'Morning', az: 116, el: 37, sun: '#ffd9a0', si: 3.9, top: '#274b8f', mid: '#57a7c9', hor: '#ffd9a3', ground: '#5f6d4a', hemiS: '#9fd4e8', hemiG: '#8a6b48', hi: 1.0, env: .62, fog: '#e0b183', fd: .0016, cover: .32, cl: '#ffe9c4', cd: '#7d84c0', exp: 1.05, rim: '#ffcf9e', rimI: .5, sat: 1.16, vig: .85 },
+  morning: { name: 'Morning', az: 116, el: 37, sun: '#ffd9a0', si: 3.6, top: '#28556e', mid: '#70a9aa', hor: '#e9c99c', ground: '#5f6d4a', hemiS: '#a2c9d4', hemiG: '#777560', hi: 1.0, env: .62, fog: '#d9b58d', fd: .0028, cover: .32, cl: '#ffe9c4', cd: '#7d84c0', exp: 1.0, rim: '#ffcf9e', rimI: .45, sat: 1.06, vig: .85 },
   evening: { name: 'Golden evening', az: 262, el: 13, sun: '#ffb35c', si: 4.3, top: '#2e2a63', mid: '#b45a8c', hor: '#ffab5e', ground: '#6b4a3d', hemiS: '#8a7bd8', hemiG: '#7a4a3a', hi: .85, env: .60, fog: '#d98a68', fd: .0021, cover: .45, cl: '#ffd9ae', cd: '#5f4a8a', exp: 1.08, rim: '#ffa25e', rimI: .65, sat: 1.26, vig: 1.0 },
   monsoon: { name: 'Monsoon', az: 200, el: 55, sun: '#cfd8dc', si: .7, top: '#2e3d55', mid: '#54687a', hor: '#93a89e', ground: '#3f4c38', hemiS: '#8fb8c2', hemiG: '#56543f', hi: .9, env: .55, fog: '#71857d', fd: .0042, cover: .92, cl: '#c3d2d4', cd: '#3d4c63', exp: .98, rim: '#bfe0e8', rimI: .25, sat: 1.08, vig: .95 },
 };
@@ -17,7 +17,7 @@ void main(){ vec3 d=normalize(vD); float y=max(d.y,0.); vec3 c=mix(hor,mid,smoot
  float s=max(dot(d,sd),0.);
  c+=sun*(pow(s,6.)*.10+pow(s,48.)*.22+smoothstep(.78,.84,s)*.05+smoothstep(.92,.96,s)*.09); // stepped halo rings round the sun
  if(env<.5) c+=sun*smoothstep(.99955,.9998,s)*5.*(1.-cover*cover);
- if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*.004,uT*.0016); float w=fbm(p*.9+fbm(p*2.1)*.35); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98,1.-cover*.98+.13,wq+.12); float w2=fbm(p*.9+vec2(sd.x,sd.z)*.11+fbm(p*2.1)*.35); float lit0=clamp(.28+(w-.40)*2.6+(w-w2)*1.2,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
+ if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*.004,uT*.0016); float w=fbm(p*.9+fbm(p*2.1)*.35); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98-.035,1.-cover*.98+.20,wq+.12); k*=mix(.74,1.,smoothstep(.25,.75,w)); float w2=fbm(p*.9+vec2(sd.x,sd.z)*.11+fbm(p*2.1)*.35); float lit0=clamp(.28+(w-.40)*2.6+(w-w2)*1.2,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
  c+=vec3(.52,.58,.68)*flash*(.35+.65*max(d.y,0.)); c=mix(c,ground,smoothstep(0.,-.10,d.y)); gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
@@ -28,7 +28,7 @@ export class Sky {
     this.u = { top: C(), mid: C(), hor: C(), ground: C(), sun: C(), cl: C(), cd: C(), sd: { value: new THREE.Vector3(0, 1, 0) }, cover: { value: .4 }, uT: this.T, env: { value: 0 }, flash: { value: 0 } };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false });
     const g = new THREE.SphereGeometry(10, 48, 32); this.dome = new THREE.Mesh(g, this.mat); this.dome.frustumCulled = false; this.dome.renderOrder = 10; S.add(this.dome); // after opaque geometry: only visible sky pixels are shaded
-    this.hemi = new THREE.HemisphereLight(); this.sun = new THREE.DirectionalLight(); this.sun.castShadow = true; const s = this.sun.shadow; this.res = o.shadow || 4096; s.mapSize.set(this.res, this.res); s.bias = -.00035; s.normalBias = .05; s.radius = 2.0; S.add(this.hemi, this.sun, this.sun.target); S.fog = new THREE.FogExp2('#fff', .001); this.dir = new THREE.Vector3();
+    this.hemi = new THREE.HemisphereLight(); this.sun = new THREE.DirectionalLight(); this.sun.castShadow = true; const s = this.sun.shadow; this.res = o.shadow || 4096; s.mapSize.set(this.res, this.res); s.bias = -.00035; s.normalBias = .05; s.radius = 2.5; S.add(this.hemi, this.sun, this.sun.target); S.fog = new THREE.FogExp2('#fff', .001); this.dir = new THREE.Vector3();
   }
   set(name) {
     const m = MOODS[name] || MOODS.morning, u = this.u, D = Math.PI / 180, R = this.R; this.name = name; this.m = m; this.dir.set(Math.sin(m.az * D) * Math.cos(m.el * D), Math.sin(m.el * D), -Math.cos(m.az * D) * Math.cos(m.el * D));
@@ -40,6 +40,7 @@ export class Sky {
     // light frustum fitted to the campus
     const c = this.sun.shadow.camera, ctr = new THREE.Vector3(48, 0, 8); this.sun.position.copy(ctr).addScaledVector(this.dir, 420); this.sun.target.position.copy(ctr); this.sun.updateMatrixWorld(); this.sun.target.updateMatrixWorld(); c.position.copy(this.sun.position); c.lookAt(ctr); c.updateMatrixWorld(); const v = new THREE.Vector3(), inv = c.matrixWorldInverse; let a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9];
     for (const x of [-112, 212]) for (const y of [-200, 200]) for (const z of [-14, 34]) { v.set(x, z, -y).applyMatrix4(inv); [v.x, v.y, v.z].forEach((q, i) => { a[i] = Math.min(a[i], q); b[i] = Math.max(b[i], q); }); } c.left = a[0]; c.right = b[0]; c.bottom = a[1]; c.top = b[1]; c.near = Math.max(1, -b[2] - 60); c.far = -a[2] + 90; c.updateProjectionMatrix();
+
   }
   // one shadow pass with every tree present, then the map is kept (PCFSoft was removed in three r188; the wider shadow radius gives the soft edge)
   bakeShadow(flora, scene, cam, hide = []) { const R = this.R; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.shadowMap.autoUpdate = false; flora?.shadowMode(true); hide.forEach(o => o.visible = false); R.shadowMap.needsUpdate = true; /* straight to the canvas: an off-screen target would compile a second variant of every material */ R.render(scene, cam); hide.forEach(o => o.visible = true); flora?.shadowMode(false); flora?.update(cam, true); }

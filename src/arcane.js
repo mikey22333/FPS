@@ -1,4 +1,4 @@
-// Arcane-style picture pipeline: the world is drawn into a linear HDR target, then one painterly pass turns it into
+﻿// Arcane-style picture pipeline: the world is drawn into a linear HDR target, then one painterly pass turns it into
 // the final frame - a Kuwahara brush-smear, soft posterised tone bands, inked luminance/depth edges, a warm-gold /
 // indigo-teal split-tone grade, a touch of chromatic fringe and glow, painted aerial perspective, vignette and grain.
 // Strength scales with the graphics quality level; level 4 renders direct like the old build.
@@ -62,7 +62,7 @@ void main(){
     float zl = lz(uv-vec2(px.x,0.)), zr = lz(uv+vec2(px.x,0.)), zd = lz(uv-vec2(0.,px.y)), zu = lz(uv+vec2(0.,px.y));
     vec3 dxv = abs(zl-z) < abs(zr-z) ? pv-vpos(uv-vec2(px.x,0.), zl) : vpos(uv+vec2(px.x,0.), zr)-pv;
     vec3 dyv = abs(zd-z) < abs(zu-z) ? pv-vpos(uv-vec2(0.,px.y), zd) : vpos(uv+vec2(0.,px.y), zu)-pv;
-    vec3 nn = normalize(cross(dxv, dyv)); if(nn.z < 0.) nn = -nn; if(nn.x != nn.x || nn.y != nn.y || nn.z != nn.z) nn = vec3(0., 0., 1.);
+    vec3 nn = normalize(cross(dxv, dyv)); if(dot(nn, pv) > 0.) nn = -nn; /* face the eye, not the view plane: nn.z turns negative on ground seen from a raised pitch and would invert the hemisphere */ if(nn.x != nn.x || nn.y != nn.y || nn.z != nn.z) nn = vec3(0., 0., 1.);
     vec3 tv = normalize(cross(nn, abs(nn.y) > .9 ? vec3(1.,0.,0.) : vec3(0.,1.,0.)));
     vec3 bv = cross(nn, tv);
     float rad = clamp(z*.04, .03, .45), occ = 0.;
@@ -73,7 +73,14 @@ void main(){
       vec2 su = (sp.xy/max(-sp.z,.001) - pj.zw)/pj.xy*.5+.5;
       if(su.x != su.x || su.y != su.y || su.x < 0. || su.x > 1. || su.y < 0. || su.y > 1.) continue;
       float q = lz(su), dd2 = -sp.z;
-      occ += (q > .001 && q < dd2-.02-dd2*.03-rad*.3) ? 1. : 0.; }
+      // Compare actual nearby surface positions. A depth-only comparison
+      // incorrectly shades grazing surfaces such as the road as the view moves.
+      vec3 delta = vpos(su, q)-pv;
+      float dist = length(delta), height = dot(delta, nn);
+      if(q > .001 && q < dd2 && dist < rad) {
+        occ += (1.-smoothstep(rad*.5, rad, dist))*smoothstep(.012+z*.0005, .035+z*.0005, height);
+      }
+    }
     aoF = clamp(1. - (occ/6.)*uAO*mix(1., .3, smoothstep(25., 140., z)), .55, 1.);
   }
   if(!own && uFogK > 0.){ // volumetric height fog: six steps along the view ray, density falls with height, sun forward-scatter (Mie)
@@ -110,13 +117,15 @@ void main(){
   gl_FragColor = vec4(clamp(disp, 0., 1.), 1.);
 }`;
 
-// per quality level: MSAA samples, brush radius (px), paint mix, posterise, ink, fringe, glow
+// per quality level: brush radius (px), paint mix, posterise, ink, fringe, glow
 const LV = [
-  { s: 4, rad: 1.5, paint: .80, poster: .60, ink: .70, ca: 1.0, glow: .5, ao: .8, fog: 1.0 },
-  { s: 4, rad: 1.3, paint: .75, poster: .55, ink: .65, ca: .8, glow: .45, ao: .7, fog: 1.0 },
-  { s: 4, rad: 1.15, paint: .68, poster: .48, ink: .55, ca: .6, glow: .35, ao: .5, fog: .85 },
-  { s: 2, rad: 1.1, paint: .55, poster: .40, ink: .5, ca: .4, glow: .25, ao: .3, fog: .55 },
-  { s: 0, rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
+  { rad: 1.5, paint: .80, poster: .60, ink: .70, ca: 1.0, glow: .5, ao: .8, fog: 1.0 },
+  { rad: 1.3, paint: .75, poster: .55, ink: .65, ca: .8, glow: .45, ao: .8, fog: 1.0 },
+  { rad: 1.15, paint: .68, poster: .48, ink: .55, ca: .6, glow: .35, ao: .5, fog: .85 },
+  { rad: 1.1, paint: .55, poster: .40, ink: .5, ca: .4, glow: .25, ao: .3, fog: .55 },
+  { rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
+  { rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
+  { rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
 ];
 
 export class Arcane {
@@ -144,9 +153,12 @@ export class Arcane {
     if (this.rt && this.rt.width === w && this.rt.height === h && lv === this.lv) return;
     this.rt?.depthTexture?.dispose(); this.rt?.dispose();
     this.lv = clampLv(lv);
+    if (this.lv >= 4) { this.rt = null; return; } // straight to the canvas: no HDR target needed
     const L = LV[this.lv];
     this.rt = new THREE.WebGLRenderTarget(w, h, {
-      type: THREE.HalfFloatType, samples: w * h > 5e6 ? Math.min(L.s, 2) : L.s, stencilBuffer: true,
+      // no MSAA: 4x/2x multisampled half-float targets cost 2-3x the whole frame on integrated GPUs.
+      // The painterly pass (brush + ink + grain) hides aliasing on its own.
+      type: THREE.HalfFloatType, stencilBuffer: true,
       depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedInt248Type, undefined, undefined, undefined, THREE.NearestFilter, THREE.NearestFilter, undefined, THREE.DepthStencilFormat),
     });
     const f = this.mF.uniforms;
@@ -174,4 +186,4 @@ export class Arcane {
     this.R.render(this.sc, this.cam);
   }
 }
-const clampLv = v => Math.min(4, Math.max(0, v | 0));
+const clampLv = v => Math.min(LV.length - 1, Math.max(0, v | 0));

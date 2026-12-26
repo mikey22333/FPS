@@ -5,9 +5,18 @@ const C = new THREE.Color(), M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(
 // finishes: [colour, roughness, metalness]
 export const F = { black: ['#1b1d20', .55, .15], poly: ['#25282c', .7, .05], steel: ['#5b6672', .34, .9], dark: ['#2b2e33', .38, .85], chrome: ['#b9bec4', .2, 1], sand: ['#9a8560', .72, .05], olive: ['#5a6b3a', .75, .05], wood: ['#6b3a22', .5, .05], brass: ['#c79a4b', .28, 1], red: ['#c12725', .45, .1], maroon: ['#6f1a1c', .5, .1], white: ['#d9dbd8', .45, .1], amber: ['#e09a22', .45, .1], grey: ['#7c8288', .5, .4], rubber: ['#141516', .9, 0], glove: ['#23262b', .85, 0], sleeve: ['#2d3f5e', .9, 0], skin: ['#8a5a3c', .65, 0], blue: ['#2f62a8', .45, .1], teal: ['#20807a', .45, .1],
   hull: ['#46505e', .46, .55], hull2: ['#68747f', .42, .5], rust: ['#c2571c', .5, .15], yellow: ['#d9a514', .5, .1], cream: ['#c9c8bd', .5, .1], eye: ['#ff3a1c', .4, 2], eyeA: ['#ffb02e', .4, 2], eyeB: ['#5cd6ff', .4, 2] };
+// Colour finishes for the fictional first person models.
+const paintedFinishes = {
+  black: ['#18292e', .46, .45], poly: ['#234448', .4, .35],
+  steel: ['#ad8750', .33, .78], dark: ['#34464b', .42, .65],
+  chrome: ['#e0bc75', .25, .8], sand: ['#806037', .48, .5],
+  olive: ['#28615d', .46, .35], wood: ['#623a29', .45, .15],
+  brass: ['#d7a657', .27, .85], grey: ['#508d93', .38, .55],
+  blue: ['#48c6d1', .3, 2], teal: ['#4bb9af', .3, 2]
+};
 export class PB {
-  constructor() { this.L = []; }
-  add(g, f, o = {}) { g = g.index ? g.toNonIndexed() : g; const [px, py, pz] = o.p || [0, 0, 0], [rx, ry, rz] = o.r || [0, 0, 0], s = o.s || [1, 1, 1]; M4.compose(new THREE.Vector3(px, py, pz), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), new THREE.Vector3(...s)); g.applyMatrix4(M4); if (this.X) g.applyMatrix4(this.X); this.L.push([g, Array.isArray(f) ? f : F[f]]); return this; }
+  constructor(painted = false) { this.L = []; this.painted = painted; }
+  add(g, f, o = {}) { g = g.index ? g.toNonIndexed() : g; const [px, py, pz] = o.p || [0, 0, 0], [rx, ry, rz] = o.r || [0, 0, 0], s = o.s || [1, 1, 1]; M4.compose(new THREE.Vector3(px, py, pz), Q.setFromEuler(E.set(rx, ry, rz, 'YXZ')), new THREE.Vector3(...s)); g.applyMatrix4(M4); if (this.X) g.applyMatrix4(this.X); this.L.push([g, Array.isArray(f) ? f : (this.painted && paintedFinishes[f]) || F[f]]); return this; }
   // everything added inside fn is moved/rotated as a group
   at(p, r, fn) { const o = this.X; const m = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(r || [0, 0, 0]), 'YXZ')), new THREE.Vector3(1, 1, 1)); this.X = o ? o.clone().multiply(m) : m; fn(); this.X = o; return this; }
   box(w, h, d, c, f, o) { c = Math.min(c, w * .49, h * .49, d * .49); const s = new THREE.Shape(), a = w / 2 - c, b = h / 2 - c; s.moveTo(-a, -b); s.lineTo(a, -b); s.lineTo(a, b); s.lineTo(-a, b); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * c, bevelEnabled: true, bevelSize: c, bevelThickness: c, bevelSegments: 1, steps: 1, curveSegments: 1 }); g.translate(0, 0, -(d - 2 * c) / 2); return this.add(g, f, o); }

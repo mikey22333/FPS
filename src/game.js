@@ -32,10 +32,10 @@ if (DEV) { window.G = G; G.hold = /[?&]hold/.test(location.search); }
 const canvas = $('#view'), R = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEV }); R.toneMapping = THREE.ACESFilmicToneMapping; R.autoClear = false; G.R = R;
 const post = G.post = new Arcane(R); // Arcane painterly pass; falls back to direct rendering where HDR targets are unavailable
 const C = G.C = new THREE.PerspectiveCamera(60, 1, .08, 4200), vfov = () => 2 * Math.atan(Math.tan(opt.fov * D / 2) * 9 / 16) / D;
-const Q = [[2, 1.25], [1.5, 1], [1, .85], [.8, .7], [.62, .5]]; let ql = 1, qt = 0, qn = 0, qg = 0;
+const Q = [[2, 1.25], [1.5, 1], [1, .85], [.8, .7], [.62, .5], [.48, .38], [.36, .28]]; let ql = 2, qt = 0, qn = 0, qg = 0;
 function resize() { const w = innerWidth, h = innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, Q[ql][0]) * (Q[ql][0] < 1 ? 1 : 1)); R.setSize(w, h, false); C.aspect = w / h; C.updateProjectionMatrix(); post.size(ql); G.hud?.res(); if (G.W) { G.W.F.q = Q[ql][1]; G.W.F.last = null; } }
 addEventListener('resize', resize);
-const quality = l => { l = clamp(l, 0, Q.length - 1); if (l !== ql) { ql = l; resize(); } }, setGfx = () => quality(opt.gfx === 'low' ? 3 : opt.gfx === 'high' ? 0 : TOUCH ? 2 : 1);
+const quality = l => { l = clamp(l, 0, Q.length - 1); if (l !== ql) { ql = l; resize(); } }, setGfx = () => quality(opt.gfx === 'low' ? 3 : opt.gfx === 'high' ? 0 : 2);
 
 // ---------- loading
 const lbar = $('#load i'), ltxt = $('#ltxt'), pause = () => new Promise(r => setTimeout(r, 0)), tick = async (f, t) => { lbar.style.width = f * 100 + '%'; if (t) ltxt.textContent = t; await pause(); };
@@ -49,7 +49,7 @@ async function load() {
   $('#load').hidden = true; $('#main').hidden = false; G.state = 'menu'; menu(); if (DEV) { G.step = step; G.draw = draw; G.start = start; G.I = I; G.opt = opt; G.mood = mood; G.THREE = THREE; G.quality = quality; G.shots = SHOTS; G.RELAYS = RELAYS; G.DIFF = DIFF; G.openMap = openMap; }
   requestAnimationFrame(loop); window.ready = true;
 }
-function mood(n) { if (G.sky.name === n) return; G.sky.set(n); post.mood(G.sky.m, G.sky.dir); G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.view.sun.copy(G.sky.dir); G.W.setClock(); }
+function mood(n) { if (G.sky.name === n) return; G.sky.set(n); wind.strength.value = n === 'monsoon' ? 2.4 : 0; post.mood(G.sky.m, G.sky.dir); G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.view.sun.copy(G.sky.dir); G.W.setClock(); }
 // draw one of everything so no shader is compiled during play
 function warm() { const c = V(100, 0, -16); C.position.set(100, 0, -10); C.lookAt(c); G.view.begin(); let i = 0; for (const k in KIND) G.view.pose({ k, p: V(98 + i++, -4, -16), yaw: 0, ph: 0, sp: 0, aim: 1, spin: 0, gn: V(0, 1, 0), sun: true, gy: -4 }); G.view.end(); G.fx.explode(c, 2, { n: V(0, 1, 0) }); G.fx.casing(c, V()); G.props.setRelay(V(101, -4, -16)); G.props.zone(3); G.fx.update(.01, C, G.solid); G.pl.put(100, 0, -10, 0); G.arms.reset(); draw(.016); for (const k of ORDER) { G.arms.pick(k, true); G.arms.root.visible = true; G.arms.draw(R, .016); } G.fx.clear(); G.fx.L.length = 0; G.props.clear(); G.view.begin(); G.view.end(); }
 
@@ -132,7 +132,7 @@ function step(dt) {
   const z = 1 + (A.w.zoom - 1) * (A.a * A.a * (3 - 2 * A.a)), fv = vfov() * z * (1 + (p.sprint && opt.bob ? .05 : 0)); C.fov += (fv - C.fov) * (1 - Math.exp(-dt * 16)); if (Math.abs(fv - C.fov) < .02) C.fov = fv; C.updateProjectionMatrix(); C.updateMatrixWorld();
   I.dx = I.dy = I.wheel = 0; I.press = false; I.tap.clear();
   // world
-  G.army.update(dt); G.mode.update(dt); crates(dt, false); G.props.update(dt, G.time); if ((G.streakT -= dt) <= 0 && G.mult > 1) { G.mult = 1; G.streak = 0; G.hud.score(G.pts, 1); } G.view.begin(); G.army.draw(); G.view.step(dt, G.solid); G.view.end(); G.fx.update(dt, C, G.solid); const g = G.rain.roof(p.p.x, p.p.z); G.roof = g > p.p.y + 2; if (G.sky.m.rain) { G.rain.update(dt, C, G.fx); if ((G.thT = (G.thT ?? 9) - dt) < 0) { G.thT = 12 + Math.random() * 24; G.sky.strike(); G.audio.thunder(); const ax = C.position.x + (Math.random() - .5) * 70, az = C.position.z + (Math.random() - .5) * 70, ay = 30 + Math.random() * 10, gy = G.solid.floor(ax, ay, az, 90).y; G.fx.lightning(V(ax, ay, az), V(ax + (Math.random() - .5) * 9, gy, az + (Math.random() - .5) * 9)); } }
+  G.army.update(dt); G.mode.update(dt); crates(dt, false); G.props.update(dt, G.time); if ((G.streakT -= dt) <= 0 && G.mult > 1) { G.mult = 1; G.streak = 0; G.hud.score(G.pts, 1); } G.view.begin(); G.army.draw(); G.view.step(dt, G.solid); G.view.end(); G.fx.update(dt, C, G.solid); const g = G.rain.roof(p.p.x, p.p.z); G.roof = g > p.p.y + 2; if (G.sky.m.rain) { G.rain.u.uWind.value = 2.4; G.rain.update(dt, C, G.fx); if ((G.thT = (G.thT ?? 4) - dt) < 0) { G.thT = 5 + Math.random() * 9; G.sky.strike(); if (Math.random() < .58) setTimeout(() => G.sky.strike(), 100 + Math.random() * 220); G.audio.thunder(); const ax = C.position.x + (Math.random() - .5) * 70, az = C.position.z + (Math.random() - .5) * 70, ay = 30 + Math.random() * 10, gy = G.solid.floor(ax, ay, az, 90).y; G.fx.lightning(V(ax, ay, az), V(ax + (Math.random() - .5) * 9, gy, az + (Math.random() - .5) * 9)); } }
   if (G.shadowT > 0 && (G.shadowT -= dt) <= 0) G.sky.bakeShadow(G.W.F, G.S, C);
   G.audio.listen(C, _r.set(1, 0, 0).applyQuaternion(C.quaternion)); G.audio.update(dt, { roof: G.roof }); drones(); if (!walk && p.hp < 30 && !p.dead) { if ((G.hb = (G.hb || 0) - dt) < 0) { G.hb = .95; G.snd('beat', { v: .6, j: 0 }); } }
   G.hud.update(dt); G.playT += dt; if (p.dead && (G.deadT -= dt) <= 0) G.finish(false);
@@ -142,17 +142,21 @@ function crates(dt, walk) { if (walk) return; let c = null; const p = G.pl.p; fo
 // the nearest drone and the Warden carry a looping sound
 function drones() { let b = null, w = null; for (const e of G.army.list) { if (e.k === 'drone' && (!b || e.d < b.d)) b = e; if (e.k === 'warden') w = e; } const f = (e, id, n, v, r) => { let g = 0, pan = 0; if (e) { const dx = e.p.x - C.position.x, dy = e.p.y - C.position.y, dz = e.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; g = v / (1 + (L / 7) ** 1.6); pan = (dx * _r.x + dy * _r.y + dz * _r.z) / L * .8; } G.audio.loop(id, n, g, pan, r, 'sfx'); }; f(b, 'dr', 'hum', .22, 1 + (b ? b.v.length() * .03 : 0)); f(w, 'wd', 'servo', .4, 1 + (w ? w.sp * .1 : 0)); }
 function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2; G.W.F.update(C);
-  if (post.on) { post.size(ql); post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true); post.end(dt, G.time2, C); }
+  post.size(ql);
+  if (post.on) { post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true); post.end(dt, G.time2, C); }
   else { R.clear(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt); } }
 
 // ---------- loop
 let last = 0, fpsN = 0, fpsT = 0; const cap = $('#cap'); let sh = 0, st = 0;
 function loop(now) {
   requestAnimationFrame(loop); if (DEV && G.hold) return; const raw = (now - last) / 1000; last = now; const dt = clamp(raw, 0, .05);
-  if (G.state === 'play' && G.mode && !G.mapOn) { step(dt); if (G.state === 'play') tune(raw); } else if (G.state === 'menu') fly(dt); draw(G.state === 'pause' || G.mapOn ? 0 : dt);
+  if (G.state === 'play' && G.mode && !G.mapOn) { step(dt); } else if (G.state === 'menu') fly(dt); draw(G.state === 'pause' || G.mapOn ? 0 : dt);
+  // Reveal the canvas only after the first complete menu frame. Loading renders stay hidden.
+  if (canvas.style.visibility !== 'visible') canvas.style.visibility = 'visible';
+  tune(raw);
   fpsN++; fpsT += raw; if (fpsT > .5) { if (opt.fps) $('#fps').textContent = `${Math.round(fpsN / fpsT)} fps`; fpsN = fpsT = 0; }
 }
-function tune(raw) { if (opt.gfx !== 'auto' || raw > .25) return; qt += raw; qn++; if (qt < 1.2) return; const f = qn / qt; qt = qn = 0; if (f < 43 && ql < Q.length - 1) { quality(ql + 1); qg = -8; } else if (f > 57.5 && ql > 1 && ++qg > 9) { qg = 0; quality(ql - 1); } }
+function tune(raw) { if (opt.gfx !== 'auto' || raw > .25 || document.hidden || G.state === 'load') return; qt += raw; qn++; if (qt < 1.0) return; const f = qn / qt; qt = qn = 0; if (f < 43 && ql < Q.length - 1) { quality(ql + 1); qg = -10; } else if (f > 57.5 && ql > 1 && ++qg > 10) { qg = 0; quality(ql - 1); } }
 function fly(dt) { const S = SHOTS[sh]; st += dt; const t = clamp(st / S[4], 0, 1), e = t * .9 + .1 * (t * t * (3 - 2 * t)), L = (a, b) => V(a[0] + (b[0] - a[0]) * e, a[2] + (b[2] - a[2]) * e, -(a[1] + (b[1] - a[1]) * e)); C.position.copy(L(S[0], S[1])); C.up.set(0, 1, 0); C.lookAt(L(S[2], S[3])); const w = innerWidth, b = w > 700 ? Math.min(470, w) : 0; C.fov = 52; if (b) C.setViewOffset(w, innerHeight, -b / 2, 0, w, innerHeight); else C.clearViewOffset(); C.updateProjectionMatrix(); if (cap.textContent !== S[5]) cap.textContent = S[5]; const o = st > S[4] - .6 || st < .15 ? 1 : 0; if (fly.o !== o) { fly.o = o; $('#fade').style.opacity = o; cap.style.opacity = 1 - o; } if (st > S[4]) { st = 0; sh = (sh + 1) % SHOTS.length; } G.view.begin(); G.view.end(); G.fx.update(dt, C, G.solid); if (G.sky.m.rain) G.rain.update(dt, C, G.fx); }
 function fade(f) { const e = $('#fade'); e.style.opacity = 1; setTimeout(() => { f(); e.style.opacity = 0; }, 260); }
 

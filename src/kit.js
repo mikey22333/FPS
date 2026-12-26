@@ -140,7 +140,7 @@ export class Kit {
       const p = sgn > 0 ? [[X, C, z], [X, D, z], Rr] : [[X, D, z], [X, C, z], Rr];
       if (h > 0) this.tri(m, ...p, { col, solid: S });
       else if (o.gable !== 'none') { const i = -sgn * (o.gi ?? ov * .8), gm = o.gable || 'plaster', q = p.map(t => [t[0] + i, t[1], t[2]]); if (gm === 'louv') { const c = uvr(CELL.gable, 2048); this.tri('atlas', ...q, { solid: false, uvs: [[c[0], c[1]], [c[2], c[1]], [(c[0] + c[2]) / 2, c[3]]] }); } else this.tri(gm, ...q, { col: o.gcol, solid: false }); 
-        const w = .22, e1 = [X, C, z], e2 = [X, D, z]; this.quad('plaster', [X, C, z - .05], [X, C, z + .22], [Rr[0], vm, z + rise + .2], [Rr[0], vm, z + rise - .12], { solid: false }); this.quad('plaster', [X, C, z + .22], [X, C, z - .05], [Rr[0], vm, z + rise - .12], [Rr[0], vm, z + rise + .2], { solid: false }); this.quad('plaster', [X, D, z + .22], [X, D, z - .05], [Rr[0], vm, z + rise - .12], [Rr[0], vm, z + rise + .2], { solid: false }); this.quad('plaster', [X, D, z - .05], [X, D, z + .22], [Rr[0], vm, z + rise + .2], [Rr[0], vm, z + rise - .12], { solid: false }); }
+        const w = .22, e1 = [X, C, z], e2 = [X, D, z]; this.quad('plaster', [X, C, z - .05], [X, C, z + .22], [Rr[0], vm, z + rise + .2], [Rr[0], vm, z + rise - .12], { solid: false }); this.quad('plaster', [X, D, z + .22], [X, D, z - .05], [Rr[0], vm, z + rise - .12], [Rr[0], vm, z + rise + .2], { solid: false }); }
     }
     const fm = o.fm || 'plaster', fz = z - fb;
     if (fb) { for (const [p, q] of [[[A, C], [B, C]], [[B, C], [B, D]], [[B, D], [A, D]], [[A, D], [A, C]]]) this.quad(fm, [...p, fz], [...q, fz], [...q, z + .02], [...p, z + .02], { solid: false, col: o.fcol, sub: 9 }); }
@@ -170,8 +170,8 @@ export class Kit {
       this.sub(du, dv / 2, 180, () => { this.steps(0, du - ld, dv / 2 - hw, dv / 2, a, m, { th: .2, base: a - .2, ms: 'plaster' }); });       // first flight along v low side
       this.steps(ld, du, dv - hw, dv, m, b, { th: .2, base: m - .2, ms: 'plaster' });
       this.box('concrete', 0, ld, 0, dv, m - .2, m, { f: 'tbe', mb: 'plaster', me: 'plaster' });
-      const w = dv / 2; this.quad('plaster', [du, w - .05, a - .1], [ld, w - .05, m - .1], [ld, w - .05, m + .85], [du, w - .05, a + .85], {}); this.quad('plaster', [ld, w - .05, m - .1], [du, w - .05, a - .1], [du, w - .05, a + .85], [ld, w - .05, m + .85], {});
-      this.quad('plaster', [ld, w + .05, m - .1], [du, w + .05, b - .1], [du, w + .05, b + .85], [ld, w + .05, m + .85], {}); this.quad('plaster', [du, w + .05, b - .1], [ld, w + .05, m - .1], [ld, w + .05, m + .85], [du, w + .05, b + .85], {});
+      const w = dv / 2; this.quad('plaster', [du, w - .05, a - .1], [ld, w - .05, m - .1], [ld, w - .05, m + .85], [du, w - .05, a + .85], {});
+      this.quad('plaster', [ld, w + .05, m - .1], [du, w + .05, b - .1], [du, w + .05, b + .85], [ld, w + .05, m + .85], {});
     }
   }
 }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildMaterials, assetURL, U, rng } from './textures.js';
+import { buildMaterials, assetURL, U, rng, patch } from './textures.js';
 import { buildTerrain, buildFar, setHeights, gz, gnorm, T } from './terrain.js';
 import { buildCampus } from './campus.js';
 import { buildModels, MODELS } from './models.js';
@@ -10,8 +10,17 @@ import { ARC, pol } from './layout.js';
 export const bin = async n => { const u = assetURL(n); let b; if (u.startsWith('data:')) { const s = atob(u.slice(u.indexOf(',') + 1)), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); b = a.buffer; } else { const r = await fetch(u); if (!r.ok) throw new Error(n + ' ' + r.status); b = await r.arrayBuffer(); } const h = new Uint8Array(b, 0, 2); if (n.endsWith('.gz') && h[0] === 31 && h[1] === 139) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); return b; };
 export const text = async n => new TextDecoder().decode(await bin(n));
 export function kitMeshes(K, M, ao) {
+  const finish = new URLSearchParams(location.search).get('tower') || 'soft';
+  const towerM = {};
+  for (const [name, kind] of [['plaster', 'wall'], ['tile', 'roof']]) {
+    const m = M[name].clone();
+    if (name === 'plaster') m.roughness = .85;
+    if (finish === 'rich') m.color.set('#fff4e5');
+    if (finish === 'cinematic') { m.color.set('#f8eee0'); m.roughness = .8; }
+    towerM[name] = patch(m, kind, ['rich', 'cinematic'].includes(finish) ? finish : 'soft');
+  }
   const out = []; let o = 0; for (const [key, b] of K.b) { const n = b.p.length / 3, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(b.n, v => Math.round(v * 127)), 3, true)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.t, 2)); g.setAttribute('color', new THREE.BufferAttribute(Uint16Array.from(b.c, v => Math.min(65535, Math.round(v * 65535))), 3, true));
-    g.setAttribute('ao', new THREE.BufferAttribute(ao ? ao.slice(o, o + n) : new Uint8Array(n).fill(255), 1, true)); o += n; g.setIndex(b.i); if (!M[b.m]) throw new Error('no material ' + b.m); const m = new THREE.Mesh(g, M[b.m]); m.castShadow = !['atlas', 'mark', 'court', 'water'].includes(b.m); m.receiveShadow = true; m.name = key; out.push(m); } return out;
+    g.setAttribute('ao', new THREE.BufferAttribute(ao ? ao.slice(o, o + n) : new Uint8Array(n).fill(255), 1, true)); o += n; g.setIndex(b.i); if (!M[b.m]) throw new Error('no material ' + b.m); const m = new THREE.Mesh(g, key.startsWith("ABt|") && towerM[b.m] ? towerM[b.m] : M[b.m]); m.castShadow = !['atlas', 'mark', 'court', 'water'].includes(b.m); m.receiveShadow = true; m.name = key; out.push(m); } return out;
 }
 // ground paint that is not in layout.js: public road, CLC plaza, stage, verges
 export const groundPaint = ({ fill, stroke, KIND }) => {
