@@ -18,6 +18,28 @@ import { assetURL } from './textures.js';
 // animate it exactly like the procedural original.
 const ANCH = ['grip', 'hand_l', 'sight', 'muzzle'];
 
+// A glTF node with several primitives imports as a Group of meshes, so bake
+// every mesh under it into slot.o space (fit is still unparented while this
+// runs, hence matrixWorld == the future slot.o-local matrix).
+function bakeNode(node) {
+  const src = [];
+  if (node.isMesh) src.push(node);
+  else node.traverse(o => { if (o.isMesh) src.push(o); });
+  if (!src.length) return null;
+  if (src.length === 1) {
+    const geo = src[0].geometry.clone();
+    geo.applyMatrix4(src[0].matrixWorld);
+    return new THREE.Mesh(geo, src[0].material);
+  }
+  const grp = new THREE.Group();
+  for (const m of src) {
+    const geo = m.geometry.clone();
+    geo.applyMatrix4(m.matrixWorld);
+    grp.add(new THREE.Mesh(geo, m.material));
+  }
+  return grp;
+}
+
 export function loadGunVisual(slot, file) {
   const original = slot.o.children[0];
   const moving = Object.values(slot.mv);
@@ -41,12 +63,8 @@ export function loadGunVisual(slot, file) {
     }
     // bolt: bake game-space geometry and replace the procedural mover
     if (an.Bolt && slot.mv.bolt) {
-      let bm = an.Bolt;
-      if (!bm.isMesh) bm = bm.getObjectByProperty('isMesh', true);
-      if (bm && bm.isMesh) {
-        const geo = bm.geometry.clone();
-        geo.applyMatrix4(bm.matrixWorld);   // -> slot.o local space
-        const nb = new THREE.Mesh(geo, bm.material);
+      const nb = bakeNode(an.Bolt);
+      if (nb) {
         nb.userData.p = new THREE.Vector3();
         slot.o.add(nb);
         slot.mv.bolt = nb;
@@ -54,6 +72,50 @@ export function loadGunVisual(slot, file) {
       } else console.warn(file, 'Bolt node has no mesh');
     }
     slot.o.add(fit);
+    original.visible = false;
+    moving.forEach(m => { m.visible = false; });
+  }, undefined, error => console.warn('Could not load imported model', error));
+}
+
+// The pistol ships three separate nodes (static frame, recoiling slide,
+// dropping magazine) so each one is baked into slot.o space individually:
+// the slide/mag become the weapon's movers (rest transform at the origin,
+// which is what cycle()/doReload() assume), the frame replaces the
+// procedural body.
+export function loadPistolVisual(slot) {
+  const original = slot.o.children[0];
+  const moving = Object.values(slot.mv);
+  new GLTFLoader().load(assetURL('pistol.glb'), gltf => {
+    const model = gltf.scene;
+    const an = {}, part = {};
+    model.traverse(o => {
+      if (ANCH.includes(o.name)) an[o.name] = o;
+      if (o.name === 'Pistol' || o.name === 'Slide' || o.name === 'Mag') part[o.name] = o;
+    });
+    if (!an.grip) { console.warn('pistol.glb is missing anchor empties'); return; }
+    const fit = new THREE.Group();
+    fit.rotation.x = Math.PI / 2;          // undo the exporter's y-up axis swap
+    fit.add(model);
+    fit.updateMatrixWorld(true);
+    const gp = new THREE.Vector3();
+    an.grip.getWorldPosition(gp);
+    fit.position.copy(slot.R).sub(gp);      // grip anchor -> right hand anchor
+    fit.updateMatrixWorld(true);
+    const lp = new THREE.Vector3();
+    an.hand_l.getWorldPosition(lp);
+    if (lp.distanceTo(slot.L) > 0.02) {
+      console.warn('pistol.glb hand_l anchor off by', lp.distanceTo(slot.L).toFixed(4));
+    }
+    const bake = bakeNode;                  // -> slot.o local space (fit unparented)
+    if (part.Pistol) slot.o.add(bake(part.Pistol));
+    for (const [node, key] of [['Slide', 'slide'], ['Mag', 'mag']]) {
+      if (!part[node] || !slot.mv[key]) continue;
+      const m = bake(part[node]);
+      if (!m) { console.warn('pistol.glb', node, 'node has no mesh'); continue; }
+      m.userData.p = new THREE.Vector3();   // rest() copies this; anim writes absolute
+      slot.o.add(m);
+      slot.mv[key] = m;
+    }
     original.visible = false;
     moving.forEach(m => { m.visible = false; });
   }, undefined, error => console.warn('Could not load imported model', error));
