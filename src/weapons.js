@@ -1,7 +1,7 @@
 // Weapon rules and the first-person view model (own scene, own field of view, lit by the same sun and sky)
 import * as THREE from 'three';
 import * as GN from './guns.js';
-import { loadVandalVisual } from './vandal-visual.js';
+import { loadVandalVisual, loadSniperVisual } from './vandal-visual.js';
 import { partMaterial } from './geo.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), D = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, bump = (a, b, c, t) => ss(a, b, t) * (1 - ss(b, c, t)), rnd = (a = 1) => (Math.random() - .5) * 2 * a;
 // spread in degrees (half angle), rec = [pitch, yaw, climb], fall = [start, end, factor]
@@ -34,6 +34,7 @@ export class Arsenal {
     // rocket projectiles
     this.rm = Array.from({ length: 5 }, () => { const m = rocketMesh(); m.visible = false; G.S.add(m); return m; }); this.rc = [];
     loadVandalVisual(this.m.carbine);
+    loadSniperVisual(this.m.sniper);
     this.reset();
   }
   reset(o = {}) { this.am = {}; for (const k of ORDER) this.am[k] = { m: ARMS[k].mag, r: ARMS[k].res }; this.nades = 3; this.rc.length = 0; this.rm?.forEach(m => m.visible = false); this.own = new Set(o.own || ORDER); this.cur = null; this.last = 'pistol'; this.st = 'idle'; this.t = 0; this.cd = 0; this.a = 0; this.heat = 0; this.kz = 0; this.kr = 0; this.sw = V(); this.swv = V(); this.bobk = 0; this.sprintk = 0; this.gn.length = 0; this.gm.forEach(m => m.visible = false); this.shots = 0; this.hits = 0; this.heads = 0; this.tN = 0; this.tM = 0; for (const k in this.m) this.m[k].o.visible = false; this.off = false; this.pick(o.first || 'carbine', true); }
