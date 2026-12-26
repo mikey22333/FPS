@@ -33,7 +33,7 @@ if (DEV) { window.G = G; G.hold = /[?&]hold/.test(location.search); }
 const canvas = $('#view'), R = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEV }); R.toneMapping = THREE.ACESFilmicToneMapping; R.autoClear = false; G.R = R;
 const post = G.post = new Arcane(R); // Arcane painterly pass; falls back to direct rendering where HDR targets are unavailable
 const C = G.C = new THREE.PerspectiveCamera(60, 1, .08, 4200), vfov = () => 2 * Math.atan(Math.tan(opt.fov * D / 2) * 9 / 16) / D;
-const Q = [[1.5, 1.25], [1.5, 1], [1, .85], [.8, .7], [.62, .5], [.48, .38], [.36, .28]]; let ql = 2, qt = 0, qn = 0, qg = 0;
+const Q = [[2, 1.25], [1.5, 1], [1, .85], [.8, .7], [.62, .5], [.48, .38], [.36, .28]]; let ql = 2, qt = 0, qn = 0, qg = 0;
 function resize() { const w = innerWidth, h = innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, Q[ql][0]) * (Q[ql][0] < 1 ? 1 : 1)); R.setSize(w, h, false); C.aspect = w / h; C.updateProjectionMatrix(); post.size(ql); G.hud?.res(); if (G.W) { G.W.F.q = Q[ql][1]; G.W.F.last = null; } }
 addEventListener('resize', resize);
 const quality = l => { l = clamp(l, 0, Q.length - 1); if (l !== ql) { ql = l; resize(); } }, setGfx = () => quality(opt.gfx === 'low' ? 3 : opt.gfx === 'high' ? 0 : 2);

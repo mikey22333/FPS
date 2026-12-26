@@ -27,8 +27,8 @@ export class Sky {
     this.R = R; this.S = S; this.T = { value: 0 }; const C = () => ({ value: new THREE.Color() });
     this.u = { top: C(), mid: C(), hor: C(), ground: C(), sun: C(), cl: C(), cd: C(), sd: { value: new THREE.Vector3(0, 1, 0) }, cover: { value: .4 }, uT: this.T, env: { value: 0 }, flash: { value: 0 } };
     this.mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: this.u, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false });
-    const g = new THREE.SphereGeometry(10, 48, 32); this.dome = new THREE.Mesh(g, this.mat); this.dome.frustumCulled = false; this.dome.renderOrder = 10; S.add(this.dome); // after opaque geometry: only visible sky pixels are shaded
-    this.hemi = new THREE.HemisphereLight(); this.sun = new THREE.DirectionalLight(); this.sun.castShadow = true; const s = this.sun.shadow; this.res = o.shadow || 4096; s.mapSize.set(this.res, this.res); s.bias = -.00035; s.normalBias = .05; s.radius = 2.5; S.add(this.hemi, this.sun, this.sun.target); S.fog = new THREE.FogExp2('#fff', .001); this.dir = new THREE.Vector3();
+    const g = new THREE.SphereGeometry(10, 24, 16); this.dome = new THREE.Mesh(g, this.mat); this.dome.frustumCulled = false; this.dome.renderOrder = 10; S.add(this.dome); // after opaque geometry: only visible sky pixels are shaded
+    this.hemi = new THREE.HemisphereLight(); this.sun = new THREE.DirectionalLight(); this.sun.castShadow = true; const s = this.sun.shadow; this.res = o.shadow || 2048; s.mapSize.set(this.res, this.res); s.bias = -.00035; s.normalBias = .05; s.radius = 2.5; S.add(this.hemi, this.sun, this.sun.target); S.fog = new THREE.FogExp2('#fff', .001); this.dir = new THREE.Vector3();
   }
   set(name) {
     const m = MOODS[name] || MOODS.morning, u = this.u, D = Math.PI / 180, R = this.R; this.name = name; this.m = m; this.dir.set(Math.sin(m.az * D) * Math.cos(m.el * D), Math.sin(m.el * D), -Math.cos(m.az * D) * Math.cos(m.el * D));
