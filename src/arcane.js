@@ -7,9 +7,10 @@ import * as THREE from 'three';
 const VS = 'varying vec2 vU; void main(){ vU=uv; gl_Position=vec4(position.xy,0.,1.); }';
 const FS = `
 varying vec2 vU;
-uniform sampler2D tC, tD, tB;
+uniform sampler2D tC, tD, tB, tK;
 uniform vec2 px, nf;
-uniform float uRad, uPaint, uPoster, uInk, uCA, uBloom, uExp, uSat, uTime, uVig, uFogK, uAO;
+uniform float uPaint, uPoster, uInk, uCA, uBloom, uExp, uSat, uTime, uVig, uFogK, uAO;
+uniform int uAOTaps, uFogSteps;
 uniform vec3 uFogCol, uSunDirW, uSunColW, uCamPos, uCamR, uCamU, uCamB, uTintA, uTintB;
 uniform vec4 pj;
 vec3 tex(vec2 u){ return texture2D(tC, clamp(u, vec2(0.), vec2(1.))).rgb; }
@@ -20,39 +21,20 @@ float lz(vec2 u){ float d = texture2D(tD, u).r; return nf.x*nf.y/max(nf.y-d*(nf.
 vec3 vpos(vec2 u, float z){ return vec3(((u*2.-1.)*pj.xy+pj.zw)*z, -z); }
 vec3 wpos(vec2 u, float z){ vec3 v = vpos(u, z); return uCamPos + uCamR*v.x + uCamU*v.y + uCamB*v.z; }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
-// Kuwahara: the flattest of the four quadrants around the pixel becomes the brushstroke
-vec3 kuw(vec2 uv){
-  if(uRad < .35) return tex(uv);
-  vec3 best = tex(uv); float bv = 1e9;
-  for(int q = 0; q < 4; q++){
-    vec2 s = vec2((q==0 || q==3) ? -1. : 1., (q<2) ? -1. : 1.);
-    vec3 m = vec3(0.), m2 = vec3(0.); float n = 0.;
-    for(int i = 0; i <= 3; i++) for(int j = 0; j <= 3; j++){
-      vec2 o = s*vec2(float(i), float(j));
-      if(dot(o,o) > uRad*uRad+.8) continue;
-      vec3 c = tex(uv+o*px); m += c; m2 += c*c; n += 1.;
-    }
-    if(n < 1.) continue;
-    m /= n; vec3 v = m2/n - m*m; float va = v.r+v.g+v.b;
-    if(va < bv){ bv = va; best = m; }
-  }
-  return best;
-}
 void main(){
   vec2 uv = vU;
   float d = texture2D(tD, uv).r;
   bool own = d < .041; // the weapon in hand (squeezed into the nearest depth by weapons.draw): keep it crisp
   vec3 raw = tex(uv);
-  vec3 c = mix(raw, kuw(uv), uPaint*(own ? .12 : 1.));
+  vec3 c = mix(raw, texture2D(tK, uv).rgb, uPaint*(own ? .12 : 1.)); // half-res Kuwahara pre-pass (tK), bilinear upsampled
   if(uBloom > 0. && !own) c += texture2D(tB, uv).rgb * uBloom; // quarter-res bright-pass bloom: lamps, sun disc and lightning bleed into the dark
   float z = d < .9999 ? lz(uv) : 4000.;
-  vec3 disp = enc(curve(c));
-  if(uCA > 0.){ // chromatic fringe grows toward the corners, like the show's lensing (taps the raw frame, so it runs before AO/fog)
+  if(uCA > 0.){ // chromatic fringe in linear HDR, blended before the single tone-map/encode below (offset R/B taps of raw+bloom; in display space this erased bloom R/B and left a green fringe)
     vec2 off = (uv-.5)*.0042*uCA;
     vec3 ra = tex(uv+off) + (uBloom > 0. ? texture2D(tB, uv+off).rgb*uBloom : vec3(0.)), rb = tex(uv-off) + (uBloom > 0. ? texture2D(tB, uv-off).rgb*uBloom : vec3(0.));
-    vec3 cr = enc(curve(ra)), cb = enc(curve(rb)); // bloom included: sampling the raw frame alone would erase the halo's R/B and leave a green fringe
-    disp = mix(disp, vec3(cr.r, disp.g, cb.b), .18+.5*uPaint);
+    c = mix(c, vec3(ra.r, c.g, rb.b), .18+.5*uPaint);
   }
+  vec3 disp = enc(curve(c));
   float aoF = 1., fogMix = 0.; vec3 fogLin = vec3(0.);
   if(uAO > 0. && !own && d < .9999 && z < 140.){ // ambient occlusion from depth: six hemisphere taps in view space
     vec3 pv = vpos(uv, z);
@@ -63,7 +45,7 @@ void main(){
     vec3 tv = normalize(cross(nn, abs(nn.y) > .9 ? vec3(1.,0.,0.) : vec3(0.,1.,0.)));
     vec3 bv = cross(nn, tv);
     float rad = clamp(z*.04, .03, .45), occ = 0.;
-    for(int i = 0; i < 6; i++){ float tt = (float(i)+.5)/6.; float aa = float(i)*2.39996; float hh = sqrt(max(0., 1.-tt*tt));
+    for(int i = 0; i < uAOTaps; i++){ float tt = (float(i)+.5)/float(uAOTaps); float aa = float(i)*2.39996; float hh = sqrt(max(0., 1.-tt*tt));
       vec3 dir = tv*cos(aa)*hh + bv*sin(aa)*hh + nn*tt;
       vec3 sp = pv + dir*rad*(.35+.65*tt);
       if(sp.z > -.01) continue;
@@ -78,15 +60,15 @@ void main(){
         occ += (1.-smoothstep(rad*.5, rad, dist))*smoothstep(.012+z*.0005, .035+z*.0005, height);
       }
     }
-    aoF = clamp(1. - (occ/6.)*uAO*mix(1., .3, smoothstep(25., 140., z)), .55, 1.);
+    aoF = clamp(1. - (occ/float(uAOTaps))*uAO*mix(1., .3, smoothstep(25., 140., z)), .55, 1.);
   }
   if(!own && uFogK > 0.){ // volumetric height fog: six steps along the view ray, density falls with height, sun forward-scatter (Mie)
     vec3 ro = uCamPos;
     vec3 Pp = wpos(uv, d < .9999 ? min(z, 600.) : 600.);
     float maxD = max(length(Pp-ro), .001);
     vec3 rd = (Pp-ro)/maxD;
-    float stepL = maxD/6., tr = 1.; vec3 fogAcc = vec3(0.);
-    for(int i = 0; i < 6; i++){ vec3 pp = ro + rd*(stepL*(float(i)+.5));
+    float stepL = maxD/float(uFogSteps), tr = 1.; vec3 fogAcc = vec3(0.);
+    for(int i = 0; i < uFogSteps; i++){ vec3 pp = ro + rd*(stepL*(float(i)+.5));
       float dens = uFogK*exp(-max(pp.y-1., 0.)*.05);
       float aa = 1.-exp(-dens*stepL);
       fogAcc += tr*aa*uFogCol; tr *= 1.-aa; }
@@ -114,6 +96,26 @@ void main(){
   gl_FragColor = vec4(clamp(disp, 0., 1.), 1.);
 }`;
 
+const FSK = `varying vec2 vU; uniform sampler2D tC; uniform vec2 px; uniform float uRad;
+vec3 tex(vec2 u){ return texture2D(tC, clamp(u, vec2(0.), vec2(1.))).rgb; }
+vec3 kuw(vec2 uv){
+  if(uRad < .35) return tex(uv);
+  vec3 best = tex(uv); float bv = 1e9;
+  for(int q = 0; q < 4; q++){
+    vec2 s = vec2((q==0 || q==3) ? -1. : 1., (q<2) ? -1. : 1.);
+    vec3 m = vec3(0.), m2 = vec3(0.); float n = 0.;
+    for(int i = 0; i <= 3; i++) for(int j = 0; j <= 3; j++){
+      vec2 o = s*vec2(float(i), float(j));
+      if(dot(o,o) > uRad*uRad+.8) continue;
+      vec3 c = tex(uv+o*px); m += c; m2 += c*c; n += 1.;
+    }
+    if(n < 1.) continue;
+    m /= n; vec3 v = m2/n - m*m; float va = v.r+v.g+v.b;
+    if(va < bv){ bv = va; best = m; }
+  }
+  return best;
+}
+void main(){ gl_FragColor = vec4(kuw(vU), 1.); }`;
 const FSX = `varying vec2 vU; uniform sampler2D tC; uniform float uThr, uKnee;
 void main(){ vec3 c = texture2D(tC, vU).rgb; float l = dot(c, vec3(.2126,.7152,.0722)); float k = smoothstep(uThr-uKnee*.5, uThr+uKnee*.5, l); gl_FragColor = vec4(c*k, 1.); }`;
 const FSB = `varying vec2 vU; uniform sampler2D tC; uniform vec2 uDir;
@@ -125,10 +127,10 @@ void main(){ vec3 c = texture2D(tC, vU).rgb*.227027;
   gl_FragColor = vec4(c, 1.); }`;
 // per quality level: brush radius (px), paint mix, posterise, ink, fringe, glow(=bloom base)
 const LV = [
-  { rad: 1.5, paint: .80, poster: .60, ink: .70, ca: 1.0, glow: .5, ao: .8, fog: 1.0 },
-  { rad: 1.3, paint: .75, poster: .55, ink: .65, ca: .8, glow: .45, ao: .8, fog: 1.0 },
-  { rad: 1.15, paint: .68, poster: .48, ink: .55, ca: .6, glow: .35, ao: .5, fog: .85 },
-  { rad: 1.1, paint: .55, poster: .40, ink: .5, ca: .4, glow: .25, ao: .3, fog: .55 },
+  { rad: 1.5, paint: .80, poster: .60, ink: .70, ca: 1.0, glow: .5, ao: .8, aoTaps: 6, fogS: 6, fog: 1.0 },
+  { rad: 1.3, paint: .75, poster: .55, ink: .65, ca: .8, glow: .45, ao: .8, aoTaps: 6, fogS: 6, fog: 1.0 },
+  { rad: 1.15, paint: .68, poster: .48, ink: .55, ca: .6, glow: .35, ao: .5, aoTaps: 4, fogS: 4, fog: .85 },
+  { rad: 1.1, paint: .55, poster: .40, ink: .5, ca: .4, glow: .25, ao: .3, aoTaps: 4, fogS: 3, fog: .55 },
   { rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
   { rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
   { rad: 0, paint: 0, poster: 0, ink: 0, ca: 0, glow: 0, ao: 0, fog: 0 },
@@ -147,12 +149,14 @@ export class Arcane {
     this.mF = new THREE.ShaderMaterial({
       vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: Object.assign(
-        { tC: { value: null }, tD: { value: null }, tB: { value: null }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2(.08, 4200) }, uFogCol: { value: new THREE.Color('#d9a06b') }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) }, uSunColW: { value: new THREE.Color(0) }, uCamPos: { value: new THREE.Vector3() }, uCamR: { value: new THREE.Vector3(1, 0, 0) }, uCamU: { value: new THREE.Vector3(0, 1, 0) }, uCamB: { value: new THREE.Vector3(0, 0, 1) }, uTintA: { value: new THREE.Vector3(.90, 1.03, 1.24) }, uTintB: { value: new THREE.Vector3(1.09, 1.0, .85) }, pj: { value: new THREE.Vector4(1, 1, 0, 0) } },
-        u('uRad', 2.5), u('uPaint', .92), u('uPoster', .66), u('uInk', .9), u('uCA', .8), u('uBloom', .9), u('uExp', 1.15), u('uSat', 1.28), u('uTime', 0), u('uVig', .9), u('uFogK', .0009), u('uAO', .7)),
+        { tC: { value: null }, tD: { value: null }, tB: { value: null }, tK: { value: null }, uAOTaps: { value: 4 }, uFogSteps: { value: 6 }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2(.08, 4200) }, uFogCol: { value: new THREE.Color('#d9a06b') }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) }, uSunColW: { value: new THREE.Color(0) }, uCamPos: { value: new THREE.Vector3() }, uCamR: { value: new THREE.Vector3(1, 0, 0) }, uCamU: { value: new THREE.Vector3(0, 1, 0) }, uCamB: { value: new THREE.Vector3(0, 0, 1) }, uTintA: { value: new THREE.Vector3(.90, 1.03, 1.24) }, uTintB: { value: new THREE.Vector3(1.09, 1.0, .85) }, pj: { value: new THREE.Vector4(1, 1, 0, 0) } },
+        u('uPaint', .92), u('uPoster', .66), u('uInk', .9), u('uCA', .8), u('uBloom', .9), u('uExp', 1.15), u('uSat', 1.28), u('uTime', 0), u('uVig', .9), u('uFogK', .0009), u('uAO', .7)),
     });
     this.q.material = this.mF;
     this.mX = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FSX, uniforms: { tC: { value: null }, uThr: { value: 1.0 }, uKnee: { value: .55 } }, depthTest: false, depthWrite: false, toneMapped: false });
     this.mB = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FSB, uniforms: { tC: { value: null }, uDir: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, toneMapped: false });
+    this.mK = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FSK, uniforms: { tC: { value: null }, px: { value: new THREE.Vector2() }, uRad: { value: 1.25 } }, depthTest: false, depthWrite: false, toneMapped: false });
+    this.rtK = null;
     this.rtB = null; this.bloomLv = .9; this.bm = 1;
   }
   get on() { return this.ok && this.lv < 4; }
@@ -160,7 +164,7 @@ export class Arcane {
     if (!this.ok) return;
     const s = this.R.getDrawingBufferSize(this.sz), w = Math.max(8, s.x), h = Math.max(8, s.y);
     if (this.rt && this.rt.width === w && this.rt.height === h && lv === this.lv) return;
-    this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.rtB?.forEach(t => t.dispose()); this.rtB = null;
+    this.rt?.depthTexture?.dispose(); this.rt?.dispose(); this.rtB?.forEach(t => t.dispose()); this.rtB = null; this.rtK?.dispose(); this.rtK = null;
     this.lv = clampLv(lv);
     if (this.lv >= 4) { this.rt = null; return; } // straight to the canvas: no HDR target needed
     const L = LV[this.lv];
@@ -171,11 +175,12 @@ export class Arcane {
       depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedInt248Type, undefined, undefined, undefined, THREE.NearestFilter, THREE.NearestFilter, undefined, THREE.DepthStencilFormat),
     });
     { const bw = Math.max(8, w >> 2), bh = Math.max(8, h >> 2), bo = { type: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false };
-      this.rtB = [new THREE.WebGLRenderTarget(bw, bh, bo), new THREE.WebGLRenderTarget(bw, bh, bo)]; }
+      this.rtB = [new THREE.WebGLRenderTarget(bw, bh, bo), new THREE.WebGLRenderTarget(bw, bh, bo)]; this.rtK = new THREE.WebGLRenderTarget(Math.max(8, w >> 1), Math.max(8, h >> 1), bo); }
     const f = this.mF.uniforms;
     f.tC.value = this.rt.texture; f.tD.value = this.rt.depthTexture;
     f.px.value.set(1 / w, 1 / h);
-    f.uRad.value = L.rad; f.uPaint.value = L.paint; this.posterLv = L.poster; f.uPoster.value = L.poster * (this.mp ?? 1); f.uInk.value = L.ink; f.uCA.value = L.ca; this.bloomLv = L.glow * 3.4; f.uBloom.value = this.bloomLv * (this.bm ?? 1); f.uAO.value = L.ao; f.uFogK.value = (this.fogBase ?? .0009) * L.fog;
+    f.uPaint.value = L.paint; this.posterLv = L.poster; f.uPoster.value = L.poster * (this.mp ?? 1); f.uAOTaps.value = L.aoTaps ?? 4; f.uFogSteps.value = L.fogS ?? 4; f.uInk.value = L.ink; f.uCA.value = L.ca; this.bloomLv = L.glow * 3.4; f.uBloom.value = this.bloomLv * (this.bm ?? 1); f.uAO.value = L.ao; f.uFogK.value = (this.fogBase ?? .0009) * L.fog;
+    this.mK.uniforms.uRad.value = L.rad * .5; this.mK.uniforms.px.value.set(1 / Math.max(8, w >> 1), 1 / Math.max(8, h >> 1));
   }
   mood(m, dir) {
     if (!this.ok) return;
@@ -207,6 +212,9 @@ export class Arcane {
       blur(b0, b1, tx, 0); blur(b1, b0, 0, ty);
       blur(b0, b1, tx * 2.2, 0); blur(b1, b0, 0, ty * 2.2);
       f.tB.value = b0.texture;
+      this.q.material = this.mK; this.mK.uniforms.tC.value = this.rt.texture;
+      R.setRenderTarget(this.rtK); R.render(this.sc, this.cam);
+      f.tK.value = this.rtK.texture;
     }
     this.q.material = this.mF;
     R.setRenderTarget(null);
