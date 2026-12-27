@@ -105,8 +105,9 @@ joined = {k: joinp(v, 'P_' + k) for k, v in parts.items()}
 # ---------------------------------------------------------------- first-person trims (world Z up)
 # The full body keeps its waistband and hip pouches; the first-person legs drop the pelvis entirely
 # (from eye height the rounded hips hide the legs when looking down) and cap the thigh tops and the
-# right thigh rig strap at hip level so the leg tubes are closed where they leave the view.  The gap
-# between the capped thigh tops is closed at runtime by the P_HipBridge ellipsoid (see below).
+# right thigh rig strap at hip level so the leg tubes are closed where they leave the view.  The capped
+# tops are then swallowed by the hip balls (hip_joint below) and the gap between the legs is closed by
+# the P_HipBridge ellipsoid (see below), so the whole hip region stays static through the gait.
 def trim(o, zcut, drop_mats=(), cap_top=False):
     bm = bmesh.new(); bm.from_mesh(o.data)
     mats = [s.material.name if s.material else None for s in o.material_slots]
@@ -135,6 +136,23 @@ def trim(o, zcut, drop_mats=(), cap_top=False):
 
 trim(joined['ThighL'], 0.945, cap_top=True)
 trim(joined['ThighR'], 0.945, cap_top=True)
+
+# Hip balls: a sphere centred exactly on each thigh's swing pivot, joined into the thigh so it swings
+# with it.  A sphere on the rotation axis is invariant under the swing, so it never moves: every thigh
+# vertex above z 0.90 (the capped top, max dist 0.091 from the pivot) sits inside radius 0.105 and can
+# never tilt out of the hip mass mid-stride -- before, the flat top at z 0.941 poked 1 cm above the
+# bridge at the pivot columns and swung ~5 cm out of it at full stride, which read as a detached leg.
+def hip_joint(name, x):
+    me = bpy.data.meshes.new(name); bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=1.0)
+    for v in bm.verts: v.co = Vector((v.co.x * .105 + x, v.co.y * .105 + .004, v.co.z * .105 + .90))
+    for f in bm.faces: f.smooth = True
+    bm.to_mesh(me); bm.free(); me.materials.append(PANTS)
+    o = bpy.data.objects.new(name, me); sc.collection.objects.link(o); return o
+
+# joined AFTER trim(): the trim plane (z 0.945) would otherwise slice the balls flat.
+joined['ThighL'] = joinp([joined['ThighL'], hip_joint('HipJointL', 0.093)], 'P_ThighL')
+joined['ThighR'] = joinp([joined['ThighR'], hip_joint('HipJointR', -0.093)], 'P_ThighR')
 
 # ---------------------------------------------------------------- pivots (Blender world, before the 180 deg flip)
 PIV = {
@@ -173,15 +191,19 @@ for k in ('ThighL', 'ThighR', 'Torso'):
 
 bme = bmesh.new()
 bmesh.ops.create_uvsphere(bme, u_segments=28, v_segments=18, radius=1.0)
-for v in bme.verts: v.co = Vector((v.co.x * .140, v.co.y * .108, v.co.z * .075))
+for v in bme.verts: v.co = Vector((v.co.x * .170, v.co.y * .135, v.co.z * .145))
 for f in bme.faces: f.smooth = True
 bme_bridge = bpy.data.meshes.new('P_HipBridge'); bme.to_mesh(bme_bridge); bme.free()
 bme_bridge.materials.append(PANTS)
 bridge = bpy.data.objects.new('P_HipBridge', bme_bridge); sc.collection.objects.link(bridge)
 bridge.parent = pivot; bridge.matrix_parent_inverse = Matrix.Identity(4)
-bridge.location = (0, 0.0015, -0.075)       # world centre (0, -0.0035, 0.875): x +-0.14, y -0.1115..0.1045, z 0.800..0.950.
-                                           # (the capped thigh tops fall from z 0.940 at x +-0.09 into a V-valley with a see-through slit at
-                                           #  x0, and the thighs only reach y -0.104..0.097, so the bridge has to span the valley in x and reach past them in y -- otherwise it stands up as a separate bump with a crease either side and the legs read as two blobs)
+bridge.location = (0, -0.001, -0.06)       # world centre (0, 0.004, 0.890): x +-0.17, y -0.131..0.139, z 0.745..1.035.
+                                           # The dome must contain the hip balls (top z 1.005 at x +-0.093): at the pivot columns it
+                                           # reaches z 0.769..1.011 and y -0.109..0.117, so the balls' 0.795..1.005 / -0.101..0.109 are
+                                           # swallowed and the joint silhouette is static through the whole gait.  Only the outer flank
+                                           # past x +-0.17 escapes the dome, and that sits where the thigh is anyway.  It also spans the
+                                           # V-valley between the capped thigh tops (which reach y -0.104..0.097) so the legs read as
+                                           # one mass instead of two blobs with a see-through slit at x 0.
 joined['HipBridge'] = bridge
 bpy.data.objects.remove(hips, do_unlink=True)
 
