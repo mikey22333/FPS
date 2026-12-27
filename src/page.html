@@ -127,6 +127,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 #mark{left:0;top:0;text-align:center;font-weight:600;font-size:1.15em;line-height:1;will-change:transform}
 #mark svg{display:block;width:1.7em;height:1.7em;margin:0 auto .2em;filter:drop-shadow(0 1px 3px #000a)}
 #fps{left:50%;bottom:.5em;transform:translateX(-50%);font-size:1em;opacity:.8}
+.bld{opacity:.5;font-size:.78em;white-space:nowrap}
 #nolock{left:50%;bottom:7em;transform:translateX(-50%);text-align:center;font:500 1.05em/1.35 var(--b);background:#0009;padding:.6em 1em;max-width:36em;text-shadow:none}
 
 #map{position:fixed;inset:0;background:#15110ef2;z-index:12;display:flex;align-items:center;justify-content:center}
@@ -189,13 +190,14 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
     <button class="go" id="play">Start</button>
     <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Settings</button></div>
   </div>
-  <p class="foot">Unofficial fan project, not affiliated with the college. Building outlines from OpenStreetMap contributors.</p>
+  <p class="foot">Unofficial fan project, not affiliated with the college. Building outlines from OpenStreetMap contributors. <span class="bld">build /*BUILD*/</span></p>
 </div></main>
 
 <section class="board" id="pause" hidden><div class="in">
   <h2>Paused</h2>
   <button class="go" id="resume">Resume</button>
   <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Settings</button><button id="again">Restart</button><button id="quit">Quit to menu</button></div>
+  <p class="bld">build /*BUILD*/</p>
   <p class="lede" id="ptip"></p>
 </div></section>
 

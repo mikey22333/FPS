@@ -173,15 +173,15 @@ for k in ('ThighL', 'ThighR', 'Torso'):
 
 bme = bmesh.new()
 bmesh.ops.create_uvsphere(bme, u_segments=28, v_segments=18, radius=1.0)
-for v in bme.verts: v.co = Vector((v.co.x * .100, v.co.y * .085, v.co.z * .062))
+for v in bme.verts: v.co = Vector((v.co.x * .140, v.co.y * .108, v.co.z * .075))
 for f in bme.faces: f.smooth = True
 bme_bridge = bpy.data.meshes.new('P_HipBridge'); bme.to_mesh(bme_bridge); bme.free()
 bme_bridge.materials.append(PANTS)
 bridge = bpy.data.objects.new('P_HipBridge', bme_bridge); sc.collection.objects.link(bridge)
 bridge.parent = pivot; bridge.matrix_parent_inverse = Matrix.Identity(4)
-bridge.location = (0, 0.001, -0.055)        # world centre (0, -0.004, 0.895): x +-0.10, z 0.833..0.957
-                                           # (rises ~12 mm above the 0.945 thigh caps over a wide band, so the
-                                           #  hips read as one mass instead of a ball wedged between the legs)
+bridge.location = (0, 0.0015, -0.075)       # world centre (0, -0.0035, 0.875): x +-0.14, y -0.1115..0.1045, z 0.800..0.950.
+                                           # (the capped thigh tops fall from z 0.940 at x +-0.09 into a V-valley with a see-through slit at
+                                           #  x0, and the thighs only reach y -0.104..0.097, so the bridge has to span the valley in x and reach past them in y -- otherwise it stands up as a separate bump with a crease either side and the legs read as two blobs)
 joined['HipBridge'] = bridge
 bpy.data.objects.remove(hips, do_unlink=True)
 
