@@ -57,6 +57,23 @@ input[type=range]::-moz-range-track{height:3px;background:#f6f1e680}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:20px;margin-top:-8.5px;background:var(--bus)}
 input[type=range]::-moz-range-thumb{width:12px;height:20px;border:0;border-radius:0;background:var(--bus)}
 .chk{grid-column:1/-1;display:flex;gap:10px 24px;flex-wrap:wrap}.chk label{display:flex;gap:9px;align-items:center;cursor:pointer}.chk input{width:18px;height:18px;accent-color:var(--bus)}
+.charpick{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:9px 14px 9px 9px;border:1px solid #f6f1e63d;background:#ffffff0d;transition:background .15s,border-color .15s}
+.charpick:hover{background:#ffffff1a;border-color:#f6f1e680}
+.charpick img{width:54px;height:72px;object-fit:cover;object-position:50% 8%;background:#1d1733;border:1px solid #f6f1e64d;flex:none}
+.charpick span{flex:1;min-width:0}
+.charpick b{display:block;font:600 25px/1 var(--c)}
+.charpick em{display:block;font-style:normal;font-size:14.5px;color:#f6f1e6c4;margin-top:3px}
+.charpick i{font:600 17px/1 var(--c);font-style:normal;color:var(--bus);border-bottom:1px solid #f3b61f88;padding-bottom:3px;white-space:nowrap}
+.roster{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:14px}
+.char{position:relative;display:flex;flex-direction:column;text-align:left;border:1px solid #f6f1e63d;background:#ffffff0a;overflow:hidden;transition:border-color .15s,background .15s}
+.char:hover{background:#ffffff16;border-color:#f6f1e680}
+.char img{display:block;width:100%;aspect-ratio:2/3;object-fit:cover;object-position:50% 6%;background:radial-gradient(circle at 50% 30%,#3b2e63,#1a142c)}
+.char .meta{display:block;padding:10px 12px 12px}
+.char b{display:block;font:600 26px/1 var(--c)}
+.char em{display:block;font-style:normal;font-size:14px;color:#f6f1e6b8;margin-top:4px}
+.char[aria-checked=true]{border-color:var(--bus);background:#f3b61f1c;box-shadow:inset 0 0 0 1px var(--bus)}
+.char .tick{position:absolute;left:10px;top:10px;font:600 14px/1 var(--c);letter-spacing:.05em;text-transform:uppercase;background:var(--bus);color:var(--ink);padding:4px 7px 5px;opacity:0;transform:translateY(-3px);transition:opacity .15s,transform .15s}
+.char[aria-checked=true] .tick{opacity:1;transform:none}
 table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border-bottom:1px solid #f6f1e633}td:last-child{text-align:right;font:600 23px/1 var(--c)}
 
 /* heads-up display */
@@ -168,6 +185,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
       <span class="l">Weather</span><div class="seg" role="radiogroup" aria-label="Weather" id="mood"><button role="radio" data-v="morning">Morning</button><button role="radio" data-v="evening">Evening</button><button role="radio" data-v="monsoon">Monsoon</button></div>
       <span class="l">Difficulty</span><div class="seg" role="radiogroup" aria-label="Difficulty" id="diff"><button role="radio" data-v="easy">Easy</button><button role="radio" data-v="normal">Normal</button><button role="radio" data-v="hard">Hard</button></div>
     </div>
+    <button class="charpick" id="charpick" type="button" aria-label="Choose character"><img id="char-img" alt=""><span><b id="char-name"></b><em id="char-tag"></em></span><i>Change</i></button>
     <button class="go" id="play">Start</button>
     <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Settings</button></div>
   </div>
@@ -196,6 +214,13 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
     <kbd>1 2 3 4</kbd><span>Weapons, or mouse wheel</span><kbd>Q</kbd><span>Last weapon</span><kbd>G</kbd><span>Frag grenade: bounces, then blasts</span><kbd>V</kbd><span>Rifle butt</span>
     <kbd>E</kbd><span>Use relays and supply crates</span><kbd>M</kbd><span>Campus map</span><kbd>Esc or P</kbd><span>Pause</span>
   </div>
+  <button class="go" data-close>Back</button>
+</div></section>
+
+<section class="board" id="chars" hidden><div class="in">
+  <h2>Characters</h2>
+  <div class="roster" id="roster" role="radiogroup" aria-label="Character"></div>
+  <p class="lede" style="font-size:15px">Pick who you play as. In first person you see their arms and, when you look down, their legs.</p>
   <button class="go" data-close>Back</button>
 </div></section>
 
