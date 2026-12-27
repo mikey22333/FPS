@@ -1,7 +1,9 @@
 # Builds the rigged/parted full-body Arin GLB (scene ArinBody) from the ArinFull scene, then exports
-# the first-person subset the game uses as assets/arin_body.glb: both legs under a bare hip pivot.
+# the first-person subset the game uses as assets/arin_body.glb: both legs and a rounded hip bridge
+# under a bare hip pivot.  The scene itself keeps torso/head/arms attached so it reads as a complete
+# character in Blender; only the leg subset is exported for the first-person camera.
 # Blender (Z up, character faces -Y, left = +X)  ->  glTF (Y up, faces -Z, left = -X)
-# Parts become a node hierarchy: Root > Hips > (Torso > Head, ArmL, ArmR), ThighL > ShinL > FootL, ThighR > ShinR > FootR
+# Parts become a node hierarchy: Root > Hips > (HipBridge, Torso > Head, ArmL, ArmR, ThighL > ShinL > FootL, ThighR > ShinR > FootR)
 import bpy, bmesh, math, os
 from mathutils import Vector, Matrix
 
@@ -69,6 +71,9 @@ parts = {k: [] for k in ['Hips', 'Torso', 'Head', 'ArmL', 'ArmR', 'ThighL', 'Shi
 unassigned = []
 legL_u, legL_l = split_leg(cop['Leg-1'])   # +X = character's left
 legR_u, legR_l = split_leg(cop['Leg1'])    # -X = character's right
+# the unsplit source legs are superseded by the split rig; drop them so they do not linger in the scene
+bpy.data.objects.remove(cop['Leg-1'], do_unlink=True)
+bpy.data.objects.remove(cop['Leg1'], do_unlink=True)
 parts['ThighL'].append(legL_u); parts['ShinL'].append(legL_l); parts['ShinL'].append(knee_joint('KneeJointL', 0.108))
 parts['ThighR'].append(legR_u); parts['ShinR'].append(legR_l); parts['ShinR'].append(knee_joint('KneeJointR', -0.108))
 
@@ -100,7 +105,8 @@ joined = {k: joinp(v, 'P_' + k) for k, v in parts.items()}
 # ---------------------------------------------------------------- first-person trims (world Z up)
 # The full body keeps its waistband and hip pouches; the first-person legs drop the pelvis entirely
 # (from eye height the rounded hips hide the legs when looking down) and cap the thigh tops and the
-# right thigh rig strap at hip level so the leg tubes are closed where they leave the view.
+# right thigh rig strap at hip level so the leg tubes are closed where they leave the view.  The gap
+# between the capped thigh tops is closed at runtime by the P_HipBridge ellipsoid (see below).
 def trim(o, zcut, drop_mats=(), cap_top=False):
     bm = bmesh.new(); bm.from_mesh(o.data)
     mats = [s.material.name if s.material else None for s in o.material_slots]
@@ -127,7 +133,6 @@ def trim(o, zcut, drop_mats=(), cap_top=False):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update(); bm.to_mesh(o.data); bm.free(); o.data.update()
 
-trim(joined['Hips'], 1.062, drop_mats=('Arin_Belt', 'Arin_Metal', 'Arin_PantsDk'))
 trim(joined['ThighL'], 0.945, cap_top=True)
 trim(joined['ThighR'], 0.945, cap_top=True)
 
@@ -154,12 +159,28 @@ for k, o in joined.items():
     ppv = Vector((0, 0, 0)) if PARENT[k] is None else Vector((-PIV[PARENT[k]][0], -PIV[PARENT[k]][1], PIV[PARENT[k]][2]))
     o.location = fpv - ppv
 
-# the hip pivot stays as a bare node so the game can swing both legs from the hips
+# The hip pivot stays as a bare node so the game can swing both legs from the hips.  The torso hangs
+# off it too, so it must be re-parented BEFORE the hips mesh is dropped (deleting the mesh would
+# otherwise orphan the torso and drop the whole upper body to the floor).  The hips mesh itself is
+# discarded; a rounded P_HipBridge ellipsoid in pants fabric joins the two capped thigh tops instead,
+# so looking down the legs read as one connected body without a pelvis filling the view.
 hips = joined['Hips']
+hips.name = 'HipsMesh'                       # free the P_Hips name for the pivot node
 pivot = bpy.data.objects.new('P_Hips', None); sc.collection.objects.link(pivot)
 pivot.parent = root; pivot.location = hips.location.copy()
-for k in ('ThighL', 'ThighR'):
+for k in ('ThighL', 'ThighR', 'Torso'):
     c = joined[k]; loc = c.location.copy(); c.parent = pivot; c.matrix_parent_inverse = Matrix.Identity(4); c.location = loc
+
+bme = bmesh.new()
+bmesh.ops.create_uvsphere(bme, u_segments=28, v_segments=18, radius=1.0)
+for v in bme.verts: v.co = Vector((v.co.x * .070, v.co.y * .080, v.co.z * .054))
+for f in bme.faces: f.smooth = True
+bme_bridge = bpy.data.meshes.new('P_HipBridge'); bme.to_mesh(bme_bridge); bme.free()
+bme_bridge.materials.append(PANTS)
+bridge = bpy.data.objects.new('P_HipBridge', bme_bridge); sc.collection.objects.link(bridge)
+bridge.parent = pivot; bridge.matrix_parent_inverse = Matrix.Identity(4)
+bridge.location = (0, 0.001, -0.052)        # world centre (0, -0.004, 0.898): spans z 0.844..0.952
+joined['HipBridge'] = bridge
 bpy.data.objects.remove(hips, do_unlink=True)
 
 bpy.context.view_layer.update()
@@ -167,12 +188,13 @@ for k, o in joined.items():
     if k != 'Hips': print(k, 'polys', len(o.data.polygons), 'world', tuple(round(v, 3) for v in o.matrix_world.translation))
 
 # ---------------------------------------------------------------- export
-# The game's first-person body: both legs (pants, thigh rig, shoes) under the P_Hips pivot. Head, arms,
-# torso and pelvis are left out: the camera sits at the eyes, the view model supplies Arin's animated
-# arms, and the hips would fill the view from above and hide the legs.
+# The game's first-person body: both legs (pants, thigh rig, shoes) plus the hip bridge, all under
+# the P_Hips pivot.  Head, arms, torso and pelvis are left out: the camera sits at the eyes, the view
+# model supplies Arin's animated arms, and a full pelvis would fill the view from above and hide the
+# legs.  (Torso/head/arms stay in the scene for editing, just not in the export.)
 OUT = r'E:\FPS\saintgits-fps\assets\arin_body.glb'
 FP = ['ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']
-sel([root, pivot] + [joined[k] for k in FP])
+sel([root, pivot, bridge] + [joined[k] for k in FP])
 kw = dict(filepath=OUT, export_format='GLB', use_selection=True, use_active_scene=True, export_yup=True, export_apply=False, export_materials='EXPORT', export_cameras=False, export_lights=False, export_animations=False, export_extras=False)
 bpy.ops.export_scene.gltf(**kw)
 print('exported', OUT, os.path.getsize(OUT), 'bytes')
