@@ -6,15 +6,16 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
 
 export const CHARS = [
-  { id: 'arin', name: 'Arin', tag: 'ECE · Red jacket', card: 'char_arin.jpg', body: 'arin_body.glb', arms: 'arin_arms.glb' },
+  { id: 'swat', name: 'SWAT', tag: 'Tactical · Digital camo', card: 'char_swat.jpg', body: 'swat_body.glb', arms: 'swat_arms.glb' },
 ];
 export const charById = id => CHARS.find(c => c.id === id) || CHARS[0];
 export const cardURL = c => assetURL(c.card);
 
-// Rig measurements of arin_body.glb (metres, feet on y = 0, facing -z):
-// P_Hips (pivot only, the pelvis mesh is left out so it never blocks the view from above) at y 0.95,
-// hip joints 0.05 below it, knee 0.395 further down, ankle 0.355 below the knee.
-const L1 = .395, L2 = .355, LMAX = L1 + L2 - .002, HIP_Y = .90, ANKLE_Y = .15, ANKLE_Z = .010, HIPS_Y = .95, REST_EYE = 1.64;
+// Rig measurements of swat_body.glb (metres, feet on y = 0, facing -z):
+// P_Hips at y 0.95 carries the pelvis mesh and the hip joints 0.071 below it, knee 0.411
+// further down, ankle 0.365 below the knee. ANKLE_Y lifts the ankle so the boot soles
+// (1.1 cm below the model origin) rest on the ground.
+const L1 = .411, L2 = .365, LMAX = L1 + L2 - .002, HIP_Y = .879, ANKLE_Y = .114, ANKLE_Z = .0305, HIPS_Y = .95, REST_EYE = 1.64;
 // How far the body axis sits in front of the camera so the legs show below the view
 // (the camera rests at the eyes; the chest and head are not part of the first-person body).
 const FWD = .40, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;

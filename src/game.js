@@ -26,7 +26,7 @@ const DIFF = {
   normal: { dmg: .67, hp: .9, tok: 2, aim: 1.4, sp: .92, count: .85, boss: .85 },
   hard: { dmg: .8, hp: 1, tok: 3, aim: 1.4, sp: 1, count: 1, boss: 1.1 },
 };
-const opt = Object.assign({ mode: 'relay', mood: 'morning', diff: 'normal', sens: 1, fov: 90, master: .8, music: .5, gfx: 'auto', inv: false, bob: true, fps: false, char: 'arin' }, store.get('opt', {})); opt.char = charById(opt.char).id;
+const opt = Object.assign({ mode: 'relay', mood: 'morning', diff: 'normal', sens: 1, fov: 90, master: .8, music: .5, gfx: 'auto', inv: false, bob: true, fps: false, char: 'swat' }, store.get('opt', {})); opt.char = charById(opt.char).id;
 const G = { time: 0, state: 'load', use: false, slow: 0, pts: 0, mult: 1, cp: 0, dif: DIFF.normal, opt };
 if (DEV) { window.G = G; G.hold = /[?&]hold/.test(location.search); }
 

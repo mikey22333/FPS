@@ -125,12 +125,12 @@ export function loadPistolVisual(slot) {
   }, undefined, error => console.warn('Could not load imported model', error));
 }
 
-// Arin's first-person arms: arin_arms.glb ships one node per hand pose, each authored
+// Character first-person arms: swat_arms.glb ships one node per hand pose, each authored
 // in hand-local space (origin = the weapon's R / L anchor, sleeve reaching back toward
 // the camera) with the same layout as the procedural GN.hand(). Every node is baked into
 // a single multi-material mesh and dropped onto the rig's existing right / left hand
 // slots, so all hand animation (reload, pump, bolt, grenade throw) keeps working as is.
-export function loadArinArms(ar, src = 'arin_arms.glb') {
+export function loadArinArms(ar, src = 'swat_arms.glb') {
   if (ar.armSrc === src) return; ar.armSrc = src;
   if (ar.arms?.[src]) { useArms(ar, ar.arms[src]); return; }
   new GLTFLoader().load(assetURL(src), gltf => {
