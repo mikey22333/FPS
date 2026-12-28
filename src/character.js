@@ -20,6 +20,12 @@ const L1 = .411, L2 = .365, LMAX = L1 + L2 - .002, HIP_Y = .879, ANKLE_Y = .114,
 // (the camera rests at the eyes; the head, arms and upper chest are not part of the
 // first-person body, the lower torso is).
 const FWD = .40, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
+// The torso is cut on the plane y = TORSO_A + TORSO_S*z (rest frame, +z toward the camera): the
+// plane through the standing eye along the bottom edge of the forward view (swat_body.py).  When
+// the eye drops below TORSO_SHIFT - drop (crouch, slide, landing dip) the torso slides down with
+// it, keeping the cut on the same plane through the moving eye, so it never enters the forward
+// view; looking down still shows the back, belt and legs as one body.
+const TORSO_S = .5625, TORSO_A = 1.400, TORSO_SHIFT = TORSO_A + TORSO_S * FWD, TORSO_SLIDE = .52;
 
 // Two-bone IK in the sagittal plane: positive rotation.x swings a leg forward (-z).
 function solveLeg(hipY, ankleY, ankleZ, o) {
@@ -53,11 +59,12 @@ export class CharacterBody {
       if (this.id !== c.id) return;
       const root = gltf.scene, parts = {};
       root.traverse(o => {
-        if (!/^P_(Hips|Thigh[LR]|Shin[LR]|Foot[LR])$/.test(o.name)) return;
+        if (!/^P_(Hips|Torso|Thigh[LR]|Shin[LR]|Foot[LR])$/.test(o.name)) return;
         parts[o.name.slice(2)] = o;
         if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; }
       });
-      for (const k of ['Hips', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(c.body, 'is missing', k); return; }
+      for (const k of ['Hips', 'Torso', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(c.body, 'is missing', k); return; }
+      parts.Torso.userData.y0 = parts.Torso.position.y;
       this.root.clear(); this.root.add(root); this.parts = parts; this.ready = true; this.id = c.id;
       this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
     }, undefined, e => console.warn('Could not load character body', e));
@@ -89,6 +96,10 @@ export class CharacterBody {
     const hipY = lerp(Math.min(HIP_Y - dropG, reach(zl, ll), reach(zr, lr)), HIP_Y - .05, ai), drop = HIP_Y - hipY;
     const d = this.parts, cg = Math.cos(p.ph * Math.PI) * gk;
     d.Hips.position.set(0, HIPS_Y - drop, .005); d.Hips.rotation.set(0, this.steer - cg * .07, -cg * .028);
+    // slide the torso down with the eye so its cut plane stays under the forward-view bottom ray;
+    // counter the hip steer so the vest (and its cut plane) stays square to the view while strafing
+    d.Torso.position.y = d.Torso.userData.y0 - clamp(TORSO_SHIFT - drop - eyeY * Math.cos(p.roll || 0), 0, TORSO_SLIDE);
+    d.Torso.rotation.y = -(this.steer - cg * .07);
     solveLeg(hipY, ANKLE_Y + ll, ANKLE_Z + zl, this.L); solveLeg(hipY, ANKLE_Y + lr, ANKLE_Z + zr, this.R);
     const leg = (side, o, swing) => {
       d['Thigh' + side].rotation.x = o.thigh; d['Shin' + side].rotation.x = o.shin;
