@@ -17,7 +17,8 @@ export const cardURL = c => assetURL(c.card);
 // (1.1 cm below the model origin) rest on the ground.
 const L1 = .411, L2 = .365, LMAX = L1 + L2 - .002, HIP_Y = .879, ANKLE_Y = .114, ANKLE_Z = .0305, HIPS_Y = .95, REST_EYE = 1.64;
 // How far the body axis sits in front of the camera so the legs show below the view
-// (the camera rests at the eyes; the chest and head are not part of the first-person body).
+// (the camera rests at the eyes; the head, arms and upper chest are not part of the
+// first-person body, the lower torso is).
 const FWD = .40, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
 
 // Two-bone IK in the sagittal plane: positive rotation.x swings a leg forward (-z).
