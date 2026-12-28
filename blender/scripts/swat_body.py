@@ -2,14 +2,14 @@
 # Mixamo 'SWAT GUY' import in scene SwatSrc (one skinned mesh, 65-bone armature).  The legs are
 # split off the source by bone-weight dominance (LeftUpLeg / LeftLeg / LeftFoot+Toe per side), the
 # thigh tops are cut at the hip line (the natural leg<->pelvis crease tops out at the hip pivot),
-# the pelvis keeps its belt and pouches and the torso keeps the vest up to the look-down cut plane
-# z = TORSO_A + TORSO_S*y (15 mm under the plane through the standing eye along the bottom edge of
-# the forward view); a camo hull lid closes the cut and two camo shoulder blobs plug the arm holes,
-# so looking down shows the MOLLE back, radio and camo shoulders flowing into belt, pouches and
-# hips, while looking forward nothing of the torso enters the view.  When crouching the game
-# slides the torso down with the eye (src/character.js), keeping the cut under the same plane
-# through the moving eye.  Hip and knee balls close the leg joints, and the parts hang on
-# P_Hips > (Pelvis, Torso, P_Thigh > P_Shin > P_Foot) exactly like arin_body.glb.
+# the pelvis keeps its belt and pouches and the torso keeps the whole vest, shoulders and collar.
+# The game puts the camera at the model's eyes (8.5 cm in front of the body axis, src/character.js),
+# so looking down shows the player's own shoulders, collar, camo chest and plate carrier from above
+# (the camera sits inside the neck: head and arms are not part of the body).  The open arm holes
+# and neck collar of the armless torso are filled with dark cloth; the waist seam is hidden inside
+# the pelvis.  When crouching/sliding the game slides the torso down with the eye so the collar
+# stays the same distance below the camera.  Hip and knee balls close the leg joints, and the
+# parts hang on P_Hips > (Pelvis, Torso, P_Thigh > P_Shin > P_Foot) exactly like arin_body.glb.
 # Blender (Z up, character faces -Y, left = +X)  ->  glTF (Y up, faces -Z, left = -X): 180 deg Z flip.
 import bpy, bmesh, math, os
 from mathutils import Vector, Matrix
@@ -64,91 +64,7 @@ for o in list(bpy.data.objects):
         o.name = 'arin_' + o.name
 
 CAMO = (.30, .765, .48, .885)   # clean digital-camo patch of swat_d1 (UV), for generated joint balls
-DARK = (.635, .790, .800, .838) # dark cloth patch of swat_d1 (UV), for the filled arm holes
-# Torso cut.  The standing eye sits at (y 0.40, z 1.64) and the bottom edge of the forward view
-# is the plane z = 1.415 + 0.5625*y; the torso is cut on the parallel plane z = TORSO_A + TORSO_S*y
-# 15 mm under it (TORSO_S = dz/dy of that ray = tan 29.35 deg).  The cut is closed by a camo
-# convex-hull lid lying in the plane (edge-on from the look-down eye, so it never reads as a roof)
-# and by two camo shoulder blobs clamped under the plane that plug the arm holes.  When the eye
-# drops below TORSO_SHIFT - drop (crouch, slide, landing dip) the game slides the torso down by
-# the difference so the cut stays under the same plane through the moving eye;
-# TORSO_SHIFT = TORSO_A + TORSO_S * 0.40 (the eye sits 0.40 m behind the body axis).
-TORSO_S = .5625                 # dz/dy of the forward-view bottom ray (tan 29.35 deg)
-TORSO_A = 1.400                 # cut plane offset: 15 mm margin under the 1.415 standing bound
-TORSO_SHIFT = TORSO_A + TORSO_S * .40   # 1.625: cut plane height at the eye when standing
-TORSO_LID = .0010               # lid lift along the plane normal (clear of the cut caps)
-TORSO_ARM = (.155, .012, 1.335) # shoulder blob centre (x, y, z) in the rest-pose body frame
-TORSO_ARM_R = (.075, .105, .110) # shoulder blob radii
-
-def hull2d(pts):
-    """Convex hull of (x, y) points, counter-clockwise."""
-    pts = sorted(set((round(x, 6), round(y, 6)) for x, y in pts))
-    if len(pts) <= 2: return pts
-    def cross(o, a, b): return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
-    lo = []
-    for p in pts:
-        while len(lo) >= 2 and cross(lo[-2], lo[-1], p) <= 0: lo.pop()
-        lo.append(p)
-    up = []
-    for p in reversed(pts):
-        while len(up) >= 2 and cross(up[-2], up[-1], p) <= 0: up.pop()
-        up.append(p)
-    return lo[:-1] + up[:-1]
-
-def torso_lid(bm, pts):
-    """Camo lid on the cut plane: convex hull of the cut vertices, fan-triangulated from its centroid."""
-    hull = hull2d(pts)
-    uvl = bm.loops.layers.uv.get('map1') or bm.loops.layers.uv.verify()
-    u0, v0, u1, v1 = CAMO
-    su = (u1 - u0) / .36; sv = (v1 - v0) / .34     # same camo scale as the pelvis and shoulder blobs
-    off = Vector((0, -TORSO_S, 1)).normalized() * TORSO_LID
-    vs = [bm.verts.new(Vector((x, y, TORSO_A + TORSO_S * y)) + off) for x, y in hull]
-    cx = sum(p[0] for p in hull) / len(hull); cy = sum(p[1] for p in hull) / len(hull)
-    cv = bm.verts.new(Vector((cx, cy, TORSO_A + TORSO_S * cy)) + off)
-    made = []
-    for i in range(len(vs)):
-        j = (i + 1) % len(vs)
-        try:
-            f = bm.faces.new((vs[i], vs[j], cv))
-        except ValueError:
-            continue
-        f.smooth = False; f.material_index = 0
-        for l in f.loops:
-            l[uvl].uv = (u0 + (l.vert.co.x + .18) * su, v0 + (l.vert.co.y + .20) * sv)
-        made.append(f)
-    bmesh.ops.recalc_face_normals(bm, faces=made)
-    n = Vector((0, -TORSO_S, 1))
-    for f in made:
-        if f.normal.dot(n) < 0: f.normal_flip()
-    return made
-
-def shoulder_blobs(bm):
-    """Camo shoulders: a sphere over each arm hole, clamped 2 mm under the cut plane and wrapped
-    in the camo patch, so the open arm holes of the armless torso read as shoulder sleeves."""
-    uvl = bm.loops.layers.uv.get('map1') or bm.loops.layers.uv.verify()
-    u0, v0, u1, v1 = CAMO
-    cx, cy, cz = TORSO_ARM; rx, ry, rz = TORSO_ARM_R
-    made = []
-    for sx in (1, -1):
-        tmp = bmesh.new()
-        bmesh.ops.create_uvsphere(tmp, u_segments=24, v_segments=16, radius=1.0)
-        vmap = {}
-        for v in tmp.verts:
-            x = sx * (v.co.x * rx + cx); y = v.co.y * ry + cy; z = v.co.z * rz + cz
-            lim = TORSO_A + TORSO_S * y - .002
-            if z > lim: z = lim
-            vmap[v] = bm.verts.new((x, y, z))
-        for f in tmp.faces:
-            nf = bm.faces.new([vmap[v] for v in f.verts])
-            nf.smooth = True; nf.material_index = 0
-            for l, ov in zip(nf.loops, f.verts):
-                p = ov.co
-                th = math.atan2(p.y, p.x); ph = math.acos(max(-1.0, min(1.0, p.z)))
-                l[uvl].uv = (u0 + (th + math.pi) / (2 * math.pi) * (u1 - u0), v0 + ph / math.pi * (v1 - v0))
-            made.append(nf)
-        tmp.free()
-    bmesh.ops.recalc_face_normals(bm, faces=made)
-    return made
+DARK = (.635, .790, .800, .838) # dark cloth patch of swat_d1 (UV), for the filled arm holes and collar
 
 def cap_camo(bm, faces):
     """Re-project filled cap faces planar onto the camo patch (x, y in the body frame) so the
@@ -176,6 +92,52 @@ def fill_edges(bm, edges):
             break
     return new
 
+def fill_torso(bm):
+    """Cap every open loop of the armless torso shell.  The arm holes (shoulders, |x| > 9 cm) and
+    the neck opening (top of the collar, z > 1.50) become dark cloth fills so the player looking
+    down from the eyes sees dark sleeve openings and a dark undershirt inside the collar instead
+    of holes or stretched fabric; the other shell seams close with their neighbouring material."""
+    edges = [e for e in bm.edges if e.is_boundary]
+    adj = {}
+    for e in edges:
+        for v in e.verts: adj.setdefault(v, []).append(e)
+    uvl = bm.loops.layers.uv.get('map1') or bm.loops.layers.uv.verify()
+    d0, e0, d1, e1 = DARK
+    seen = set(); new = set(); dark = set()
+    for e in edges:                           # one loop at a time: triangle_fill gives up when handed several
+        if e in seen: continue
+        loop = []; st = [e]
+        while st:
+            x = st.pop()
+            if x in seen: continue
+            seen.add(x); loop.append(x)
+            for v in x.verts:
+                for e2 in adj.get(v, []):
+                    if e2 not in seen: st.append(e2)
+        vs = {v for x in loop for v in x.verts}
+        cx = sum(v.co.x for v in vs) / len(vs); top = max(v.co.z for v in vs)
+        hole = top > 1.45 and (abs(cx) > .09 or top > 1.50)
+        if hole:
+            before = set(bm.faces)
+            bmesh.ops.triangle_fill(bm, edges=loop, use_beauty=True)
+            for f in set(bm.faces) - before:
+                f.smooth = True; f.material_index = 0
+                for l in f.loops:
+                    l[uvl].uv = (d0 + (l.vert.co.x + .20) / .40 * (d1 - d0), e0 + (l.vert.co.z - 1.20) / .36 * (e1 - e0))
+            dark |= set(bm.faces) - before
+        else:
+            res = bmesh.ops.holes_fill(bm, edges=loop, sides=0)
+            for f in res['faces']:
+                f.smooth = True
+                for x in f.edges:
+                    for g in x.link_faces:
+                        if g is not f and g not in res['faces']:
+                            f.material_index = g.material_index; break
+                    else: continue
+                    break
+            new |= set(res['faces'])
+    return new | dark, dark
+
 def make_piece(name, keepidx, cut=None):
     me = bpy.data.meshes.new(name)
     bm = bmesh.new(); bm.from_mesh(src.data); bm.faces.ensure_lookup_table()
@@ -186,58 +148,20 @@ def make_piece(name, keepidx, cut=None):
     loose = [v for v in bm.verts if not v.link_faces]
     if loose: bmesh.ops.delete(bm, geom=loose, context='VERTS')
     bm.transform(src.matrix_world)            # local (cm, Y-up) -> world (m, Z-up), same frame as the pivots
-    new = set(); flat = set(); lid = set()
-    if cut == 'slide':
-        res = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5,
-                                     plane_co=(0, 0, TORSO_A), plane_no=Vector((0, -TORSO_S, 1)).normalized(),
-                                     clear_outer=True, clear_inner=False)
-        pts = [(v.co.x, v.co.y) for v in res['geom_cut']
-               if isinstance(v, bmesh.types.BMVert) and abs(v.co.z - TORSO_A - TORSO_S * v.co.y) < 1e-4]
-    elif cut is not None:                     # drop the arm holes / pouch top / anything above the hip line
+    if cut is not None:                       # drop the pouch top / anything above the hip line
         geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
         bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-5, plane_co=(0, 0, cut),
                                plane_no=(0, 0, 1), clear_outer=True, clear_inner=False)
-    caps = fill_edges(bm, [e for e in bm.edges if e.is_boundary])
-    new |= caps
+    if name == 'P_Torso':
+        new, dark = fill_torso(bm)
+        print(name, 'filled', len(new), 'faces,', len(dark), 'dark cloth')
+    else:
+        new = fill_edges(bm, [e for e in bm.edges if e.is_boundary])
     if name == 'P_Pelvis':                    # waist cap: clean planar camo when seen from the side
-        top = [f for f in caps if f.is_valid and f.normal.z > .9]
-        cap_camo(bm, top); flat |= set(top)
-    rem = [e for e in bm.edges if e.is_boundary]
-    if rem and name == 'P_Torso':             # arm hole rings / collar trim: flat dark cloth, no holes
-        adj = {}
-        for e in rem:
-            for v in e.verts: adj.setdefault(v, []).append(e)
-        uvl2 = bm.loops.layers.uv.get('map1') or bm.loops.layers.uv.verify()
-        d0, e0, d1, e1 = DARK
-        seen = set()
-        for e in rem:                         # one loop at a time: triangle_fill gives up when handed several
-            if e in seen: continue
-            loop = []; st = [e]
-            while st:
-                x = st.pop()
-                if x in seen: continue
-                seen.add(x); loop.append(x)
-                for v in x.verts:
-                    for e2 in adj.get(v, []):
-                        if e2 not in seen: st.append(e2)
-            before = set(bm.faces)
-            bmesh.ops.triangle_fill(bm, edges=loop, use_beauty=True)
-            for f in set(bm.faces) - before:
-                f.smooth = True; f.material_index = 0
-                for l in f.loops:
-                    l[uvl2].uv = (d0 + (l.vert.co.x + .12) / .24 * (d1 - d0), e0 + (l.vert.co.z - 1.24) / .26 * (e1 - e0))
-            new |= set(bm.faces) - before
-            print(name, 'filled loop', len(loop), 'edges ->', len(set(bm.faces) - before), 'faces')
-    if cut == 'slide':                        # after the fills, so the lid's own rim never counts as an open loop
-        lid = set(torso_lid(bm, pts)); flat |= lid
-        new |= lid | set(shoulder_blobs(bm))
-        print(name, 'cut verts', len(pts), 'lid faces', len(lid))
+        top = [f for f in new if f.is_valid and f.normal.z > .9]
+        cap_camo(bm, top)
     for f in bm.faces: f.smooth = True
-    for f in flat: f.smooth = False
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    n = Vector((0, -TORSO_S, 1))
-    for f in lid:                             # the flat lid must face up out of the cut
-        if f.is_valid and f.normal.dot(n) < 0: f.normal_flip()
     n = len(new)
     bm.to_mesh(me); bm.free()
     me.validate()          # drops degenerate source faces (the boots carry a few; glTF warns on them)
@@ -246,7 +170,7 @@ def make_piece(name, keepidx, cut=None):
     print(name, len(me.polygons), 'faces,', n, 'new faces')
     return o
 
-pieces = {k: make_piece('P_' + k, keep[k], HIPZ if k.startswith('Thigh') else ('slide' if k == 'Torso' else None))
+pieces = {k: make_piece('P_' + k, keep[k], HIPZ if k.startswith('Thigh') else None)
           for k in GROUPS}
 
 # ---------------------------------------------------------------- balls
@@ -343,9 +267,9 @@ for s in 'LR':
     place(pieces['Shin' + s], 'Shin' + s, pieces['Thigh' + s], 'Thigh' + s)
     place(pieces['Foot' + s], 'Foot' + s, pieces['Shin' + s], 'Shin' + s)
 
-# The real pelvis (pants seat, belt and pouches, all weighted to Hips) and the lower torso
-# (jacket, plate carrier) hang on the pivot: the thighs turn under them, and looking down reads
-# as one continuous body instead of a cut-off waist.
+# The real pelvis (pants seat, belt and pouches, all weighted to Hips) and the torso
+# (jacket, plate carrier, shoulders) hang on the pivot: the thighs turn under them, and looking
+# down from the eyes reads as one continuous body instead of a cut-off waist.
 fpv['Pelvis'] = fpv['Hips']
 place(pieces['Pelvis'], 'Pelvis', pivot, 'Hips')
 fpv['Torso'] = fpv['Hips']
@@ -356,10 +280,12 @@ for k, o in sorted(pieces.items()): print(k, 'world', tuple(round(v, 4) for v in
 
 # ---------------------------------------------------------------- export
 # The first-person body: both legs (fatigues, boots, pouches), the pelvis (pants seat, belt) and
-# the lower torso (vest back/front, MOLLE panel and the camo shoulders over the cut plane), all
-# under the P_Hips pivot.  Head and arms stay out: the camera sits at the eyes and the view model
-# supplies the arms; the torso is cut 15 mm below the forward-view bottom ray and slides down
-# with the eye in crouch (src/character.js), so it never enters the forward view.
+# the whole torso (jacket, plate carrier front and back, MOLLE panels, shoulders and collar), all
+# under the P_Hips pivot.  Head and arms stay out: the camera sits at the model's eyes (8.5 cm in
+# front of the body axis, src/character.js) and the view model supplies the arms, so looking down
+# shows the player's own shoulders, camo chest and plate carrier; the torso slides down with the
+# eye in crouch and slide so the collar keeps its standing distance under the camera and never
+# enters the forward view.
 OUT = r'E:\FPS\saintgits-fps\assets\swat_body.glb'
 for q in bpy.context.view_layer.objects: q.select_set(False)
 sel = [root, pivot] + [pieces[k] for k in ('Pelvis', 'Torso', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR')]

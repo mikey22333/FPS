@@ -16,16 +16,16 @@ export const cardURL = c => assetURL(c.card);
 // further down, ankle 0.365 below the knee. ANKLE_Y lifts the ankle so the boot soles
 // (1.1 cm below the model origin) rest on the ground.
 const L1 = .411, L2 = .365, LMAX = L1 + L2 - .002, HIP_Y = .879, ANKLE_Y = .114, ANKLE_Z = .0305, HIPS_Y = .95, REST_EYE = 1.64;
-// How far the body axis sits in front of the camera so the legs show below the view
-// (the camera rests at the eyes; the head, arms and upper chest are not part of the
-// first-person body, the lower torso is).
-const FWD = .40, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
-// The torso is cut on the plane y = TORSO_A + TORSO_S*z (rest frame, +z toward the camera): the
-// plane through the standing eye along the bottom edge of the forward view (swat_body.py).  When
-// the eye drops below TORSO_SHIFT - drop (crouch, slide, landing dip) the torso slides down with
-// it, keeping the cut on the same plane through the moving eye, so it never enters the forward
-// view; looking down still shows the back, belt and legs as one body.
-const TORSO_S = .5625, TORSO_A = 1.400, TORSO_SHIFT = TORSO_A + TORSO_S * FWD, TORSO_SLIDE = .52;
+// The camera is the character's eyes: the model's eye sits EYE_OFF (8.5 cm) in front of the body
+// axis, so the body root goes 8.5 cm behind the camera (fwd = -EYE_OFF along the view).  The head
+// and arms are not part of the first-person body (the view model supplies the arms); the torso
+// runs up to the collar, 10 cm under the standing eye, so looking down shows the player's own
+// shoulders, collar, camo chest and plate carrier while looking forward shows none of it.
+const EYE_OFF = .085, FWD = -EYE_OFF, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
+// When the eye drops relative to the hips (crouch, slide, landing dip, bob) the torso slides down
+// the rest of the way so the collar keeps its standing clearance under the camera: it never
+// enters the forward view and never clips the near plane when looking straight down.
+const TORSO_SLIDE = .52;
 
 // Two-bone IK in the sagittal plane: positive rotation.x swings a leg forward (-z).
 function solveLeg(hipY, ankleY, ankleZ, o) {
@@ -75,9 +75,9 @@ export class CharacterBody {
     // the camera drops inside the hips as the player goes down, so the body steps out of view there
     this.root.visible = on && this.ready && !(p.dead && eyeY < .62); if (!this.root.visible) return;
     const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), bx = p.bx || 0, by = p.by || 0, k = r => 1 - Math.exp(-dt * r);
-    // stand the body a little ahead of the camera so the legs come into view when looking down
-    this.root.position.set(p.p.x - sy * this.fwd + cy * bx * .7, p.p.y, p.p.z - cy * this.fwd - sy * bx * .7);
-    this.root.rotation.set(0, p.yaw, p.roll, 'YXZ');
+    // the camera is the eyes, so the body axis sits 8.5 cm behind it and sways with the view bob
+    this.root.position.set(p.p.x - sy * this.fwd + cy * bx, p.p.y, p.p.z - cy * this.fwd - sy * bx);
+    this.root.rotation.set(0, p.yaw, 0);
     this.air += ((p.on ? 0 : 1) - this.air) * k(10);
     this.slide += ((p.slide > 0 ? clamp(p.slide / .55, 0, 1) : 0) - this.slide) * k(16);
     // the eye drops with crouch, slide, landing dip and camera bob; the hips follow most of it
@@ -95,10 +95,12 @@ export class CharacterBody {
     // the hips sit as low as the lower foot needs, so both shoes stay on the ground
     const hipY = lerp(Math.min(HIP_Y - dropG, reach(zl, ll), reach(zr, lr)), HIP_Y - .05, ai), drop = HIP_Y - hipY;
     const d = this.parts, cg = Math.cos(p.ph * Math.PI) * gk;
-    d.Hips.position.set(0, HIPS_Y - drop, .005); d.Hips.rotation.set(0, this.steer - cg * .07, -cg * .028);
-    // slide the torso down with the eye so its cut plane stays under the forward-view bottom ray;
-    // counter the hip steer so the vest (and its cut plane) stays square to the view while strafing
-    d.Torso.position.y = d.Torso.userData.y0 - clamp(TORSO_SHIFT - drop - eyeY * Math.cos(p.roll || 0), 0, TORSO_SLIDE);
+    // the hips roll with the camera around the hip pivot (rolling the root at the feet would swing
+    // the body sideways relative to the eye during slides and strafes)
+    d.Hips.position.set(0, HIPS_Y - drop, .005); d.Hips.rotation.set(0, this.steer - cg * .07, (p.roll || 0) - cg * .028);
+    // slide the torso down with the eye so the collar keeps its standing clearance under the camera;
+    // counter the hip steer so the vest stays square to the view while strafing
+    d.Torso.position.y = d.Torso.userData.y0 - clamp(REST_EYE - eyeY - drop, 0, TORSO_SLIDE);
     d.Torso.rotation.y = -(this.steer - cg * .07);
     solveLeg(hipY, ANKLE_Y + ll, ANKLE_Z + zl, this.L); solveLeg(hipY, ANKLE_Y + lr, ANKLE_Z + zr, this.R);
     const leg = (side, o, swing) => {
