@@ -1,7 +1,10 @@
-# Builds assets/swat_fp.glb: the local first-person SWAT body.  Same rig as swat_full.glb
-# (P_Hips > P_Torso > P_ArmL_<gun>/P_ArmR_<gun>, P_Pelvis, legs) but the torso is leaned into
-# a shouldered rifle stance and every weapon gets its own pair of arm pieces posed by two-bone
-# IK around that weapon's grip / forend anchors.  The head is omitted (the camera is inside it).
+# Builds assets/swat_fp.glb: the local first-person SWAT body.  Same complete rig as
+# swat_full.glb (P_Hips > P_Torso > P_Head / P_ArmL_<gun>/P_ArmR_<gun>, P_Pelvis, legs): the
+# torso keeps a natural upright rifle stance (slight lean and blade, shoulders under the eyes,
+# not pushed forward in front of the camera) and every weapon gets its own pair of arm pieces
+# posed by two-bone IK around that weapon's grip / forend anchors.  The head is part of the
+# body (the local camera sits inside it at the model's eyes, so the game hides P_Head only for
+# the local first-person draw; remote players use swat_full.glb with the head shown).
 #
 # Blender (Z up, character faces -Y, left = +X) -> glTF (Y up, faces -Z): 180 deg Z flip.
 import bpy, bmesh, math, os, json
@@ -178,8 +181,8 @@ def bake_pose():
     return vs, ps, ms
 
 # ---------------------------------------------------------------- aim pose
-LEAN = math.radians(float(os.environ.get('FP_LEAN', '22')))       # forward torso lean, spread over 3 spine joints
-TWIST = math.radians(float(os.environ.get('FP_TWIST', '20')))     # blade: left shoulder forward, right shoulder back
+LEAN = math.radians(float(os.environ.get('FP_LEAN', '8')))        # slight forward torso lean, spread over 3 spine joints
+TWIST = math.radians(float(os.environ.get('FP_TWIST', '24')))     # slight blade: left shoulder forward, right shoulder back
 # Each gun frame: origin in body space (x right, y up, z back-to-front = -forward), and hand
 # palm targets relative to the gun origin in weapon-local space (x right, y up, z back).
 # f = finger direction, n = palm normal, pole = elbow direction hint, all in weapon-local space.
@@ -193,26 +196,21 @@ def hands(R, L, right=None, left=None):
     return {'R': r, 'L': l}
 
 GUNS = {
-    'carbine': dict(origin=(.10, 1.48, -.34), fwd=(0, 0, -1), up=(0, 1, 0),
-                    R=(0, -.030, .062), L=(0, -.052, -.262), hands=hands((0, -.030, .062), (0, -.052, -.262))),
-    'shotgun': dict(origin=(.12, 1.47, -.32), fwd=(0, 0, -1), up=(0, 1, 0),
+    'carbine': dict(origin=(.14, 1.49, -.28), fwd=(0, 0, -1), up=(0, 1, 0),
+                    R=(0, -.030, .062), L=(0, -.052, -.14), hands=hands((0, -.030, .062), (0, -.052, -.14))),
+    'shotgun': dict(origin=(.08, 1.48, -.19), fwd=(0, 0, -1), up=(0, 1, 0),
                     R=(0, -.030, .150), L=(0, -.028, -.300),
                     hands=hands((0, -.030, .150), (0, -.028, -.300),
                                 left=dict(palm=(-.006, -.058, -.252), curl=(.60, .80, .85, .60)))),
-    'sniper': dict(origin=(.12, 1.44, -.37), fwd=(0, 0, -1), up=(0, 1, 0),
+    'sniper': dict(origin=(.08, 1.46, -.20), fwd=(0, 0, -1), up=(0, 1, 0),
                    R=(0, -.046, .108), L=(0, -.040, -.245), hands=hands((0, -.046, .108), (0, -.040, -.245))),
-    'pistol': dict(origin=(.08, 1.52, -.47), fwd=(0, 0, -1), up=(0, 1, 0),
+    'pistol': dict(origin=(.08, 1.50, -.40), fwd=(0, 0, -1), up=(0, 1, 0),
                    R=(0, -.036, .056), L=(-.012, -.052, .050),
                    hands=hands((0, -.036, .056), (-.012, -.052, .050),
                                right=dict(pole=(-.55, .25, -1.0)),
                                left=dict(palm=(-.024, -.070, .082), f=(.72, -.08, -.69), n=(.92, .30, .10),
                                          curl=(.85, 1.05, .95, .65), pole=(.65, .30, -1.0)))),
 }
-# allow tuning the carbine origin from the environment while iterating
-GUNS['carbine']['origin'] = (float(os.environ.get('FP_GX', GUNS['carbine']['origin'][0])),
-                             float(os.environ.get('FP_GY', GUNS['carbine']['origin'][1])),
-                             float(os.environ.get('FP_GZ', GUNS['carbine']['origin'][2])))
-
 def apply_spine(lean, twist=TWIST):
     reset_pose()
     for i, n in enumerate(('Spine', 'Spine1', 'Spine2'), 1):
@@ -247,15 +245,17 @@ def solve_arm(side, S, palm_w, f_w, n_w, curl, thumb, pole_w, label=''):
     bpy.context.view_layer.update()
     return dict(S=list(S), E=list(E), W=list(W), dist=round(D, 4), max=round(l1 + l2, 4))
 
-# ---------------------------------------------------------------- bake the static body pieces (leaned torso + legs)
+# ---------------------------------------------------------------- bake the static body pieces (torso + head + legs)
 bpy.context.window.scene = SRC
 apply_spine(LEAN)
+NECK_W = wpos('Neck')
+print('posed neck', tuple(round(v, 4) for v in NECK_W))
 verts, polys, mats = bake_pose()
 assert len(polys) == len(src.data.polygons), 'evaluated face count changed'
 print('baked body', len(verts), 'verts', len(polys), 'faces')
 bpy.context.window.scene = sc
 pieces = {}
-for k in ('Pelvis', 'Torso', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR'):
+for k in ('Pelvis', 'Torso', 'Head', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR'):
     pieces[k] = make_piece('P_' + k, keep[k], cap=k not in ('Head', 'ArmL', 'ArmR'), camo_cap=(k == 'Pelvis'))
 
 # joint balls (same as swat_full)
@@ -313,7 +313,7 @@ for gname, g in GUNS.items():
     verts, polys, mats = bake_pose()
     bpy.context.window.scene = sc
     for side in ('L', 'R'):
-        pieces['Arm%s_%s' % (side, gname)] = make_piece('P_Arm%s_%s' % (side, gname), keep['Arm' + side], cap=False)
+        pieces['Arm%s_%s' % (side, gname)] = make_piece('P_Arm%s_%s' % (side, gname), keep['Arm' + side], cap=True)
     info['shoulders'] = {k: list(v) for k, v in Ss.items()}
     GUNINFO[gname] = info
 reset_pose()
@@ -356,10 +356,14 @@ if os.environ.get('SWAT_PREVIEW', '1') == '1':
     def look(loc, target):
         cam.location = loc; d = Vector(target) - Vector(loc); cam.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
     TAG = os.environ.get('FP_TAG', 'fp')
+    FAST = os.environ.get('FP_FAST', '0') == '1'
     for nm, pitch in (('fwd', 0.0), ('mid', -0.5), ('down', -0.9)):
+        if FAST and nm != 'fwd': continue
         look(EYE, EYE + Vector((0, -math.cos(pitch), math.sin(pitch))) * 3)
         sc.render.filepath = os.path.join(OUTDIR, '%s_%s.png' % (TAG, nm)); bpy.ops.render.render(write_still=True); print('shot', nm)
+    pieces['Head'].hide_render = False   # full character (head included) for the outside views
     for nm, loc, tgt in (('side', (2.6, -0.3, 1.45), (0, -0.15, 1.35)), ('front', (0.0, -2.8, 1.5), (0, 0, 1.35))):
+        if FAST: continue
         look(loc, tgt); sc.render.filepath = os.path.join(OUTDIR, '%s_%s.png' % (TAG, nm)); bpy.ops.render.render(write_still=True); print('shot', nm)
     for o in pieces.values(): o.hide_render = False
     for o in imported: bpy.data.objects.remove(o, do_unlink=True)
@@ -382,6 +386,8 @@ for s in 'LR':
     place(pieces['Foot' + s], 'Foot' + s, pieces['Shin' + s], 'Shin' + s)
 fpv['Pelvis'] = fpv['Hips']; place(pieces['Pelvis'], 'Pelvis', pivot, 'Hips')
 fpv['Torso'] = fpv['Hips']; place(pieces['Torso'], 'Torso', pivot, 'Hips')
+fpv['Neck'] = Vector((-NECK_W.x, -NECK_W.y, NECK_W.z))   # posed neck joint (the spine was leaned)
+place(pieces['Head'], 'Neck', pieces['Torso'], 'Torso')
 for gname in GUNS:
     for side in ('L', 'R'):
         k = 'Arm%s_%s' % (side, gname)
@@ -399,7 +405,7 @@ for k, o in sorted(pieces.items()): print(k, 'world', tuple(round(v, 4) for v in
 # ---------------------------------------------------------------- export
 OUT = r'E:\FPS\saintgits-fps\assets\swat_fp.glb'
 for q in bpy.context.view_layer.objects: q.select_set(False)
-sel = [root, pivot] + [pieces[k] for k in ('Pelvis', 'Torso', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR')]
+sel = [root, pivot] + [pieces[k] for k in ('Pelvis', 'Torso', 'Head', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR')]
 sel += [pieces[k] for k in pieces if k.startswith('Arm')]
 sel += [bpy.data.objects['P_Mount_' + g] for g in GUNS]
 for o in sel: o.select_set(True)

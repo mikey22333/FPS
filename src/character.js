@@ -1,7 +1,10 @@
-// Playable characters, and the first-person body the player sees when looking down.
+// Playable characters, and the first-person body the player sees in their own hands.
 // A character is a roster entry: menu card image, first-person aim body (swat_fp.glb: the
-// full SWAT body without the head, torso leaned into a shouldered stance, one pair of IK
-// arm pieces per weapon) and the third-person body used for remote players (swat_full.glb).
+// complete SWAT body with head, torso in an upright bladed rifle stance, one pair of IK arm
+// pieces per weapon) and the third-person body used for remote players (swat_full.glb).
+// In first person the local draw shows only the weapon and its arm pieces (the reference
+// viewmodel framing: rifle low-right, support arm on the magwell), so the torso, head and
+// legs of the local body are hidden; the complete body is what remote players render.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
@@ -50,15 +53,16 @@ const reach = (z, lift) => ANKLE_Y + lift + Math.sqrt(Math.max(.0001, LMAX * LMA
 // muzzle) plus the moving parts swat_fp.glb's mount can hand to loadGunVisual. ads: how far
 // ahead of the eye the sight sits when aiming down sights.
 const GUNS = {
-  carbine: { file: 'vandal.glb', R: [0, -.030, .062], L: [0, -.052, -.262], sight: [0, .0945, -.03], muzzle: [0, .024, -.565], movers: ['bolt', 'mag'], ads: .26 },
+  carbine: { file: 'vandal.glb', R: [0, -.030, .062], L: [0, -.052, -.14], sight: [0, .0945, -.03], muzzle: [0, .024, -.565], movers: ['bolt', 'mag'], ads: .26 },
   shotgun: { file: 'shotgun.glb', R: [0, -.030, .150], L: [0, -.028, -.300], sight: [0, .0715, .028], muzzle: [0, .030, -.640], movers: ['pump', 'shell'], ads: .40 },
   sniper: { file: 'sniper.glb', R: [0, -.046, .108], L: [0, -.040, -.245], sight: [0, .090, 0], muzzle: [0, .022, -.84], movers: ['bolt'], ads: .20 },
   pistol: { file: 'pistol.glb', R: [0, -.036, .056], L: [-.012, -.052, .050], sight: [0, .0382, 0], muzzle: [0, .013, -.128], movers: ['slide', 'mag'], ads: .60, pistol: true },
 };
 // Shoulder-line midpoint between the two posed shoulder joints, Torso-local metres: the aim
 // assembly (both arm pieces + every weapon mount) hangs off this pivot so it can pitch about
-// the shoulders while the shoulder ends stay seated on the torso.
-const PIVOT = new THREE.Vector3(.0122, .4626, -.04665);
+// the shoulders while the shoulder ends stay seated on the torso. Filled in from the loaded
+// rig (the arm nodes sit on the shoulder pivots) so it always matches the exported stance.
+const PIVOT = new THREE.Vector3();
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qt = new THREE.Quaternion();
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _eye = new THREE.Vector3();
 const _ph = new THREE.Vector3(), _pa = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _zero = new THREE.Vector3();
@@ -89,15 +93,25 @@ export class CharacterBody {
       const root = gltf.scene, parts = {}, arms = {}, mounts = {};
       root.traverse(o => {
         let m;
-        if ((m = /^P_(Hips|Torso|Pelvis|Thigh[LR]|Shin[LR]|Foot[LR])$/.exec(o.name))) parts[m[1]] = o;
+        if ((m = /^P_(Hips|Torso|Head|Pelvis|Thigh[LR]|Shin[LR]|Foot[LR])$/.exec(o.name))) parts[m[1]] = o;
         else if ((m = /^P_Arm([LR])_(\w+)$/.exec(o.name))) (arms[m[2]] ||= {})[m[1]] = o;
         else if ((m = /^P_Mount_(\w+)$/.exec(o.name))) mounts[m[1]] = o;
         if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; }
       });
       for (const k of ['Hips', 'Torso', 'Pelvis', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(file, 'is missing', k); return; }
       parts.Torso.userData.y0 = parts.Torso.position.y;
-      // aim assembly: hangs off the torso at the shoulder-line midpoint; the arm pieces and the
-      // per-weapon mounts were exported as Torso children, so only their origins shift.
+      // First person shows only the arms and the weapon: hide the local body's torso meshes (keep
+      // the Torso node itself, the arm pieces and the weapon mounts are its children), head,
+      // pelvis and legs. The full character with its head stays in the asset for third-person /
+      // remote use.
+      for (const ch of parts.Torso.children) if (ch.isMesh) ch.visible = false;
+      if (parts.Head) parts.Head.visible = false;
+      for (const k of ['Pelvis', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) parts[k].visible = false;
+      // aim assembly: hangs off the torso at the shoulder-line midpoint (the arm nodes sit on the
+      // posed shoulder pivots); the arm pieces and the per-weapon mounts were exported as Torso
+      // children, so only their origins shift.
+      const rig = Object.values(arms).find(a => a.L && a.R);
+      if (rig) PIVOT.copy(rig.L.position).add(rig.R.position).multiplyScalar(.5);
       const aim = new THREE.Group(); aim.name = 'Aim'; aim.position.copy(PIVOT); parts.Torso.add(aim);
       this.mounts = {}; this.slots = {}; this.armNodes = {};
       for (const g in GUNS) {
@@ -162,11 +176,11 @@ export class CharacterBody {
     const s = gun.sight, sight0 = _v.copy(mount.position).add(PIVOT).add(_v2.set(s[0], s[1], s[2]));
     _m2.makeBasis(_r, _u, _v2.copy(_f).negate()); _qa.setFromRotationMatrix(_m2);
     _pa.copy(sight0).sub(PIVOT).applyQuaternion(_qa).negate().addScaledVector(_f, gun.ads).add(_eye);
-    // ---- hip pose: pitch with the view about the shoulders (down) or the eye (up), plus the
-    // weapon feel deltas the old view model applied to its own root
-    // looking down only tilts the rifle a little: pivoting the stock (which sits right beside the
-    // eye) about the shoulders by the full view pitch would swing it straight into the camera
-    const phi = cp > 0 ? Math.min(.45, cp) : Math.max(-.08, cp * .10);
+    // ---- hip pose: the whole aim assembly follows the view pitch rigidly about the eye, so
+    // looking down or up keeps the same clean low-right framing instead of swinging the support
+    // arm into the middle of the screen; plus the weapon feel deltas the old view model applied
+    // to its own root
+    const phi = cp;
     const sw = A.sw, sk = A.spk || 0, b = Math.min(1, p.sp / 4.7) * (p.on ? 1 : .15), ang = p.ph * Math.PI, bk = lerp(1, .10, Aa);
     let x = sw.x * lerp(1, .35, Aa) + Math.cos(ang) * .0085 * b * bk + Math.sin(G.time * 1.1) * .0011 * bk;
     let y = sw.y * lerp(1, .35, Aa) - Math.abs(Math.sin(ang)) * .010 * b * bk + Math.sin(G.time * 1.7) * .0014 * bk - clamp(p.v.y, -6, 6) * .0022 * (p.on ? 0 : 1) * bk + p.dip * .10;
@@ -184,7 +198,7 @@ export class CharacterBody {
     if (A.tN > 0) { const dn = bump(0, .16, .72, A.tN); y -= dn * .06; rx -= dn * .18; rz -= dn * .16; x += dn * .035; }
     if (A.tM > 0) { const k = bump(0, .13, .42, A.tM); x -= k * .10; y += k * .04; z -= k * .12; ry += k * .48; rz += k * .35; rx += k * .12; }
     _qh.setFromEuler(_e.set(rx, ry, rz, 'YXZ'));
-    if (cp > 0) _ph.copy(PIVOT).sub(_eye).applyQuaternion(_qh).add(_eye); else _ph.copy(PIVOT);
+    _ph.copy(PIVOT).sub(_eye).applyQuaternion(_qh).add(_eye);
     _ph.x += x; _ph.y += y; _ph.z += z;
     this.aim.quaternion.copy(_qh).slerp(_qa, Aa);
     this.aim.position.copy(_ph).lerp(_pa, Aa);
