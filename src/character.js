@@ -1,10 +1,8 @@
-// Playable characters, and the first-person body the player sees in their own hands.
-// A character is a roster entry: menu card image, first-person aim body (swat_fp.glb: the
-// complete SWAT body with head, torso in an upright bladed rifle stance, one pair of IK arm
-// pieces per weapon) and the third-person body used for remote players (swat_full.glb).
-// In first person the local draw shows only the weapon and its arm pieces (the reference
-// viewmodel framing: rifle low-right, support arm on the magwell), so the torso, head and
-// legs of the local body are hidden; the complete body is what remote players render.
+// Playable characters. First person renders only the arms and the weapon (Arsenal viewmodel
+// with swat_arms.glb hands, drawn in its own scene); the local player's own torso, head and legs
+// are never drawn in first person. Every other player is rendered as the complete third-person
+// body (PlayerAvatar, swat_full.glb: helmet, plate carrier, arms, legs) driven by the same gait
+// code. The legacy fpBody aim rig (swat_fp.glb) stays available when G.fpBody is enabled.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
@@ -87,7 +85,15 @@ export class CharacterBody {
   reset() { this.air = this.slide = this.steer = 0; }
   load(id) {
     const c = charById(id); if (this.id === c.id) return; this.id = c.id; this.ready = false;
-    const fp = !!this.G.fpBody, file = fp ? (c.fp || 'swat_fp.glb') : (c.body || 'swat_body.glb');
+    // Local first person shows only the arms and the gun (Arsenal viewmodel); the player's own
+    // body is not drawn locally, so looking down shows the weapon and hands with no chest, legs
+    // or head. Other players get the whole body from PlayerAvatar (swat_full.glb).
+    if (!this.G.fpBody) {
+      this.root.clear(); this.root.visible = false;
+      this.parts = {}; this.aim = null; this.mounts = {}; this.slots = {}; this.armNodes = {};
+      return;
+    }
+    const fp = true, file = c.fp || 'swat_fp.glb';
     new GLTFLoader().load(assetURL(file), gltf => {
       if (this.id !== c.id) return;
       const root = gltf.scene, parts = {}, arms = {}, mounts = {};
@@ -101,15 +107,6 @@ export class CharacterBody {
       const need = ['Hips', 'Torso', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR'];
       for (const k of need) if (!parts[k]) { console.warn(file, 'is missing', k); return; }
       parts.Torso.userData.y0 = parts.Torso.position.y;
-      if (!fp) {
-        // local first-person body: the torso runs up to the collar (no head, no arms — the view
-        // model draws the arms and weapon) so looking down shows the player's own chest and legs
-        // while the forward view stays clear.
-        this.root.clear(); this.root.add(root); this.parts = parts; this.aim = null; this.mounts = {}; this.slots = {}; this.armNodes = {};
-        this.ready = true; this.id = c.id;
-        this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
-        return;
-      }
       if (!parts.Pelvis) { console.warn(file, 'is missing Pelvis'); return; }
       // First person shows only the arms and the weapon: hide the local body's torso meshes (keep
       // the Torso node itself, the arm pieces and the weapon mounts are its children), head,
@@ -155,6 +152,8 @@ export class CharacterBody {
   // p: the Player. Reads where the body is, how fast it moves and where the camera eye sits.
   update(dt, p) {
     const G = this.G, on = !!G.mode && G.state !== 'menu' && G.state !== 'load', eyeY = p.eye + (p.lift || 0) + (p.by || 0) + (p.dip || 0);
+    // local first person draws no body of its own — only the Arsenal arms and weapon
+    if (!G.fpBody) { this.root.visible = false; return; }
     // the camera drops inside the hips as the player goes down, so the body steps out of view there
     this.root.visible = on && this.ready && !(p.dead && eyeY < .62); if (!this.root.visible) return;
     const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), bx = p.bx || 0;
