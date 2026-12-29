@@ -132,7 +132,13 @@ for o in list(bpy.data.objects):
         o.name = 'arin_' + o.name
 
 # ---------------------------------------------------------------- mesh builders
-def fill_all(bm):
+# UVs: the source mesh's UV layer must survive into the piece, or the exported arm has no
+# TEXCOORD_0 and the textured Ch15 materials sample texel (0,0) at runtime — the hand then
+# renders a flat wrong colour (swat_body/swat_full carry UVs; this file was the missing one).
+UVL = src.data.uv_layers[0] if len(src.data.uv_layers) else None
+print('uv layer', UVL.name if UVL else None)
+
+def fill_all(bm, uvl):
     edges = [e for e in bm.edges if e.is_boundary]
     if not edges: return 0
     res = bmesh.ops.holes_fill(bm, edges=edges, sides=0)
@@ -145,10 +151,20 @@ def fill_all(bm):
                     f.material_index = g.material_index; break
             else: continue
             break
+    if uvl:                                  # caps take the boundary loop's own UVs (never (0,0))
+        for f in new:
+            for l in f.loops:
+                for gf in l.vert.link_faces:
+                    if gf in new: continue
+                    for gl in gf.loops:
+                        if gl.vert is l.vert:
+                            l[uvl].uv = gl[uvl].uv; break
+                    break
     return len(new)
 
 def make_piece(name, verts, polys, mats, keepidx):
     me = bpy.data.meshes.new(name); bm = bmesh.new()
+    uvl = bm.loops.layers.uv.new(UVL.name) if UVL else None
     vmap = {}
     for fi in keepidx:
         p = polys[fi]
@@ -163,9 +179,12 @@ def make_piece(name, verts, polys, mats, keepidx):
         except ValueError:
             continue
         f.material_index = mats[fi]; f.smooth = True
+        if uvl:                              # per-corner UVs from the source polygon (pose keeps loop order)
+            ls = src.data.polygons[fi].loop_start
+            for j, lo in enumerate(f.loops): lo[uvl].uv = UVL.data[ls + j].uv
     loose = [v for v in bm.verts if not v.link_faces]
     if loose: bmesh.ops.delete(bm, geom=loose, context='VERTS')
-    n = fill_all(bm)
+    n = fill_all(bm, uvl)
     for f in bm.faces: f.smooth = True
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(me); bm.free()
