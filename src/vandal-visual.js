@@ -163,7 +163,7 @@ function useArms(ar, arms) {
   const set = (mesh, a) => { if (!mesh || !a) return; mesh.geometry = a.geo; mesh.material = a.mat; };
   for (const k in ar.m) {
     const m = ar.m[k];
-    set(m.r, arms.ArmR);
+    set(m.r, (k === 'pistol' && arms.ArmR_pistol) || arms.ArmR);
     set(m.l, arms['ArmL_' + m.g.Lk] || arms.ArmL_fore);
   }
   set(ar.gl, arms.ArmL_cup);

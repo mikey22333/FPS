@@ -87,19 +87,30 @@ export class CharacterBody {
   reset() { this.air = this.slide = this.steer = 0; }
   load(id) {
     const c = charById(id); if (this.id === c.id) return; this.id = c.id; this.ready = false;
-    const file = c.fp || 'swat_fp.glb';
+    const fp = !!this.G.fpBody, file = fp ? (c.fp || 'swat_fp.glb') : (c.body || 'swat_body.glb');
     new GLTFLoader().load(assetURL(file), gltf => {
       if (this.id !== c.id) return;
       const root = gltf.scene, parts = {}, arms = {}, mounts = {};
       root.traverse(o => {
         let m;
         if ((m = /^P_(Hips|Torso|Head|Pelvis|Thigh[LR]|Shin[LR]|Foot[LR])$/.exec(o.name))) parts[m[1]] = o;
-        else if ((m = /^P_Arm([LR])_(\w+)$/.exec(o.name))) (arms[m[2]] ||= {})[m[1]] = o;
-        else if ((m = /^P_Mount_(\w+)$/.exec(o.name))) mounts[m[1]] = o;
+        else if (fp && (m = /^P_Arm([LR])_(\w+)$/.exec(o.name))) (arms[m[2]] ||= {})[m[1]] = o;
+        else if (fp && (m = /^P_Mount_(\w+)$/.exec(o.name))) mounts[m[1]] = o;
         if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; }
       });
-      for (const k of ['Hips', 'Torso', 'Pelvis', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(file, 'is missing', k); return; }
+      const need = ['Hips', 'Torso', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR'];
+      for (const k of need) if (!parts[k]) { console.warn(file, 'is missing', k); return; }
       parts.Torso.userData.y0 = parts.Torso.position.y;
+      if (!fp) {
+        // local first-person body: the torso runs up to the collar (no head, no arms — the view
+        // model draws the arms and weapon) so looking down shows the player's own chest and legs
+        // while the forward view stays clear.
+        this.root.clear(); this.root.add(root); this.parts = parts; this.aim = null; this.mounts = {}; this.slots = {}; this.armNodes = {};
+        this.ready = true; this.id = c.id;
+        this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
+        return;
+      }
+      if (!parts.Pelvis) { console.warn(file, 'is missing Pelvis'); return; }
       // First person shows only the arms and the weapon: hide the local body's torso meshes (keep
       // the Torso node itself, the arm pieces and the weapon mounts are its children), head,
       // pelvis and legs. The full character with its head stays in the asset for third-person /
@@ -150,8 +161,8 @@ export class CharacterBody {
     // the camera is the eyes, so the body axis sits 8.5 cm behind it and sways with the view bob
     this.root.position.set(p.p.x - sy * this.fwd + cy * bx, p.p.y, p.p.z - cy * this.fwd - sy * bx);
     this.root.rotation.set(0, p.yaw, 0);
-    driveGait(dt, p, this, this.parts, true, true);
-    this.aimPose(dt, p, G.arms, eyeY);
+    driveGait(dt, p, this, this.parts, false, !!G.fpBody);
+    if (G.fpBody) this.aimPose(dt, p, G.arms, eyeY);
   }
   // Pose the aim assembly (arms + weapon) from the Player and the Arsenal's weapon state.
   aimPose(dt, p, A, eyeY) {
