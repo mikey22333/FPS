@@ -28,7 +28,7 @@ const DIFF = {
   hard: { dmg: .8, hp: 1, tok: 3, aim: 1.4, sp: 1, count: 1, boss: 1.1 },
 };
 const opt = Object.assign({ mode: 'relay', mood: 'morning', diff: 'normal', sens: 1, fov: 90, master: .8, music: .5, gfx: 'auto', inv: false, bob: true, fps: false, char: 'swat' }, store.get('opt', {})); opt.char = charById(opt.char).id;
-const G = { time: 0, state: 'load', use: false, slow: 0, pts: 0, mult: 1, cp: 0, dif: DIFF.normal, opt };
+const G = { time: 0, state: 'load', use: false, slow: 0, pts: 0, mult: 1, cp: 0, dif: DIFF.normal, opt, fpBody: true };
 if (DEV) { window.G = G; G.hold = /[?&]hold/.test(location.search); }
 
 // ---------- renderer
@@ -48,7 +48,7 @@ async function load() {
   await tick(.82, 'Switching on the robots'); G.view = new RobotView(S); G.fx = new FX(S); G.pl = new Player(G.solid); G.audio = new Audio(); G.audio.vol = { master: opt.master, music: opt.music }; G.army = new Army(G); G.props = new Props(G); G.arms = new Arsenal(G); G.char = new CharacterBody(G); if (/[?&]remote/.test(location.search)) G.avatar = new PlayerAvatar(G); G.hud = new HUD(G); G.rain = new Rain(S, G.solid); G.rain.m.visible = false; G.tornado = new Tornado(S); G.debris = new WindDebris(S);
   for (const [x, y, z] of CRATES) { const a = G.nav.at(x, y, z, 8); if (a >= 0) G.props.crate(G.nav.X(a), G.nav.Y(a), G.solid.floor(G.nav.X(a), G.nav.Z[a] + .4, -G.nav.Y(a), 2).y, (x * 37 + y * 11) % 6.28); }
   G.pl.ev = playerEvent; G.fx.onCase = c => G.snd('brass', { v: .22, p: c.p, max: 12, r: c.red ? .55 : 1 }); setGfx(); resize();
-  await tick(.86, 'Waiting for the sun'); G.sky = new Sky(R, S, { shadow: DEV && +new URLSearchParams(location.search).get('sh') || (TOUCH ? 2048 : 4096) }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.shadowMap.autoUpdate = false; G.sky.set(opt.mood); G.arms.env(G.sky, S); try { await R.compileAsync(S, C); await R.compileAsync(G.arms.S, G.arms.C); } catch (e) { console.warn('compile', e); } G.sky.name = null; mood(opt.mood); await tick(.92, 'Tuning the chenda'); await G.audio.build(f => tick(.92 + f * .05)); await tick(.97, 'Warming up'); warm(); await pause();
+  await tick(.86, 'Waiting for the sun'); G.sky = new Sky(R, S, { shadow: DEV && +new URLSearchParams(location.search).get('sh') || (TOUCH ? 2048 : 4096) }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.shadowMap.autoUpdate = false; G.sky.set(opt.mood); G.arms.env(G.sky, S); try { await R.compileAsync(S, C); if (!G.fpBody) await R.compileAsync(G.arms.S, G.arms.C); } catch (e) { console.warn('compile', e); } G.sky.name = null; mood(opt.mood); await tick(.92, 'Tuning the chenda'); await G.audio.build(f => tick(.92 + f * .05)); await tick(.97, 'Warming up'); warm(); await pause();
   $('#load').hidden = true; $('#main').hidden = false; G.state = 'menu'; menu(); if (DEV) { G.step = step; G.draw = draw; G.start = start; G.I = I; G.opt = opt; G.mood = mood; G.THREE = THREE; G.quality = quality; G.shots = SHOTS; G.RELAYS = RELAYS; G.DIFF = DIFF; G.openMap = openMap; }
   requestAnimationFrame(loop); window.ready = true;
 }

@@ -19,16 +19,20 @@ export class Arsenal {
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.translate(64, 64); const q = x.createRadialGradient(0, 0, 0, 0, 0, 60); q.addColorStop(0, 'rgba(255,250,225,1)'); q.addColorStop(.22, 'rgba(255,214,130,.95)'); q.addColorStop(.6, 'rgba(255,130,40,.28)'); q.addColorStop(1, 'rgba(255,90,20,0)'); x.fillStyle = q; x.beginPath(); for (let i = 0; i < 18; i++) { const r = i % 2 ? 16 : 40 + Math.random() * 22, a = i / 18 * 6.283; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.fill(); x.beginPath(); x.arc(0, 0, 26, 0, 7); x.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; this.mf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.mf.visible = false; this.root.add(this.mf);
     // thrown frag grenades
     const gg = GN.grenade(); this.gm = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(gg, this.M); m.visible = false; G.S.add(m); return m; }); this.gn = []; this.hg = new THREE.Mesh(gg, this.M); this.hg.visible = false; this.hg.scale.setScalar(.82); this.hgo = V(.008, .031, -.020); this.rig.add(this.hg); this.gl = new THREE.Mesh(GN.hand(-1, 'cup'), this.M); this.gl.visible = false; this.rig.add(this.gl);
-    loadVandalVisual(this.m.carbine);
-    loadShotgunVisual(this.m.shotgun);
-    loadSniperVisual(this.m.sniper);
-    loadPistolVisual(this.m.pistol);
-    loadArinArms(this);
+    // with the first-person aim body (character.js) the imported guns and arms are loaded
+    // straight onto the body's mounts, so the separate view-model scene stays procedural only
+    if (!G.fpBody) {
+      loadVandalVisual(this.m.carbine);
+      loadShotgunVisual(this.m.shotgun);
+      loadSniperVisual(this.m.sniper);
+      loadPistolVisual(this.m.pistol);
+      loadArinArms(this);
+    }
     this.reset();
   }
   reset(o = {}) { this.am = {}; for (const k of ORDER) this.am[k] = { m: ARMS[k].mag, r: ARMS[k].res }; this.nades = 3; this.own = new Set(o.own || ORDER); this.cur = null; this.last = 'pistol'; this.st = 'idle'; this.t = 0; this.cd = 0; this.a = 0; this.heat = 0; this.kz = 0; this.kr = 0; this.sw = V(); this.swv = V(); this.bobk = 0; this.sprintk = 0; this.gn.length = 0; this.gm.forEach(m => m.visible = false); this.gl.visible = false; this.hg.visible = false; this.shots = 0; this.hits = 0; this.heads = 0; this.tN = 0; this.tM = 0; for (const k in this.m) this.m[k].o.visible = false; this.off = false; this.pick(o.first || 'carbine', true); }
   env(sky, scene) { this.S.environment = scene.environment; this.S.environmentIntensity = scene.environmentIntensity; this.sun.color.copy(sky.sun.color); this.si = sky.sun.intensity; this.hemi.color.copy(sky.hemi.color); this.hemi.groundColor.copy(sky.hemi.groundColor); this.hemi.intensity = sky.hemi.intensity; this.sd = sky.dir; }
-  useArms(src) { loadArinArms(this, src); }
+  useArms(src) { if (!this.G.fpBody) loadArinArms(this, src); }
   get w() { return ARMS[this.cur]; }
   pick(k, now) { if (!this.own.has(k) || k === this.cur && this.st !== 'lower') return; if (now || !this.cur) { if (this.cur) this.m[this.cur].o.visible = false; if (this.cur) this.last = this.cur; this.cur = k; this.m[k].o.visible = true; this.st = 'raise'; this.t = 0; this.want = null; this.rest(); } else { this.want = k; if (this.st !== 'lower') { this.st = 'lower'; this.t = 0; this.G.snd('swap', { v: .35 }); } } this.G.hud?.weapon(this); }
   rest() { const m = this.m[this.cur]; for (const n in m.mv) { m.mv[n].position.copy(m.mv[n].userData.p); m.mv[n].rotation.set(0, 0, 0); m.mv[n].visible = n !== 'shell'; } m.l.position.copy(m.L); m.r.position.copy(m.R); m.l.rotation.set(0, 0, 0); m.r.rotation.set(0, 0, 0); m.l.visible = true; }
@@ -133,5 +137,5 @@ export class Arsenal {
       }
     }
   }
-  draw(R, dt, keep) { const G = this.G, c = G.C; this.C.quaternion.copy(c.quaternion); this.rig.quaternion.copy(c.quaternion); this.C.aspect = c.aspect; this.C.fov = lerp(54, 46, this.a); if (c.aspect < 1.2) this.C.fov = 68; this.C.updateProjectionMatrix(); this.svT = (this.svT || 0) - dt; if (this.svT <= 0) { this.svT = .15; this.svW = this.sd && !G.solid.bvhHit(c.position, this.sd, 120) ? 1 : 0; } this.sv += (this.svW - this.sv) * (1 - Math.exp(-dt * 7)); this.sun.position.copy(this.sd); this.sun.intensity = this.si * this.sv; if (keep) { const gl = R.getContext(); gl.depthRange(0, .04); R.render(this.S, this.C); gl.depthRange(0, 1); } else { R.clearDepth(); R.render(this.S, this.C); } }
+  draw(R, dt, keep) { const G = this.G, c = G.C; if (G.fpBody && G.char?.ready) return; this.C.quaternion.copy(c.quaternion); this.rig.quaternion.copy(c.quaternion); this.C.aspect = c.aspect; this.C.fov = lerp(54, 46, this.a); if (c.aspect < 1.2) this.C.fov = 68; this.C.updateProjectionMatrix(); this.svT = (this.svT || 0) - dt; if (this.svT <= 0) { this.svT = .15; this.svW = this.sd && !G.solid.bvhHit(c.position, this.sd, 120) ? 1 : 0; } this.sv += (this.svW - this.sv) * (1 - Math.exp(-dt * 7)); this.sun.position.copy(this.sd); this.sun.intensity = this.si * this.sv; if (keep) { const gl = R.getContext(); gl.depthRange(0, .04); R.render(this.S, this.C); gl.depthRange(0, 1); } else { R.clearDepth(); R.render(this.S, this.C); } }
 }

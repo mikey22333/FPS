@@ -1,30 +1,32 @@
 // Playable characters, and the first-person body the player sees when looking down.
-// A character is a roster entry: menu card image, first-person body model (legs hanging
-// off a hip pivot) and the arms model the weapon view model swaps in for its hands.
+// A character is a roster entry: menu card image, first-person aim body (swat_fp.glb: the
+// full SWAT body without the head, torso leaned into a shouldered stance, one pair of IK
+// arm pieces per weapon) and the third-person body used for remote players (swat_full.glb).
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
+import { loadGunVisual, loadPistolVisual } from './vandal-visual.js';
+import { ARMS } from './weapons.js';
+import { partMaterial } from './geo.js';
 
 export const CHARS = [
-  { id: 'swat', name: 'SWAT', tag: 'Tactical · Digital camo', card: 'char_swat.jpg', body: 'swat_body.glb', arms: 'swat_arms.glb' },
+  { id: 'swat', name: 'SWAT', tag: 'Tactical · Digital camo', card: 'char_swat.jpg', body: 'swat_body.glb', fp: 'swat_fp.glb', arms: 'swat_arms.glb' },
 ];
 export const charById = id => CHARS.find(c => c.id === id) || CHARS[0];
 export const cardURL = c => assetURL(c.card);
 
-// Rig measurements of swat_body.glb (metres, feet on y = 0, facing -z):
-// P_Hips at y 0.95 carries the pelvis mesh and the hip joints 0.071 below it, knee 0.411
-// further down, ankle 0.365 below the knee. ANKLE_Y lifts the ankle so the boot soles
-// (1.1 cm below the model origin) rest on the ground.
+// Rig measurements of the P_* rigs (metres, feet on y = 0, facing -z):
+// P_Hips at y 0.95 carries the hip joints 0.071 below it, knee 0.411 further down, ankle
+// 0.365 below the knee. ANKLE_Y lifts the ankle so the boot soles (1.1 cm below the model
+// origin) rest on the ground.
 const L1 = .411, L2 = .365, LMAX = L1 + L2 - .002, HIP_Y = .879, ANKLE_Y = .114, ANKLE_Z = .0305, HIPS_Y = .95, REST_EYE = 1.64;
 // The camera is the character's eyes: the model's eye sits EYE_OFF (8.5 cm) in front of the body
-// axis, so the body root goes 8.5 cm behind the camera (fwd = -EYE_OFF along the view).  The head
-// and arms are not part of the first-person body (the view model supplies the arms); the torso
-// runs up to the collar, 10 cm under the standing eye, so looking down shows the player's own
-// shoulders, collar, camo chest and plate carrier while looking forward shows none of it.
+// axis, so the body root goes 8.5 cm behind the camera (fwd = -EYE_OFF along the view).
 const EYE_OFF = .085, FWD = -EYE_OFF, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t;
+const ss = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const bump = (a, b, c, t) => ss(a, b, t) * (1 - ss(b, c, t));
 // When the eye drops relative to the hips (crouch, slide, landing dip, bob) the torso slides down
-// the rest of the way so the collar keeps its standing clearance under the camera: it never
-// enters the forward view and never clips the near plane when looking straight down.
+// the rest of the way so the collar keeps its standing clearance under the camera.
 const TORSO_SLIDE = .52;
 
 // Two-bone IK in the sagittal plane: positive rotation.x swings a leg forward (-z).
@@ -44,28 +46,84 @@ function footPath(u, S, h, o) {
 // Highest hip the leg can have with its foot at (z, lift) while the knee stays bent.
 const reach = (z, lift) => ANKLE_Y + lift + Math.sqrt(Math.max(.0001, LMAX * LMAX - z * z));
 
+// First-person weapon frames: identical to guns.js ARMS anchors (grip R, forend L, sight line,
+// muzzle) plus the moving parts swat_fp.glb's mount can hand to loadGunVisual. ads: how far
+// ahead of the eye the sight sits when aiming down sights.
+const GUNS = {
+  carbine: { file: 'vandal.glb', R: [0, -.030, .062], L: [0, -.052, -.262], sight: [0, .0945, -.03], muzzle: [0, .024, -.565], movers: ['bolt', 'mag'], ads: .26 },
+  shotgun: { file: 'shotgun.glb', R: [0, -.030, .150], L: [0, -.028, -.300], sight: [0, .0715, .028], muzzle: [0, .030, -.640], movers: ['pump', 'shell'], ads: .40 },
+  sniper: { file: 'sniper.glb', R: [0, -.046, .108], L: [0, -.040, -.245], sight: [0, .090, 0], muzzle: [0, .022, -.84], movers: ['bolt'], ads: .20 },
+  pistol: { file: 'pistol.glb', R: [0, -.036, .056], L: [-.012, -.052, .050], sight: [0, .0382, 0], muzzle: [0, .013, -.128], movers: ['slide', 'mag'], ads: .60, pistol: true },
+};
+// Shoulder-line midpoint between the two posed shoulder joints, Torso-local metres: the aim
+// assembly (both arm pieces + every weapon mount) hangs off this pivot so it can pitch about
+// the shoulders while the shoulder ends stay seated on the torso.
+const PIVOT = new THREE.Vector3(.0122, .4626, -.04665);
+const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qt = new THREE.Quaternion();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _eye = new THREE.Vector3();
+const _ph = new THREE.Vector3(), _pa = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _zero = new THREE.Vector3();
+
+function flashTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.translate(64, 64);
+  const q = x.createRadialGradient(0, 0, 0, 0, 0, 60); q.addColorStop(0, 'rgba(255,250,225,1)'); q.addColorStop(.22, 'rgba(255,214,130,.95)'); q.addColorStop(.6, 'rgba(255,130,40,.28)'); q.addColorStop(1, 'rgba(255,90,20,0)');
+  x.fillStyle = q; x.beginPath(); for (let i = 0; i < 18; i++) { const r = i % 2 ? 16 : 40 + Math.random() * 22, a = i / 18 * 6.283; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.fill(); x.beginPath(); x.arc(0, 0, 26, 0, 7); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
 export class CharacterBody {
   constructor(G) {
     this.G = G; this.root = new THREE.Group(); this.root.name = 'PlayerBody'; this.root.visible = false; G.S.add(this.root);
     this.ready = false; this.id = null; this.parts = {}; this.air = 0; this.slide = 0; this.steer = 0; this.fwd = FWD;
     this.L = { thigh: 0, shin: 0 }, this.R = { thigh: 0, shin: 0 };
     this.fl = { z: 0, lift: 0, swing: 0 }, this.fr = { z: 0, lift: 0, swing: 0 };
+    this.aim = null; this.mounts = {}; this.slots = {}; this.armNodes = {};
+    this.M = partMaterial({ rim: .22 });
     this.load(charById(G.opt?.char).id);
   }
   reset() { this.air = this.slide = this.steer = 0; }
   load(id) {
     const c = charById(id); if (this.id === c.id) return; this.id = c.id; this.ready = false;
-    new GLTFLoader().load(assetURL(c.body), gltf => {
+    const file = c.fp || 'swat_fp.glb';
+    new GLTFLoader().load(assetURL(file), gltf => {
       if (this.id !== c.id) return;
-      const root = gltf.scene, parts = {};
+      const root = gltf.scene, parts = {}, arms = {}, mounts = {};
       root.traverse(o => {
-        if (!/^P_(Hips|Torso|Thigh[LR]|Shin[LR]|Foot[LR])$/.test(o.name)) return;
-        parts[o.name.slice(2)] = o;
+        let m;
+        if ((m = /^P_(Hips|Torso|Pelvis|Thigh[LR]|Shin[LR]|Foot[LR])$/.exec(o.name))) parts[m[1]] = o;
+        else if ((m = /^P_Arm([LR])_(\w+)$/.exec(o.name))) (arms[m[2]] ||= {})[m[1]] = o;
+        else if ((m = /^P_Mount_(\w+)$/.exec(o.name))) mounts[m[1]] = o;
         if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; }
       });
-      for (const k of ['Hips', 'Torso', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(c.body, 'is missing', k); return; }
+      for (const k of ['Hips', 'Torso', 'Pelvis', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(file, 'is missing', k); return; }
       parts.Torso.userData.y0 = parts.Torso.position.y;
-      this.root.clear(); this.root.add(root); this.parts = parts; this.ready = true; this.id = c.id;
+      // aim assembly: hangs off the torso at the shoulder-line midpoint; the arm pieces and the
+      // per-weapon mounts were exported as Torso children, so only their origins shift.
+      const aim = new THREE.Group(); aim.name = 'Aim'; aim.position.copy(PIVOT); parts.Torso.add(aim);
+      this.mounts = {}; this.slots = {}; this.armNodes = {};
+      for (const g in GUNS) {
+        const def = GUNS[g];
+        if (!arms[g] || !arms[g].L || !arms[g].R || !mounts[g]) { console.warn(file, 'is missing rig nodes for', g); continue; }
+        for (const s of 'LR') { const n = arms[g][s]; aim.add(n); n.position.sub(PIVOT); n.visible = false; }
+        this.armNodes[g] = arms[g];
+        const mount = mounts[g]; aim.add(mount); mount.position.sub(PIVOT); mount.visible = false;
+        const slot = { o: mount, mv: {}, R: new THREE.Vector3(...def.R), L: new THREE.Vector3(...def.L) };
+        // procedural stand-in (and the magazine / shell movers the imported models do not ship),
+        // replaced or hidden by loadGunVisual / loadPistolVisual exactly like the old view model
+        const pg = ARMS[g].make();
+        mount.add(new THREE.Mesh(pg.body, this.M));
+        for (const n in pg.move) {
+          const [geo, p] = pg.move[n], m = new THREE.Mesh(geo, this.M);
+          m.position.set(...p); m.userData.p = new THREE.Vector3(...p); mount.add(m); slot.mv[n] = m;
+        }
+        if (def.pistol) loadPistolVisual(slot); else loadGunVisual(slot, def.file);
+        this.mounts[g] = mount; this.slots[g] = slot;
+      }
+      this.parts = parts; this.aim = aim;
+      // muzzle flash + light ride the aim assembly (the old view-model pass no longer draws)
+      this.mf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+      this.mf.visible = false; aim.add(this.mf);
+      this.flash = new THREE.PointLight('#ffb560', 0, 3, 1.6); aim.add(this.flash);
+      this.root.clear(); this.root.add(root); this.ready = true; this.id = c.id;
       this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
     }, undefined, e => console.warn('Could not load character body', e));
   }
@@ -78,7 +136,71 @@ export class CharacterBody {
     // the camera is the eyes, so the body axis sits 8.5 cm behind it and sways with the view bob
     this.root.position.set(p.p.x - sy * this.fwd + cy * bx, p.p.y, p.p.z - cy * this.fwd - sy * bx);
     this.root.rotation.set(0, p.yaw, 0);
-    driveGait(dt, p, this, this.parts, false);
+    driveGait(dt, p, this, this.parts, true, true);
+    this.aimPose(dt, p, G.arms, eyeY);
+  }
+  // Pose the aim assembly (arms + weapon) from the Player and the Arsenal's weapon state.
+  aimPose(dt, p, A, eyeY) {
+    if (!this.aim || !A || !A.cur || !this.mounts[A.cur]) return;
+    const G = this.G, cur = A.cur, gun = GUNS[cur], mount = this.mounts[cur], slot = this.slots[cur], w = A.w;
+    const a = A.a || 0, Aa = a * a * (3 - 2 * a), st = A.st, t = A.t;
+    this.aim.visible = !!A.root.visible;
+    for (const g in this.mounts) {
+      const on = g === cur; this.mounts[g].visible = on;
+      if (this.armNodes[g]) this.armNodes[g].L.visible = this.armNodes[g].R.visible = on;
+    }
+    // eye and view axes in Torso-local space (undo the torso's steer counter-rotation and roll)
+    _m.compose(this.parts.Hips.position, this.parts.Hips.quaternion, this.parts.Hips.scale)
+      .multiply(_m2.compose(this.parts.Torso.position, this.parts.Torso.quaternion, this.parts.Torso.scale)).invert();
+    _eye.set(0, eyeY, -EYE_OFF).applyMatrix4(_m);
+    const cp = clamp(G.C.rotation.x, -1.54, 1.54);
+    _qt.setFromRotationMatrix(_m);
+    _f.set(0, Math.sin(cp), -Math.cos(cp)).applyQuaternion(_qt);
+    _u.set(0, Math.cos(cp), Math.sin(cp)).applyQuaternion(_qt);
+    _r.set(1, 0, 0).applyQuaternion(_qt);
+    // ---- aiming down sights: put the gun's sight line exactly on the camera axis at gun.ads
+    const s = gun.sight, sight0 = _v.copy(mount.position).add(PIVOT).add(_v2.set(s[0], s[1], s[2]));
+    _m2.makeBasis(_r, _u, _v2.copy(_f).negate()); _qa.setFromRotationMatrix(_m2);
+    _pa.copy(sight0).sub(PIVOT).applyQuaternion(_qa).negate().addScaledVector(_f, gun.ads).add(_eye);
+    // ---- hip pose: pitch with the view about the shoulders (down) or the eye (up), plus the
+    // weapon feel deltas the old view model applied to its own root
+    // looking down only tilts the rifle a little: pivoting the stock (which sits right beside the
+    // eye) about the shoulders by the full view pitch would swing it straight into the camera
+    const phi = cp > 0 ? Math.min(.45, cp) : Math.max(-.08, cp * .10);
+    const sw = A.sw, sk = A.spk || 0, b = Math.min(1, p.sp / 4.7) * (p.on ? 1 : .15), ang = p.ph * Math.PI, bk = lerp(1, .10, Aa);
+    let x = sw.x * lerp(1, .35, Aa) + Math.cos(ang) * .0085 * b * bk + Math.sin(G.time * 1.1) * .0011 * bk;
+    let y = sw.y * lerp(1, .35, Aa) - Math.abs(Math.sin(ang)) * .010 * b * bk + Math.sin(G.time * 1.7) * .0014 * bk - clamp(p.v.y, -6, 6) * .0022 * (p.on ? 0 : 1) * bk + p.dip * .10;
+    let z = A.kz * lerp(1, .55, Aa);
+    let rx = phi + A.kr * lerp(1, .3, Aa) - p.dip * .25 + sw.y * 1.3 * bk;
+    let ry = sw.x * 1.6 * bk;
+    let rz = sw.x * 1.8 * bk + Math.cos(ang) * .010 * b * bk + (p.slide > 0 ? .20 * (1 - Aa) : 0);
+    x += sk * -.035 + sk * Math.cos(ang) * .020; y += sk * -.030 - sk * Math.abs(Math.sin(ang)) * .014; z += sk * .035;
+    rx += sk * -.10 + sk * Math.sin(ang * 2) * .025; ry += sk * .72; rz += sk * .16;
+    if (st === 'raise') { const q = 1 - ss(0, .32, t); y -= q * .20; rx -= q * .75; rz += q * .25; }
+    if (st === 'lower') { const q = ss(0, .20, t); y -= q * .20; rx -= q * .7; }
+    if (st === 'reload' && A.rp) { const q = A.rp; x += q[0]; y += q[1]; z += q[2]; rx += q[3]; ry += q[4]; rz += q[5]; }
+    // grenade throw and melee swing: the old view model rotated the gun about its own origin; the
+    // body's aim assembly pivots at the shoulders, so big yaw/roll would swing a cut arm end into view
+    if (A.tN > 0) { const dn = bump(0, .16, .72, A.tN); y -= dn * .06; rx -= dn * .18; rz -= dn * .16; x += dn * .035; }
+    if (A.tM > 0) { const k = bump(0, .13, .42, A.tM); x -= k * .10; y += k * .04; z -= k * .12; ry += k * .48; rz += k * .35; rx += k * .12; }
+    _qh.setFromEuler(_e.set(rx, ry, rz, 'YXZ'));
+    if (cp > 0) _ph.copy(PIVOT).sub(_eye).applyQuaternion(_qh).add(_eye); else _ph.copy(PIVOT);
+    _ph.x += x; _ph.y += y; _ph.z += z;
+    this.aim.quaternion.copy(_qh).slerp(_qa, Aa);
+    this.aim.position.copy(_ph).lerp(_pa, Aa);
+    // ---- moving parts (bolt, pump, slide, magazine, shell) follow the Arsenal's own animation
+    const am = A.m[cur];
+    for (const k in slot.mv) {
+      const o = slot.mv[k], q = am && am.mv[k]; if (!o || o.parent !== mount || !q) continue;
+      if (k === 'shell') o.position.copy(q.position); else o.position.copy(q.position).sub(q.userData.p || _zero);
+      o.rotation.copy(q.rotation); o.visible = q.visible;
+    }
+    // ---- muzzle flash + light in the main scene
+    const F = gun.muzzle;
+    this.mf.visible = A.mf.visible; this.mf.position.set(mount.position.x + F[0], mount.position.y + F[1], mount.position.z + F[2] - .035);
+    this.mf.rotation.z = A.mf.rotation.z; this.mf.scale.copy(A.mf.scale);
+    this.flash.position.set(mount.position.x + F[0], mount.position.y + F[1] + .03, mount.position.z + F[2]);
+    this.flash.intensity = A.fl.intensity || 0;
   }
 }
 
@@ -86,14 +208,16 @@ export class CharacterBody {
 // state (p, yaw, pitch, roll, v, sp, ph, on, slide, dead, eye...). st carries the smoothed
 // animation state and leg angles, d the rig parts. av is true for a third-person avatar:
 // its torso stays glued to the hips (the first-person collar slide exists only to keep the
-// model out of the local camera) and the head pitches with the view.
-export function driveGait(dt, p, st, d, av) {
+// model out of the local camera) and the head pitches with the view. fp is true for the local
+// first-person aim body: there the whole upper body must keep its standing offset under the
+// camera, so the hips drop by the full eye drop and only the legs fold.
+export function driveGait(dt, p, st, d, av, fp) {
   const eyeY = p.eye + (p.lift || 0) + (p.by || 0) + (p.dip || 0);
   const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), k = r => 1 - Math.exp(-dt * r);
   st.air += ((p.on ? 0 : 1) - st.air) * k(10);
   st.slide += ((p.slide > 0 ? clamp(p.slide / .55, 0, 1) : 0) - st.slide) * k(16);
   // the eye drops with crouch, slide, landing dip and camera bob; the hips follow most of it
-  const dropG = clamp((REST_EYE - eyeY) * .72, 0, .52);
+  const dropG = av ? clamp((REST_EYE - eyeY) * (fp ? 1 : .72), 0, fp ? .70 : .52) : clamp((REST_EYE - eyeY) * .72, 0, .52);
   // walk cycle: one stride per 2 steps of the player's gait phase
   const gait = clamp(p.sp / 4.7, 0, 1.5) * (p.on && p.slide <= 0 && !p.dead ? 1 : 0), gk = clamp(gait, 0, 1);
   // strafing turns the hips toward the way the player is moving; backpedalling runs the cycle in reverse
