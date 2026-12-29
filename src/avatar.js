@@ -9,6 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
 import { charById, driveGait } from './character.js';
 import { loadGunVisual } from './vandal-visual.js';
+import { K } from './scale.js';
 
 const PARTS = /^P_(Hips|Torso|Head|Arm[LR]|Thigh[LR]|Shin[LR]|Foot[LR])$/;
 // The rifle-ready pose was built around the carbine's weapon frame: the receiver sits at
@@ -52,6 +53,7 @@ export class PlayerAvatar {
       wrap.matrix.copy(weaponFrame()); wrap.add(new THREE.Object3D());
       parts.Torso.add(wrap);
       loadGunVisual({ o: wrap, mv: {}, R: new THREE.Vector3(...RGL), L: new THREE.Vector3(...LGL) }, 'vandal.glb');
+      root.scale.setScalar(K);   // rig is authored in metres; K keeps the avatar the same size relative to the enlarged world
       this.root.clear(); this.root.add(root); this.parts = parts; this.ready = true;
       this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
     }, undefined, e => console.warn('Could not load avatar', e));
@@ -72,14 +74,14 @@ export class PlayerAvatar {
 let test = null;
 export function devRemote(G, dt) {
   const av = G.avatar, p = G.pl; if (!av || !p) return;
-  if (!test) test = { p: { x: p.p.x, y: p.p.y, z: p.p.z }, cx: p.p.x, cz: p.p.z, a: Math.atan2(-Math.cos(p.yaw), -Math.sin(p.yaw)), sp: 4.7, ph: 0, yaw: 0, pitch: 0, roll: 0, v: { x: 0, z: 0 }, on: true, slide: 0, dead: false, eye: 1.64, lift: 0, by: 0, dip: 0 };
-  const t = test, R = 5;
+  if (!test) test = { p: { x: p.p.x, y: p.p.y, z: p.p.z }, cx: p.p.x, cz: p.p.z, a: Math.atan2(-Math.cos(p.yaw), -Math.sin(p.yaw)), sp: 4.7 * K, ph: 0, yaw: 0, pitch: 0, roll: 0, v: { x: 0, z: 0 }, on: true, slide: 0, dead: false, eye: 1.64 * K, lift: 0, by: 0, dip: 0 };
+  const t = test, R = 5 * K;
   t.a += t.sp / R * dt;                                   // tangent speed = sp
   t.p.x = t.cx + Math.cos(t.a) * R; t.p.z = t.cz + Math.sin(t.a) * R;
-  t.p.y = G.solid.floor(t.p.x, t.p.y + 1.2, t.p.z, 6).y;
+  t.p.y = G.solid.floor(t.p.x, t.p.y + 1.2 * K, t.p.z, 6 * K).y;
   t.v.x = -Math.sin(t.a) * t.sp; t.v.z = Math.cos(t.a) * t.sp;
   t.yaw = Math.atan2(-t.v.x, -t.v.z);                     // forward is (-sin yaw, -cos yaw)
-  t.ph += t.sp * dt / 1.72;                               // same stride as Player.update
+  t.ph += t.sp * dt / (1.72 * K);                         // same stride as Player.update
   // mirror the local body state so crouch, slide, jump and landing dips can be verified
   t.eye = p.eye; t.roll = p.roll || 0; t.pitch = p.pitch || 0; t.on = p.on; t.dead = !!p.dead;
   t.slide = p.slide || 0; t.lift = p.lift || 0; t.by = p.by || 0; t.dip = p.dip || 0;

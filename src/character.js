@@ -9,6 +9,7 @@ import { assetURL } from './textures.js';
 import { loadGunVisual, loadPistolVisual } from './vandal-visual.js';
 import { ARMS } from './weapons.js';
 import { partMaterial } from './geo.js';
+import { K } from './scale.js';
 
 export const CHARS = [
   { id: 'swat', name: 'SWAT', tag: 'Tactical · Digital camo', card: 'char_swat.jpg', body: 'swat_body.glb', fp: 'swat_fp.glb', arms: 'swat_arms.glb' },
@@ -75,7 +76,7 @@ function flashTexture() {
 export class CharacterBody {
   constructor(G) {
     this.G = G; this.root = new THREE.Group(); this.root.name = 'PlayerBody'; this.root.visible = false; G.S.add(this.root);
-    this.ready = false; this.id = null; this.parts = {}; this.air = 0; this.slide = 0; this.steer = 0; this.fwd = FWD;
+    this.ready = false; this.id = null; this.parts = {}; this.air = 0; this.slide = 0; this.steer = 0; this.fwd = FWD * K;
     this.L = { thigh: 0, shin: 0 }, this.R = { thigh: 0, shin: 0 };
     this.fl = { z: 0, lift: 0, swing: 0 }, this.fr = { z: 0, lift: 0, swing: 0 };
     this.aim = null; this.mounts = {}; this.slots = {}; this.armNodes = {};
@@ -145,7 +146,7 @@ export class CharacterBody {
       this.mf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
       this.mf.visible = false; aim.add(this.mf);
       this.flash = new THREE.PointLight('#ffb560', 0, 3, 1.6); aim.add(this.flash);
-      this.root.clear(); this.root.add(root); this.ready = true; this.id = c.id;
+      this.root.clear(); root.scale.setScalar(K); this.root.add(root); this.ready = true; this.id = c.id;
       this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
     }, undefined, e => console.warn('Could not load character body', e));
   }
@@ -155,7 +156,7 @@ export class CharacterBody {
     // local first person draws no body of its own — only the Arsenal arms and weapon
     if (!G.fpBody) { this.root.visible = false; return; }
     // the camera drops inside the hips as the player goes down, so the body steps out of view there
-    this.root.visible = on && this.ready && !(p.dead && eyeY < .62); if (!this.root.visible) return;
+    this.root.visible = on && this.ready && !(p.dead && eyeY < .62 * K); if (!this.root.visible) return;
     const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), bx = p.bx || 0;
     // the camera is the eyes, so the body axis sits 8.5 cm behind it and sways with the view bob
     this.root.position.set(p.p.x - sy * this.fwd + cy * bx, p.p.y, p.p.z - cy * this.fwd - sy * bx);
@@ -176,7 +177,7 @@ export class CharacterBody {
     // eye and view axes in Torso-local space (undo the torso's steer counter-rotation and roll)
     _m.compose(this.parts.Hips.position, this.parts.Hips.quaternion, this.parts.Hips.scale)
       .multiply(_m2.compose(this.parts.Torso.position, this.parts.Torso.quaternion, this.parts.Torso.scale)).invert();
-    _eye.set(0, eyeY, -EYE_OFF).applyMatrix4(_m);
+    _eye.set(0, eyeY / K, -EYE_OFF).applyMatrix4(_m);
     const cp = clamp(G.C.rotation.x, -1.54, 1.54);
     _qt.setFromRotationMatrix(_m);
     _f.set(0, Math.sin(cp), -Math.cos(cp)).applyQuaternion(_qt);
@@ -191,11 +192,11 @@ export class CharacterBody {
     // arm into the middle of the screen; plus the weapon feel deltas the old view model applied
     // to its own root
     const phi = cp;
-    const sw = A.sw, sk = A.spk || 0, b = Math.min(1, p.sp / 4.7) * (p.on ? 1 : .15), ang = p.ph * Math.PI, bk = lerp(1, .10, Aa);
+    const sw = A.sw, sk = A.spk || 0, b = Math.min(1, p.sp / (4.7 * K)) * (p.on ? 1 : .15), ang = p.ph * Math.PI, bk = lerp(1, .10, Aa), dl = p.dip / K;
     let x = sw.x * lerp(1, .35, Aa) + Math.cos(ang) * .0085 * b * bk + Math.sin(G.time * 1.1) * .0011 * bk;
-    let y = sw.y * lerp(1, .35, Aa) - Math.abs(Math.sin(ang)) * .010 * b * bk + Math.sin(G.time * 1.7) * .0014 * bk - clamp(p.v.y, -6, 6) * .0022 * (p.on ? 0 : 1) * bk + p.dip * .10;
+    let y = sw.y * lerp(1, .35, Aa) - Math.abs(Math.sin(ang)) * .010 * b * bk + Math.sin(G.time * 1.7) * .0014 * bk - clamp(p.v.y / K, -6, 6) * .0022 * (p.on ? 0 : 1) * bk + dl * .10;
     let z = A.kz * lerp(1, .55, Aa);
-    let rx = phi + A.kr * lerp(1, .3, Aa) - p.dip * .25 + sw.y * 1.3 * bk;
+    let rx = phi + A.kr * lerp(1, .3, Aa) - dl * .25 + sw.y * 1.3 * bk;
     let ry = sw.x * 1.6 * bk;
     let rz = sw.x * 1.8 * bk + Math.cos(ang) * .010 * b * bk + (p.slide > 0 ? .20 * (1 - Aa) : 0);
     x += sk * -.035 + sk * Math.cos(ang) * .020; y += sk * -.030 - sk * Math.abs(Math.sin(ang)) * .014; z += sk * .035;
@@ -236,18 +237,20 @@ export class CharacterBody {
 // first-person aim body: there the whole upper body must keep its standing offset under the
 // camera, so the hips drop by the full eye drop and only the legs fold.
 export function driveGait(dt, p, st, d, av, fp) {
-  const eyeY = p.eye + (p.lift || 0) + (p.by || 0) + (p.dip || 0);
+  // The rig stays in authored local metres (its root is scaled by K for third-person avatars),
+  // so world-space eye height, speeds and velocity are divided by K before driving the pose.
+  const eyeY = (p.eye + (p.lift || 0) + (p.by || 0) + (p.dip || 0)) / K, sp = p.sp / K;
   const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), k = r => 1 - Math.exp(-dt * r);
   st.air += ((p.on ? 0 : 1) - st.air) * k(10);
   st.slide += ((p.slide > 0 ? clamp(p.slide / .55, 0, 1) : 0) - st.slide) * k(16);
   // the eye drops with crouch, slide, landing dip and camera bob; the hips follow most of it
   const dropG = av ? clamp((REST_EYE - eyeY) * (fp ? 1 : .72), 0, fp ? .70 : .52) : clamp((REST_EYE - eyeY) * .72, 0, .52);
   // walk cycle: one stride per 2 steps of the player's gait phase
-  const gait = clamp(p.sp / 4.7, 0, 1.5) * (p.on && p.slide <= 0 && !p.dead ? 1 : 0), gk = clamp(gait, 0, 1);
+  const gait = clamp(sp / 4.7, 0, 1.5) * (p.on && p.slide <= 0 && !p.dead ? 1 : 0), gk = clamp(gait, 0, 1);
   // strafing turns the hips toward the way the player is moving; backpedalling runs the cycle in reverse
-  const vf = -p.v.x * sy - p.v.z * cy, vr = p.v.x * cy - p.v.z * sy, back = vf < -Math.max(.3, Math.abs(vr));
+  const vf = (-p.v.x * sy - p.v.z * cy) / K, vr = (p.v.x * cy - p.v.z * sy) / K, back = vf < -Math.max(.3, Math.abs(vr));
   st.steer += ((back ? 0 : clamp(Math.atan2(vr, Math.max(vf, .25)), -.8, .8) * gk) - st.steer) * k(12);
-  const S = .25 * gait, h = (.07 + .07 * clamp(p.sp / 7.1, 0, 1)) * gk, u = ((p.ph / 2) % 1 + 1) % 1, ul = back ? 1 - u : u, ur = (ul + .5) % 1, fl = footPath(ul, S, h, st.fl), fr = footPath(ur, S, h, st.fr);
+  const S = .25 * gait, h = (.07 + .07 * clamp(sp / 7.1, 0, 1)) * gk, u = ((p.ph / 2) % 1 + 1) % 1, ul = back ? 1 - u : u, ur = (ul + .5) % 1, fl = footPath(ul, S, h, st.fl), fr = footPath(ur, S, h, st.fr);
   // blend overrides: sliding throws both feet forward, jumping tucks them
   const sl = st.slide, ai = st.air;
   let zl = lerp(fl.z, -.34, sl), zr = lerp(fr.z, -.15, sl), ll = lerp(fl.lift, 0, sl), lr = lerp(fr.lift, 0, sl), swl = fl.swing * (1 - sl), swr = fr.swing * (1 - sl);

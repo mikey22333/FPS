@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import * as GN from './guns.js';
 import { loadVandalVisual, loadSniperVisual, loadPistolVisual, loadShotgunVisual, loadArinArms } from './vandal-visual.js';
 import { partMaterial } from './geo.js';
+import { SCALE, K } from './scale.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), D = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, bump = (a, b, c, t) => ss(a, b, t) * (1 - ss(b, c, t)), rnd = (a = 1) => (Math.random() - .5) * 2 * a;
 // spread in degrees (half angle), rec = [pitch, yaw, climb], fall = [start, end, factor]
 export const ARMS = {
@@ -18,7 +19,7 @@ export class Arsenal {
     this.m = {}; const HR = {}, HL = {}; for (const k of ORDER) { const g = ARMS[k].make(), o = new THREE.Group(); o.add(new THREE.Mesh(g.body, this.M)); const mv = {}; for (const n in g.move) { const [q, p] = g.move[n], m = mv[n] = new THREE.Mesh(q, this.M); m.position.set(...p); m.userData.p = V(...p); o.add(m); } const r = new THREE.Mesh(HR[0] ||= GN.hand(1, 'grip'), this.M), l = new THREE.Mesh(HL[g.Lk] ||= GN.hand(-1, g.Lk), this.M); r.position.set(...g.R); l.position.set(...g.L); o.add(r, l); if (g.glass) { const [w, h, z, y] = g.glass, q = new THREE.Mesh(new THREE.CircleGeometry(Math.min(w, h) / 2, 24), new THREE.MeshBasicMaterial({ color: '#8fd0e8', transparent: true, opacity: .07, depthWrite: false })); q.position.set(0, y, z); o.add(q); } o.visible = false; this.root.add(o); this.m[k] = { o, mv, r, l, g, R: V(...g.R), L: V(...g.L) }; }
     const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.translate(64, 64); const q = x.createRadialGradient(0, 0, 0, 0, 0, 60); q.addColorStop(0, 'rgba(255,250,225,1)'); q.addColorStop(.22, 'rgba(255,214,130,.95)'); q.addColorStop(.6, 'rgba(255,130,40,.28)'); q.addColorStop(1, 'rgba(255,90,20,0)'); x.fillStyle = q; x.beginPath(); for (let i = 0; i < 18; i++) { const r = i % 2 ? 16 : 40 + Math.random() * 22, a = i / 18 * 6.283; x.lineTo(Math.cos(a) * r, Math.sin(a) * r); } x.fill(); x.beginPath(); x.arc(0, 0, 26, 0, 7); x.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; this.mf = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); this.mf.visible = false; this.root.add(this.mf);
     // thrown frag grenades
-    const gg = GN.grenade(); this.gm = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(gg, this.M); m.visible = false; G.S.add(m); return m; }); this.gn = []; this.hg = new THREE.Mesh(gg, this.M); this.hg.visible = false; this.hg.scale.setScalar(.82); this.hgo = V(.008, .031, -.020); this.rig.add(this.hg); this.gl = new THREE.Mesh(GN.hand(-1, 'cup'), this.M); this.gl.visible = false; this.rig.add(this.gl);
+    const gg = GN.grenade(); this.gm = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(gg, this.M); m.visible = false; m.scale.setScalar(K); G.S.add(m); return m; }); this.gn = []; this.hg = new THREE.Mesh(gg, this.M); this.hg.visible = false; this.hg.scale.setScalar(.82); this.hgo = V(.008, .031, -.020); this.rig.add(this.hg); this.gl = new THREE.Mesh(GN.hand(-1, 'cup'), this.M); this.gl.visible = false; this.rig.add(this.gl);
     // with the first-person aim body (character.js) the imported guns and arms are loaded
     // straight onto the body's mounts, so the separate view-model scene stays procedural only
     if (!G.fpBody) {
@@ -38,16 +39,16 @@ export class Arsenal {
   rest() { const m = this.m[this.cur], hs = this.w.hs || 1; for (const n in m.mv) { m.mv[n].position.copy(m.mv[n].userData.p); m.mv[n].rotation.set(0, 0, 0); m.mv[n].visible = n !== 'shell'; } m.l.position.copy(m.L); m.r.position.copy(m.R); m.l.rotation.set(0, 0, 0); m.r.rotation.set(0, 0, 0); m.l.scale.setScalar(hs); m.r.scale.setScalar(hs); m.l.visible = true; }
   reload() { const w = this.w, a = this.am[this.cur]; if (this.st !== 'idle' && this.st !== 'fire' || a.m >= w.mag || a.r <= 0 || this.tN > 0) return; this.st = 'reload'; this.t = 0; this.ev = 0; this.rp = [0, 0, 0, 0, 0, 0]; this.G.hud?.weapon(this); }
   give(f = 1) { let any = false; for (const k of ORDER) { const w = ARMS[k], a = this.am[k], n = Math.min(w.max, a.r + Math.ceil(w.mag * f * (k === 'sniper' ? 1.6 : k === 'shotgun' ? 1.7 : 2))); if (n > a.r) any = true; a.r = n; } this.G.hud?.weapon(this); return any; }
-  spread() { const w = this.w, p = this.G.pl, mv = Math.min(1, p.sp / 5); return lerp(w.hip * (1 + mv * .9 + (p.on ? 0 : 1.2) - (p.crouch ? .3 : 0)), w.ads * (1 + mv * .6 + (p.on ? 0 : 5)) + (w.scope ? (p.on ? mv * .35 : 3) : 0), this.a) + this.heat * lerp(1, .45, this.a); }
+  spread() { const w = this.w, p = this.G.pl, mv = Math.min(1, p.sp / (5 * K)); return lerp(w.hip * (1 + mv * .9 + (p.on ? 0 : 1.2) - (p.crouch ? .3 : 0)), w.ads * (1 + mv * .6 + (p.on ? 0 : 5)) + (w.scope ? (p.on ? mv * .35 : 3) : 0), this.a) + this.heat * lerp(1, .45, this.a); }
   dir(o, sp) { const c = this.G.C, f = V(0, 0, -1).applyQuaternion(c.quaternion), r = V(1, 0, 0).applyQuaternion(c.quaternion), u = V(0, 1, 0).applyQuaternion(c.quaternion), a = Math.random() * 6.283, q = Math.sqrt(Math.random()) * Math.tan(sp * D); return o.copy(f).addScaledVector(r, Math.cos(a) * q).addScaledVector(u, Math.sin(a) * q).normalize(); }
   fire() {
-    const G = this.G, w = this.w, a = this.am[this.cur], p = G.pl, c = G.C; if (a.m <= 0) { G.snd('dry', { v: .5 }); this.cd = .25; if (a.r > 0) this.reload(); return; } a.m--; this.shots++; this.cd = 60 / w.rpm; this.st = 'fire'; this.t = 0; this.ev = 0; const sp = this.spread(), o = c.position.clone(), d = V(), f = V(0, 0, -1).applyQuaternion(c.quaternion), r = V(1, 0, 0).applyQuaternion(c.quaternion), u = V(0, 1, 0).applyQuaternion(c.quaternion), mz = o.clone().addScaledVector(f, 1).addScaledVector(r, .15 * (1 - this.a)).addScaledVector(u, -.13 * (1 - this.a) - .035 * this.a); let any = 0, crit = 0, dead = 0; const tally = new Map();
-    for (let i = 0; i < (w.pel || 1); i++) { this.dir(d, i ? sp : w.pel ? sp * .3 : sp); let left = w.pen || 1, s = 0, pt = o.clone(), max = 420, skip = new Set(), end = null; const h = G.solid.ray(o, d, max); const lim = h ? h.t : max; while (left-- > 0) { const e = G.army.hitscan(o, d, lim, skip); if (!e) break; skip.add(e.e); const t = e.t, k = t < w.fall[0] ? 1 : lerp(1, w.fall[2], clamp((t - w.fall[0]) / (w.fall[1] - w.fall[0]), 0, 1)), at = o.clone().addScaledVector(d, t), q = tally.get(e.e) || { dmg: 0, crit: false, at, part: e.name, n: 0 }; q.dmg += w.dmg * k * e.f; q.crit ||= e.f > 1.5; q.n++; tally.set(e.e, q); any++; if (i < 5) G.fx.sparks(at, d.clone().negate(), e.f > 1.5 ? 10 : 6, e.name === 'core' ? [.5, .85, 1] : undefined); end = at; if (left > 0) end = null; } if (!end) { if (h) { end = o.clone().addScaledVector(d, h.t); G.fx.impact(end, h.n, h.code, G.soil(end)); if (i < 2) { const c = h.code; G.snd(c === 1 ? 'imetal' : c === 5 ? 'iglass' : c === 7 || c === 4 ? 'iearth' : 'iplaster', { v: .8, p: end, max: 70 }); } } else end = o.clone().addScaledVector(d, 260); } if (!w.pel || i % 3 === 0) G.fx.tracer(mz, end, [1, .84, .55], w.scope ? .035 : .018, w.scope ? 16 : 8, w.scope ? 520 : 330); }
-    for (const [e, q] of tally) { this.hits++; if (q.crit) { crit = 1; this.heads++; } if (G.army.damage(e, q.dmg, { d, at: q.at, crit: q.crit, part: q.part, w: this.cur, push: w.pel ? 5 : w.scope ? 6 : 2.2 })) dead = 1; } if (any) { G.hud.hit(dead ? 2 : crit ? 1 : 0); G.snd(dead ? 'kill' : crit ? 'crit' : 'hit', { v: dead ? .5 : .42, j: 0 }); }
+    const G = this.G, w = this.w, a = this.am[this.cur], p = G.pl, c = G.C; if (a.m <= 0) { G.snd('dry', { v: .5 }); this.cd = .25; if (a.r > 0) this.reload(); return; } a.m--; this.shots++; this.cd = 60 / w.rpm; this.st = 'fire'; this.t = 0; this.ev = 0; const sp = this.spread(), o = c.position.clone(), d = V(), f = V(0, 0, -1).applyQuaternion(c.quaternion), r = V(1, 0, 0).applyQuaternion(c.quaternion), u = V(0, 1, 0).applyQuaternion(c.quaternion), mz = o.clone().addScaledVector(f, K).addScaledVector(r, .15 * (1 - this.a) * K).addScaledVector(u, (-.13 * (1 - this.a) - .035 * this.a) * K); let any = 0, crit = 0, dead = 0; const tally = new Map();
+    for (let i = 0; i < (w.pel || 1); i++) { this.dir(d, i ? sp : w.pel ? sp * .3 : sp); let left = w.pen || 1, s = 0, pt = o.clone(), max = 420 * K, skip = new Set(), end = null; const h = G.solid.ray(o, d, max); const lim = h ? h.t : max; while (left-- > 0) { const e = G.army.hitscan(o, d, lim, skip); if (!e) break; skip.add(e.e); const t = e.t, k = t < w.fall[0] * K ? 1 : lerp(1, w.fall[2], clamp((t - w.fall[0] * K) / ((w.fall[1] - w.fall[0]) * K), 0, 1)), at = o.clone().addScaledVector(d, t), q = tally.get(e.e) || { dmg: 0, crit: false, at, part: e.name, n: 0 }; q.dmg += w.dmg * k * e.f; q.crit ||= e.f > 1.5; q.n++; tally.set(e.e, q); any++; if (i < 5) G.fx.sparks(at, d.clone().negate(), e.f > 1.5 ? 10 : 6, e.name === 'core' ? [.5, .85, 1] : undefined); end = at; if (left > 0) end = null; } if (!end) { if (h) { end = o.clone().addScaledVector(d, h.t); G.fx.impact(end, h.n, h.code, G.soil(end)); if (i < 2) { const c = h.code; G.snd(c === 1 ? 'imetal' : c === 5 ? 'iglass' : c === 7 || c === 4 ? 'iearth' : 'iplaster', { v: .8, p: end, max: 70 }); } } else end = o.clone().addScaledVector(d, 260 * K); } if (!w.pel || i % 3 === 0) G.fx.tracer(mz, end, [1, .84, .55], (w.scope ? .035 : .018) * K, (w.scope ? 16 : 8) * K, (w.scope ? 520 : 330) * K); }
+    for (const [e, q] of tally) { this.hits++; if (q.crit) { crit = 1; this.heads++; } if (G.army.damage(e, q.dmg, { d, at: q.at, crit: q.crit, part: q.part, w: this.cur, push: (w.pel ? 5 : w.scope ? 6 : 2.2) * K })) dead = 1; } if (any) { G.hud.hit(dead ? 2 : crit ? 1 : 0); G.snd(dead ? 'kill' : crit ? 'crit' : 'hit', { v: dead ? .5 : .42, j: 0 }); }
     // feel: sound, flash, recoil, casing
-    G.snd(w.snd[this.shots % w.snd.length], { v: w.v, rev: w.scope || w.pel ? .55 : .3 }); const kk = lerp(1, .72, this.a) * (p.crouch ? .8 : 1); p.recv.x += w.rec[0] * 24 * kk; p.recv.y += rnd(w.rec[1]) * 24 * kk; p.pitch = clamp(p.pitch + w.rec[2] * kk, -1.5, 1.5); this.kz = Math.min(.12, this.kz + w.kz); this.kr += w.rec[0] * 2.2; this.heat = Math.min(2.4, this.heat + w.bloom); p.shake = Math.min(1, p.shake + (w.pel || w.scope ? .28 : .07)); const m = this.m[this.cur], F = m.g.muzzle; this.mf.position.set(F[0], F[1], F[2] - .035); this.mf.rotation.z = rnd(3); this.mf.scale.setScalar(.17 * w.flash * (.8 + Math.random() * .5)); this.mf.visible = true; this.mt = .038; this.fl.position.copy(this.root.position).add(V(F[0], F[1] + .03, F[2])); this.fl.intensity = 1.1 * w.flash; G.fx.flash(mz, 30 * w.flash, .07); G.fx.add(mz.clone().addScaledVector(f, .5), f.clone().multiplyScalar(1.4).add(V(rnd(.2), .4, rnd(.2))), { l: .6, s0: .06, s1: .36 * w.flash, k: 'smoke', c: [.85, .85, .85], a: .10, d: 2 }); if (w.case) this.eject(); G.rumble?.(w.pel || w.scope ? .7 : .25); G.hud.weapon(this); G.army.noise?.(p.p);
+    G.snd(w.snd[this.shots % w.snd.length], { v: w.v, rev: w.scope || w.pel ? .55 : .3 }); const kk = lerp(1, .72, this.a) * (p.crouch ? .8 : 1); p.recv.x += w.rec[0] * 24 * kk; p.recv.y += rnd(w.rec[1]) * 24 * kk; p.pitch = clamp(p.pitch + w.rec[2] * kk, -1.5, 1.5); this.kz = Math.min(.12, this.kz + w.kz); this.kr += w.rec[0] * 2.2; this.heat = Math.min(2.4, this.heat + w.bloom); p.shake = Math.min(1, p.shake + (w.pel || w.scope ? .28 : .07)); const m = this.m[this.cur], F = m.g.muzzle; this.mf.position.set(F[0], F[1], F[2] - .035); this.mf.rotation.z = rnd(3); this.mf.scale.setScalar(.17 * w.flash * (.8 + Math.random() * .5)); this.mf.visible = true; this.mt = .038; this.fl.position.copy(this.root.position).add(V(F[0], F[1] + .03, F[2])); this.fl.intensity = 1.1 * w.flash; G.fx.flash(mz, 30 * w.flash, .07); G.fx.add(mz.clone().addScaledVector(f, .5 * K), f.clone().multiplyScalar(1.4 * K).add(V(rnd(.2 * K), .4 * K, rnd(.2 * K))), { l: .6, s0: .06 * K, s1: .36 * w.flash * K, k: 'smoke', c: [.85, .85, .85], a: .10, d: 2 }); if (w.case) this.eject(); G.rumble?.(w.pel || w.scope ? .7 : .25); G.hud.weapon(this); G.army.noise?.(p.p);
   }
-  eject(red) { const G = this.G, c = G.C, r = V(1, 0, 0).applyQuaternion(c.quaternion), u = V(0, 1, 0).applyQuaternion(c.quaternion), f = V(0, 0, -1).applyQuaternion(c.quaternion), q = c.position.clone().addScaledVector(f, .42).addScaledVector(r, .10 * (1 - this.a) + .03).addScaledVector(u, -.10); G.fx.casing(q, r.multiplyScalar(1.7 + Math.random()).addScaledVector(u, 1.3 + Math.random() * .7).addScaledVector(f, rnd(.4)).add(G.pl.v), red); }
+  eject(red) { const G = this.G, c = G.C, r = V(1, 0, 0).applyQuaternion(c.quaternion), u = V(0, 1, 0).applyQuaternion(c.quaternion), f = V(0, 0, -1).applyQuaternion(c.quaternion), q = c.position.clone().addScaledVector(f, .42 * K).addScaledVector(r, (.10 * (1 - this.a) + .03) * K).addScaledVector(u, -.10 * K); G.fx.casing(q, r.multiplyScalar((1.7 + Math.random()) * K).addScaledVector(u, (1.3 + Math.random() * .7) * K).addScaledVector(f, rnd(.4) * K).add(G.pl.v), red); }
   throwN() { if (this.tN > 0 || this.st === 'lower' || this.st === 'raise') return; if (this.nades <= 0) { this.G.snd('dry', { v: .4 }); return; } if (this.st === 'reload') { this.st = 'idle'; this.rest(); } this.tN = .001; this.G.snd('pin', { v: .5 }); this.thrown = false; }
   melee() { if (this.tM > 0 || this.tN > 0 || this.st === 'lower' || this.st === 'raise') return; if (this.st === 'reload') { this.st = 'idle'; this.rest(); } this.tM = .001; this.mh = false; this.G.snd('swing', { v: .6 }); }
   // i: {fire, press, ads, reload, slot, wheel, last, nade, melee, dx, dy, noads}
@@ -60,8 +61,8 @@ export class Arsenal {
     if (this.st === 'reload') this.doReload(dt, w, am, i);
     const can = (this.st === 'idle' || (this.st === 'fire' && this.cd <= 0)) && !busy && this.cd <= 0 && !p.dead; if (can && (this.spk || 0) < .4 && (w.auto ? i.fire : i.press || this.buf > 0)) { this.buf = 0; this.fire(); } if (i.press && !w.auto) this.buf = .14; else this.buf = Math.max(0, (this.buf || 0) - dt); if (can && am.m === 0 && am.r > 0 && this.st === 'idle' && this.t > .15) this.reload();
     // ---- pose
-    this.spk = (this.spk || 0) + ((sprint && p.sp > 5.5 ? 1 : 0) - (this.spk || 0)) * (1 - Math.exp(-dt * 11)); const sk = this.spk; this.kz += (0 - this.kz) * (1 - Math.exp(-dt * 13)); this.kr += (0 - this.kr) * (1 - Math.exp(-dt * 12)); const sw = this.sw; sw.x += (clamp(-(i.dx || 0) * .0011, -.030, .030) - sw.x) * (1 - Math.exp(-dt * 11)); sw.y += (clamp((i.dy || 0) * .0011, -.026, .026) - sw.y) * (1 - Math.exp(-dt * 11)); const b = Math.min(1, p.sp / 4.7) * (p.on ? 1 : .15), a = p.ph * Math.PI, bk = lerp(1, .10, A), t = G.time, h = w.hp, s = m.g.sight, az = w.az ?? -(m.g.eye + s[2]);
-    let x = lerp(h[0], -s[0], A) + sw.x * lerp(1, .35, A) + Math.cos(a) * .0085 * b * bk + Math.sin(t * 1.1) * .0011 * bk, y = lerp(h[1], -s[1], A) + sw.y * lerp(1, .35, A) - Math.abs(Math.sin(a)) * .010 * b * bk + Math.sin(t * 1.7) * .0014 * bk - clamp(p.v.y, -6, 6) * .0022 * (p.on ? 0 : 1) * bk + p.dip * .10, z = lerp(h[2], az, A) + this.kz * lerp(1, .55, A), rx = this.kr * lerp(1, .3, A) - p.dip * .25 + sw.y * 1.3 * bk, ry = sw.x * 1.6 * bk, rz = sw.x * 1.8 * bk + Math.cos(a) * .010 * b * bk + (p.slide > 0 ? .20 * (1 - A) : 0);
+    this.spk = (this.spk || 0) + ((sprint && p.sp > 5.5 * K ? 1 : 0) - (this.spk || 0)) * (1 - Math.exp(-dt * 11)); const sk = this.spk; this.kz += (0 - this.kz) * (1 - Math.exp(-dt * 13)); this.kr += (0 - this.kr) * (1 - Math.exp(-dt * 12)); const sw = this.sw; sw.x += (clamp(-(i.dx || 0) * .0011, -.030, .030) - sw.x) * (1 - Math.exp(-dt * 11)); sw.y += (clamp((i.dy || 0) * .0011, -.026, .026) - sw.y) * (1 - Math.exp(-dt * 11)); const b = Math.min(1, p.sp / (4.7 * K)) * (p.on ? 1 : .15), a = p.ph * Math.PI, bk = lerp(1, .10, A), t = G.time, h = w.hp, s = m.g.sight, az = w.az ?? -(m.g.eye + s[2]), dip = p.dip * SCALE;
+    let x = lerp(h[0], -s[0], A) + sw.x * lerp(1, .35, A) + Math.cos(a) * .0085 * b * bk + Math.sin(t * 1.1) * .0011 * bk, y = lerp(h[1], -s[1], A) + sw.y * lerp(1, .35, A) - Math.abs(Math.sin(a)) * .010 * b * bk + Math.sin(t * 1.7) * .0014 * bk - clamp(p.v.y * SCALE, -6, 6) * .0022 * (p.on ? 0 : 1) * bk + dip * .10, z = lerp(h[2], az, A) + this.kz * lerp(1, .55, A), rx = this.kr * lerp(1, .3, A) - dip * .25 + sw.y * 1.3 * bk, ry = sw.x * 1.6 * bk, rz = sw.x * 1.8 * bk + Math.cos(a) * .010 * b * bk + (p.slide > 0 ? .20 * (1 - A) : 0);
     x += sk * -.035; y += sk * -.030; z += sk * .035; rx += sk * -.10 + sk * Math.sin(a * 2) * .025; ry += sk * .72; rz += sk * .16; x += sk * Math.cos(a) * .020; y -= sk * Math.abs(Math.sin(a)) * .014;
     if (this.st === 'raise') { const q = 1 - ss(0, .32, this.t); y -= q * .20; rx -= q * .75; rz += q * .25; } if (this.st === 'lower') { const q = ss(0, .20, this.t); y -= q * .20; rx -= q * .7; }
     if (this.st === 'fire') { this.cycle(w, m); if (w.scope) { const q = bump(.38, .52, .92, this.t); x += q * .045; y += q * .030; rx += q * .12; ry += q * .10; rz += q * .40; } }
@@ -81,12 +82,12 @@ export class Arsenal {
     if (m.mv.slide) m.mv.slide.position.z = u < .70 ? (am.m ? 0 : .030) : (1 - ss(.70, .76, u)) * (am.m ? 0 : .030); if (this.cur === 'carbine') { const c = bump(.70, .79, .87, u); m.mv.bolt.position.z = c * .055; const h = bump(.66, .74, .92, u); L.position.lerp(V(-.035, .035, .13 + c * .055), h); } if (w.scope) { const b = m.mv.bolt, q = bump(.10, .20, .88, u); b.position.z = q * .085; b.rotation.z = bump(.05, .12, .93, u) * .9; const h = ss(.18, .32, u) * (1 - ss(.68, .80, u)); L.position.set(lerp(m.L.x, -.02, h), lerp(m.L.y, -.12 - bump(.30, .42, .60, u) * .12, h), lerp(m.L.z, -.06, h)); }
     if (this.ev === 0 && u > .20) { this.ev = 1; G.snd('magout', { v: .6 }); } if (this.ev === 1 && u > .59) { this.ev = 2; G.snd('magin', { v: .65 }); done(); } if (this.ev === 2 && u > .74) { this.ev = 3; if (this.cur !== 'pistol') G.snd('bolt', { v: .5 }); } if (u >= 1) { this.st = 'idle'; this.t = 0; this.rest(); G.hud.weapon(this); }
   }
-  strike() { const G = this.G, o = G.C.position, f = V(0, 0, -1).applyQuaternion(G.C.quaternion); let b = null, bd = 2.7; for (const e of G.army.list) { const q = V(e.p.x, e.p.y + (e.k === 'drone' ? 0 : e.k === 'hound' ? .6 : 1.2), e.p.z).sub(o), d = q.length(); if (d < bd && q.dot(f) / d > .55) { b = e; bd = d; } } if (b) { const at = o.clone().addScaledVector(f, Math.min(1.1, bd)); G.fx.sparks(at, f.clone().negate(), 12); G.snd('imetal', { v: .8 }); G.snd('thud', { v: .8 }); const k = G.army.damage(b, 85, { d: f, at, crit: false, part: 'body', w: 'melee', push: 7 }); G.hud.hit(k ? 2 : 0); G.pl.shake = Math.min(1, G.pl.shake + .25); } else { const h = G.solid.ray(o, f, 1.7); if (h) { G.snd(h.code === 1 ? 'imetal' : 'thud', { v: .5 }); G.pl.shake += .12; } } }
+  strike() { const G = this.G, o = G.C.position, f = V(0, 0, -1).applyQuaternion(G.C.quaternion); let b = null, bd = 2.7 * K; for (const e of G.army.list) { const q = V(e.p.x, e.p.y + (e.k === 'drone' ? 0 : e.k === 'hound' ? .6 * K : 1.2 * K), e.p.z).sub(o), d = q.length(); if (d < bd && q.dot(f) / d > .55) { b = e; bd = d; } } if (b) { const at = o.clone().addScaledVector(f, Math.min(1.1 * K, bd)); G.fx.sparks(at, f.clone().negate(), 12); G.snd('imetal', { v: .8 }); G.snd('thud', { v: .8 }); const k = G.army.damage(b, 85, { d: f, at, crit: false, part: 'body', w: 'melee', push: 7 * K }); G.hud.hit(k ? 2 : 0); G.pl.shake = Math.min(1, G.pl.shake + .25); } else { const h = G.solid.ray(o, f, 1.7 * K); if (h) { G.snd(h.code === 1 ? 'imetal' : 'thud', { v: .5 }); G.pl.shake += .12; } } }
   launch() {
     const G = this.G, c = G.C, f = V(0, 0, -1).applyQuaternion(c.quaternion), r = V(1, 0, 0).applyQuaternion(c.quaternion);
     this.nades--;
-    const g = { p: c.position.clone().addScaledVector(f, .35).addScaledVector(r, -.12), v: f.multiplyScalar(16.5).add(V(0, 3.4, 0)).addScaledVector(G.pl.v, .7), t: 0, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(2), rnd(2), rnd(2))), w: V(rnd(8), rnd(5), rnd(8)), rest: false };
-    const h = G.solid.ray(c.position, g.p.clone().sub(c.position).normalize(), .45); if (h) g.p.copy(c.position);
+    const g = { p: c.position.clone().addScaledVector(f, .35 * K).addScaledVector(r, -.12 * K), v: f.multiplyScalar(16.5 * K).add(V(0, 3.4 * K, 0)).addScaledVector(G.pl.v, .7), t: 0, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(2), rnd(2), rnd(2))), w: V(rnd(8), rnd(5), rnd(8)), rest: false };
+    const h = G.solid.ray(c.position, g.p.clone().sub(c.position).normalize(), .45 * K); if (h) g.p.copy(c.position);
     this.gn.push(g); G.snd('swing', { v: .5 }); G.snd('bounce', { v: .16, r: 1.7 }); G.hud.weapon(this);
   }
   // timed frag grenades: bounce and roll for 3 s after release, then burst with blast, shrapnel, smoke and dust
@@ -96,28 +97,28 @@ export class Arsenal {
     for (let i = this.gn.length - 1; i >= 0; i--) {
       const g = this.gn[i]; g.t += dt; let blow = g.t > FUSE;
       if (!g.rest) {
-        g.v.y -= 15 * dt; const sp = g.v.length(), L = sp * dt;
+        g.v.y -= 15 * K * dt; const sp = g.v.length(), L = sp * dt;
         if (L > 1e-5) {
-          const d = g.v.clone().divideScalar(sp), e = G.army.hitscan(g.p, d, L + .10, null, .12);
-          if (e) { g.p.addScaledVector(d, Math.max(0, e.t - .08)); blow = true; }
+          const d = g.v.clone().divideScalar(sp), e = G.army.hitscan(g.p, d, L + .10 * K, null, .12 * K);
+          if (e) { g.p.addScaledVector(d, Math.max(0, e.t - .08 * K)); blow = true; }
           else {
-            const h = G.solid.ray(g.p, d, L + .036);
+            const h = G.solid.ray(g.p, d, L + .036 * K);
             if (h) {
-              g.p.addScaledVector(d, Math.max(0, h.t - .036));
+              g.p.addScaledVector(d, Math.max(0, h.t - .036 * K));
               const n = h.n, vn = g.v.dot(n);
-              if (vn < -1.1) { // bounce: keep 32% of the normal speed, lose part of the slide
+              if (vn < -1.1 * K) { // bounce: keep 32% of the normal speed, lose part of the slide
                 g.v.addScaledVector(n, -vn * 1.32);
                 const q = g.v.dot(n), f = .78; g.v.x = n.x * q + (g.v.x - n.x * q) * f; g.v.y = n.y * q + (g.v.y - n.y * q) * f; g.v.z = n.z * q + (g.v.z - n.z * q) * f;
-                G.snd('bounce', { v: Math.min(.85, .16 - vn * .1), p: g.p, r: 1 + rnd(.08) });
-                g.w.set(g.v.z * 16, rnd(5), -g.v.x * 16);
+                G.snd('bounce', { v: Math.min(.85, .16 - vn * .1 * SCALE), p: g.p, r: 1 + rnd(.08) });
+                g.w.set(g.v.z * 16 * SCALE, rnd(5), -g.v.x * 16 * SCALE);
               } else { // skid and roll on the surface
                 g.v.addScaledVector(n, -vn);
                 g.v.multiplyScalar(Math.exp(-dt * (n.y > .7 ? 3.6 : 1.4)));
                 g.w.multiplyScalar(Math.exp(-dt * 2.6));
-                if (n.y > .7) { g.w.x = g.v.z * 18; g.w.z = -g.v.x * 18; }
-                if (n.y > .7 && g.v.lengthSq() < .02) { g.rest = true; g.v.set(0, 0, 0); g.w.set(0, 0, 0); }
+                if (n.y > .7) { g.w.x = g.v.z * 18 * SCALE; g.w.z = -g.v.x * 18 * SCALE; }
+                if (n.y > .7 && g.v.lengthSq() < .02 * K * K) { g.rest = true; g.v.set(0, 0, 0); g.w.set(0, 0, 0); }
               }
-              g.p.addScaledVector(n, .002);
+              g.p.addScaledVector(n, .002 * K);
             } else g.p.addScaledVector(d, L);
           }
         }
@@ -125,16 +126,16 @@ export class Arsenal {
       }
       // fuse smoke and sparks trailing from the top of a live grenade
       if (!blow) {
-        if (Math.random() < dt * 16) G.fx.add(g.p.clone().add(V(rnd(.012), .04, rnd(.012))), V(rnd(.12), rnd(.15, .45), rnd(.12)), { l: rnd(.35, .65), s0: .045, s1: .16, k: 'smoke', c: [.66, .66, .62], a: .3, d: 1.1, vr: rnd(1) });
-        if (Math.random() < dt * 5) G.fx.add(g.p.clone().add(V(rnd(.02), .05, rnd(.02))), V(rnd(.4), rnd(.1, .7), rnd(.4)), { l: .1, s0: .06, s1: .03, k: 'star', ad: 1, c: [1, .72, .36], a: .85 });
+        if (Math.random() < dt * 16) G.fx.add(g.p.clone().add(V(rnd(.012 * K), .04 * K, rnd(.012 * K))), V(rnd(.12 * K), rnd(.15, .45) * K, rnd(.12 * K)), { l: rnd(.35, .65), s0: .045 * K, s1: .16 * K, k: 'smoke', c: [.66, .66, .62], a: .3, d: 1.1, vr: rnd(1) });
+        if (Math.random() < dt * 5) G.fx.add(g.p.clone().add(V(rnd(.02 * K), .05 * K, rnd(.02 * K))), V(rnd(.4 * K), rnd(.1, .7) * K, rnd(.4 * K)), { l: .1, s0: .06 * K, s1: .03 * K, k: 'star', ad: 1, c: [1, .72, .36], a: .85 });
       }
       const m = this.gm[i]; if (m) { m.position.copy(g.p); m.quaternion.copy(g.q); }
       if (blow) {
         this.gn.splice(i, 1);
         // ground under the burst, for the scorch mark and the dust plume
-        let n = null, at = g.p.clone(); const gh = G.solid.ray(g.p.clone().add(V(0, .15, 0)), V(0, -1, 0), 1.15);
-        if (gh && gh.n.y > .55) { n = gh.n.clone(); at = g.p.clone().add(V(0, .15 - gh.t, 0)); }
-        G.blast(g.p.clone(), 7, 215, { frag: true, n, at, soil: G.soil(at) });
+        let n = null, at = g.p.clone(); const gh = G.solid.ray(g.p.clone().add(V(0, .15 * K, 0)), V(0, -1, 0), 1.15 * K);
+        if (gh && gh.n.y > .55) { n = gh.n.clone(); at = g.p.clone().add(V(0, .15 * K - gh.t, 0)); }
+        G.blast(g.p.clone(), 7 * K, 215, { frag: true, n, at, soil: G.soil(at) });
       }
     }
   }

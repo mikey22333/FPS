@@ -20,6 +20,7 @@ import { RelayRun, HoldOut, Walk } from './modes.js';
 import { START, CRATES, SHOTS, RELAYS } from './places.js';
 import { gz } from './terrain.js';
 import { wind } from './flora.js';
+import { SCALE, K } from './scale.js';
 const $ = s => document.querySelector(s), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), D = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), DEV = /[?&]dev/.test(location.search), TOUCH = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
 const store = { get(k, d) { try { const v = localStorage.getItem('sgfps.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('sgfps.' + k, JSON.stringify(v)); } catch { } } };
 const DIFF = {
@@ -54,7 +55,7 @@ async function load() {
 }
 function mood(n) { if (G.sky.name === n) return; G.sky.set(n); wind.strength.value = n === 'monsoon' ? 2.4 : 0; post.mood(G.sky.m, G.sky.dir); G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.tornado.active = !!G.sky.m.rain; G.debris.m.visible = !!G.sky.m.rain; if (G.sky.m.rain) { G.tornado.pickTarget(); G.tornado.placeMap(G.pl ? G.pl.p.x - 70 : 50, G.pl ? -G.pl.p.z - 40 : 35); } G.view.sun.copy(G.sky.dir); G.W.setClock(); G.W.setLamps?.(n === 'monsoon' ? 1 : 0); }
 // draw one of everything so no shader is compiled during play
-function warm() { const c = V(100, 0, -16); C.position.set(100, 0, -10); C.lookAt(c); G.view.begin(); let i = 0; for (const k in KIND) G.view.pose({ k, p: V(98 + i++, -4, -16), yaw: 0, ph: 0, sp: 0, aim: 1, spin: 0, gn: V(0, 1, 0), sun: true, gy: -4 }); G.view.end(); G.fx.explode(c, 2, { n: V(0, 1, 0) }); G.fx.casing(c, V()); G.props.setRelay(V(101, -4, -16)); G.props.zone(3); G.fx.update(.01, C, G.solid); G.pl.put(100, 0, -10, 0); G.arms.reset(); draw(.016); for (const k of ORDER) { G.arms.pick(k, true); G.arms.root.visible = true; G.arms.draw(R, .016); } G.fx.clear(); G.fx.L.length = 0; G.props.clear(); G.view.begin(); G.view.end(); }
+function warm() { const c = V(100, 0, -16); C.position.set(100, 0, -10); C.lookAt(c); G.view.begin(); let i = 0; for (const k in KIND) G.view.pose({ k, p: V(98 + i++, -4, -16), yaw: 0, ph: 0, sp: 0, aim: 1, spin: 0, gn: V(0, 1, 0), sun: true, gy: -4 }); G.view.end(); G.fx.explode(c, 2 * K, { n: V(0, 1, 0) }); G.fx.casing(c, V()); G.props.setRelay(V(101, -4, -16)); G.props.zone(3); G.fx.update(.01, C, G.solid); G.pl.put(100, 0, -10, 0); G.arms.reset(); draw(.016); for (const k of ORDER) { G.arms.pick(k, true); G.arms.root.visible = true; G.arms.draw(R, .016); } G.fx.clear(); G.fx.L.length = 0; G.props.clear(); G.view.begin(); G.view.end(); }
 
 // ---------- game services used by the modules
 G.snd = (n, o) => G.audio.play(n, o);
@@ -64,29 +65,29 @@ G.hurt = (d, from, k) => { const p = G.pl; if (p.dead || G.god || G.state !== 'p
 const NAME = { sentry: 'a Sentry', bite: 'a Hound', drone: 'a Drone', warden: 'the Warden', rocket: 'the Warden', stomp: 'the Warden', fall: 'the fall', self: 'your own frag grenade' };
 // o.foe: enemy rocket; o.frag: fragmentation grenade (o.n / o.at: ground normal and point for scorch and dust; o.soil: dirt colour)
 G.blast = (p, r, d, o = {}) => {
-  const up = V(p.x, p.y + .35, p.z);
+  const up = V(p.x, p.y + .35 * K, p.z);
   if (o.frag) { G.fx.frag(p, r, { n: o.n, at: o.at, soil: o.soil }); G.snd('frag', { v: 1, p, ref: 28, rev: .5 }); }
   else { G.fx.explode(p, r * 1.15, { n: o.n }); G.snd('boom', { v: 1, p, ref: 26, rev: .5 }); }
   if (!o.foe) {
     let n = 0, k = 0;
-    for (const e of G.army.list.slice()) { const c = V(e.p.x, e.p.y + KIND[e.k].chest, e.p.z), L = c.distanceTo(p); if (L > r + .4 || !G.solid.see(up, c)) continue; n++; if (G.army.damage(e, d * (1 - .7 * L / r), { w: 'blast', push: 6 * (1 - L / r) + 1, d: c.sub(p).normalize() })) k = 1; }
+    for (const e of G.army.list.slice()) { const c = V(e.p.x, e.p.y + KIND[e.k].chest, e.p.z), L = c.distanceTo(p); if (L > r + .4 * K || !G.solid.see(up, c)) continue; n++; if (G.army.damage(e, d * (1 - .7 * L / r), { w: 'blast', push: (6 * (1 - L / r) + 1) * K, d: c.sub(p).normalize() })) k = 1; }
     if (o.frag && G.army.list.length) { // shrapnel: steel splinters fly past the blast radius but stop at walls
-      const o0 = V(p.x, p.y + .2, p.z), range = r * 1.8, hit = new Map();
+      const o0 = V(p.x, p.y + .2 * K, p.z), range = r * 1.8, hit = new Map();
       for (let i = 0; i < 40; i++) {
         const a = Math.random() * 6.283, y = Math.random() * 1.25 - .3, q = Math.sqrt(Math.max(0, 1 - y * y)), dir = V(Math.cos(a) * q, y, Math.sin(a) * q);
-        const w = G.solid.ray(o0, dir, range), e = G.army.hitscan(o0, dir, w ? w.t : range, null, .08);
+        const w = G.solid.ray(o0, dir, range), e = G.army.hitscan(o0, dir, w ? w.t : range, null, .08 * K);
         if (e) hit.set(e.e, (hit.get(e.e) || 0) + 22 * (1 - .45 * e.t / range));
       }
-      for (const [e, dm] of hit) { n++; if (G.army.damage(e, dm, { w: 'shrapnel', push: .8, d: e.p.clone().sub(p).normalize() })) k = 1; }
+      for (const [e, dm] of hit) { n++; if (G.army.damage(e, dm, { w: 'shrapnel', push: .8 * K, d: e.p.clone().sub(p).normalize() })) k = 1; }
     }
     if (n) G.hud.hit(k ? 2 : 0);
   }
   const q = G.pl.chest(V()), L = q.distanceTo(p); if (L < r && G.solid.see(up, q)) G.hurt(d * (1 - L / r) * (o.foe ? 1 : .22), p, o.foe ? 'rocket' : 'self'); G.pl.shake = Math.min(1, G.pl.shake + .9 * clamp(1 - L / (r * 4), 0, 1));
 };
 G.collect = k => { const p = G.pl, A = G.arms; if (k === 'med') { if (p.hp >= 100) return false; p.hp = Math.min(100, p.hp + 30); G.hud.feed('First aid <b>+30</b>'); } if (k === 'armor') { if (p.armor >= 100) return false; p.armor = Math.min(100, p.armor + 50); G.hud.feed('Armour <b>+50</b>'); } if (k === 'ammo') { if (!A.give(.8)) return false; G.hud.feed('Ammo'); } if (k === 'nade') { if (A.nades >= 4) return false; A.nades++; G.hud.weapon(A); G.hud.feed('Frag grenade'); } G.snd('pick', { v: .5 }); return true; };
-G.army = null; const LAST = {}; G.onKillBase = (e, o) => { G.kills++; G.streakT = 4.5; G.mult = Math.min(5, 1 + Math.floor((G.streak = (G.streak || 0) + 1) / 3)); const c = o.crit ? 1.5 : 1, n = Math.round(KIND[e.k].pts * c) * G.mult; G.score(n); if (G.army.quiet) return; G.hud.feed(`${KIND[e.k].n}${o.part === 'head' ? ' headshot' : o.part === 'core' ? ' core hit' : ''} <b>+${n}</b>`); const p = V(e.p.x, e.p.y, e.p.z), hp = G.pl.hp, x = Math.random(); if (e.k === 'warden') { for (const [i, k] of ['med', 'armor', 'ammo'].entries()) G.props.drop(k, V(p.x + i - 1, p.y + .5, p.z)); } else if (x < (hp < 55 ? .40 : .12)) G.props.drop('med', p); else if (x < .62) { const a = G.arms.am[G.arms.cur]; if (x < (a.r < 60 ? .62 : .34)) G.props.drop('ammo', p); } else if (x > .95) G.props.drop('armor', p); else if (x > .89) G.props.drop('nade', p); };
+G.army = null; const LAST = {}; G.onKillBase = (e, o) => { G.kills++; G.streakT = 4.5; G.mult = Math.min(5, 1 + Math.floor((G.streak = (G.streak || 0) + 1) / 3)); const c = o.crit ? 1.5 : 1, n = Math.round(KIND[e.k].pts * c) * G.mult; G.score(n); if (G.army.quiet) return; G.hud.feed(`${KIND[e.k].n}${o.part === 'head' ? ' headshot' : o.part === 'core' ? ' core hit' : ''} <b>+${n}</b>`); const p = V(e.p.x, e.p.y, e.p.z), hp = G.pl.hp, x = Math.random(); if (e.k === 'warden') { for (const [i, k] of ['med', 'armor', 'ammo'].entries()) G.props.drop(k, V(p.x + (i - 1) * K, p.y + .5 * K, p.z)); } else if (x < (hp < 55 ? .40 : .12)) G.props.drop('med', p); else if (x < .62) { const a = G.arms.am[G.arms.cur]; if (x < (a.r < 60 ? .62 : .34)) G.props.drop('ammo', p); } else if (x > .95) G.props.drop('armor', p); else if (x > .89) G.props.drop('nade', p); };
 G.onKill = G.onKillBase;
-function playerEvent(n, o) { const p = G.pl; if (n === 'step' || n === 'land') { let s = 's_hard'; if (p.code === 7) { const k = G.soilAt(p.p.x, -p.p.z); s = k === 2 ? 's_grit' : k === 3 || k === 4 || k === 7 ? 's_hard' : 's_grass'; } else if (p.code === 1) s = 'clank'; const in_ = G.roof ? .25 : 0; G.snd(s, { v: n === 'land' ? .6 : p.crouch ? .10 : p.sprint ? .34 : .22, r: 1, j: .1, rev: in_ }); if (n === 'land') { G.snd('land', { v: clamp(o.hit * .07, .1, .8) }); if (o.drop > 4.6) G.hurt((o.drop - 4.6) * 11, null, 'fall'); } } else if (n === 'slide') G.snd('s_grit', { v: .8, r: .55 }); }
+function playerEvent(n, o) { const p = G.pl; if (n === 'step' || n === 'land') { let s = 's_hard'; if (p.code === 7) { const k = G.soilAt(p.p.x, -p.p.z); s = k === 2 ? 's_grit' : k === 3 || k === 4 || k === 7 ? 's_hard' : 's_grass'; } else if (p.code === 1) s = 'clank'; const in_ = G.roof ? .25 : 0; G.snd(s, { v: n === 'land' ? .6 : p.crouch ? .10 : p.sprint ? .34 : .22, r: 1, j: .1, rev: in_ }); if (n === 'land') { G.snd('land', { v: clamp(o.hit * SCALE * .07, .1, .8) }); if (o.drop > 4.6 * K) G.hurt((o.drop - 4.6 * K) * 11 * SCALE, null, 'fall'); } } else if (n === 'slide') G.snd('s_grit', { v: .8, r: .55 }); }
 
 // ---------- input
 const I = { k: new Set(), dx: 0, dy: 0, fire: false, press: false, ads: false, wheel: 0, tap: new Set(), mx: 0, tf: 0, ts: 0, tsp: false }, clearIn = () => { I.k.clear(); I.tap.clear(); I.fire = I.press = I.ads = false; I.dx = I.dy = I.wheel = I.tf = I.ts = 0; I.tsp = false; };
@@ -119,16 +120,16 @@ function step(dt) {
   const zf = C.fov / vfov(), s = .0021 * opt.sens * (A.a > .5 ? Math.max(.12, zf) : 1); if (free && !TOUCH) { const e = I.mx; if (e < .07) I.dx -= (0.07 - e) * 220; if (e > .93) I.dx += (e - .93) * 220; } if (!p.dead) { p.yaw -= I.dx * s; p.pitch = clamp(p.pitch - I.dy * s * (opt.inv ? -1 : 1), -1.5, 1.5); }
   const f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') + I.tf, sd = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + I.ts, ads = I.ads, fire = I.fire; G.use = k.has('KeyE');
   p.update(dt, { f: clamp(f, -1, 1), s: clamp(sd, -1, 1), jump: I.tap.has('Space'), crouch: k.has('KeyC'), sprint: (has('ShiftLeft', 'ShiftRight') || I.tsp) && !fire && !ads, ads, slow: walk ? 1.12 : 1 });
-  for (const c of G.props.cyls()) push(c.x, c.z, c.r, c.y0, c.y1); for (const e of G.army.list) if (e.k !== 'drone' && e.st !== 'leap') push(e.p.x, e.p.z, e.k === 'warden' ? .85 : .42, e.p.y, e.p.y + 1.6);
+  for (const c of G.props.cyls()) push(c.x, c.z, c.r, c.y0, c.y1); for (const e of G.army.list) if (e.k !== 'drone' && e.st !== 'leap') push(e.p.x, e.p.z, (e.k === 'warden' ? .85 : .42) * K, e.p.y, e.p.y + 1.6 * K);
   if (!walk && !p.dead && p.hurtT > 6 && p.hp < 50) p.hp = Math.min(50, p.hp + dt * 7);
   p.cam(C, opt.bob ? 1 : 0, G.time);
   const n = I.tap.has('Digit1') ? 0 : I.tap.has('Digit2') ? 1 : I.tap.has('Digit3') ? 2 : I.tap.has('Digit4') ? 3 : undefined; A.update(dt, p.dead ? {} : { fire, press: I.press, ads, reload: I.tap.has('KeyR'), slot: n, wheel: I.wheel, last: I.tap.has('KeyQ'), nade: I.tap.has('KeyG'), melee: I.tap.has('KeyV'), dx: I.dx, dy: I.dy }); p.cam(C, opt.bob ? 1 - A.a * .85 : 0, G.time);
   const z = 1 + (A.w.zoom - 1) * (A.a * A.a * (3 - 2 * A.a)), fv = vfov() * z * (1 + (p.sprint && opt.bob ? .05 : 0)); C.fov += (fv - C.fov) * (1 - Math.exp(-dt * 16)); if (Math.abs(fv - C.fov) < .02) C.fov = fv; C.updateProjectionMatrix(); C.updateMatrixWorld(); G.char.update(dt, p); if (G.avatar) devRemote(G, dt);
   I.dx = I.dy = I.wheel = 0; I.press = false; I.tap.clear();
   // world
-  G.army.update(dt); G.mode.update(dt); crates(dt, false); G.props.update(dt, G.time); if ((G.streakT -= dt) <= 0 && G.mult > 1) { G.mult = 1; G.streak = 0; G.hud.score(G.pts, 1); } G.view.begin(); G.army.draw(); G.view.step(dt, G.solid); G.view.end(); G.fx.update(dt, C, G.solid); const g = G.rain.roof(p.p.x, p.p.z); G.roof = g > p.p.y + 2; G.tornado.update(dt, C); { const T = G.tornado, px = T.prox(p.p), dx = T.p.x - C.position.x, dy = T.p.y + 6 - C.position.y, dz = T.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; _r.set(1, 0, 0).applyQuaternion(C.quaternion); G.audio.loop('tw', 'wind', px * px * 1.15, clamp((dx * _r.x + dy * _r.y + dz * _r.z) / L * .8, -1, 1), .62 + px * .75, 'sfx'); } if (G.sky.m.rain) { G.rain.u.uWind.value = gustAt(G.time) * 2.3; { const fl = G.tornado.flowAt(p.p.x, p.p.y, p.p.z);
+  G.army.update(dt); G.mode.update(dt); crates(dt, false); G.props.update(dt, G.time); if ((G.streakT -= dt) <= 0 && G.mult > 1) { G.mult = 1; G.streak = 0; G.hud.score(G.pts, 1); } G.view.begin(); G.army.draw(); G.view.step(dt, G.solid); G.view.end(); G.fx.update(dt, C, G.solid); const g = G.rain.roof(p.p.x, p.p.z); G.roof = g > p.p.y + 2 * K; G.tornado.update(dt, C); { const T = G.tornado, px = T.prox(p.p), dx = T.p.x - C.position.x, dy = T.p.y + 6 - C.position.y, dz = T.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; _r.set(1, 0, 0).applyQuaternion(C.quaternion); G.audio.loop('tw', 'wind', px * px * 1.15, clamp((dx * _r.x + dy * _r.y + dz * _r.z) / L * .8, -1, 1), .62 + px * .75, 'sfx'); } if (G.sky.m.rain) { G.rain.u.uWind.value = gustAt(G.time) * 2.3; { const fl = G.tornado.flowAt(p.p.x, p.p.y, p.p.z);
   if (fl && !p.dead) { const grip = fl[3], lift = fl[5];
-    if (p.on && lift > 8.2) { p.on = false; p.air = 0; p.v.y = Math.max(p.v.y, lift * .5); p.p.y += .03; }
+    if (p.on && lift > 8.2) { p.on = false; p.air = 0; p.v.y = Math.max(p.v.y, lift * .5); p.p.y += .03 * K; }
     const bk = 1 - Math.exp(-dt * (p.on ? grip * 3.4 : grip * 17));
     p.v.x += (fl[0] - p.v.x) * bk; p.v.z += (fl[2] - p.v.z) * bk;
     if (!p.on) p.v.y += (fl[1] - p.v.y) * Math.min(1, bk * 1.5);
@@ -139,10 +140,10 @@ function step(dt) {
   G.audio.listen(C, _r.set(1, 0, 0).applyQuaternion(C.quaternion)); G.audio.update(dt, { roof: G.roof }); drones(); if (!walk && p.hp < 30 && !p.dead) { if ((G.hb = (G.hb || 0) - dt) < 0) { G.hb = .95; G.snd('beat', { v: .6, j: 0 }); } }
   G.hud.update(dt); G.playT += dt; if (p.dead && (G.deadT -= dt) <= 0) G.finish(false);
 }
-function push(x, z, r, y0, y1) { const p = G.pl; if (p.p.y > y1 - .05 || p.p.y + p.h < y0) return; const dx = p.p.x - x, dz = p.p.z - z, L = Math.hypot(dx, dz), m = r + .30; if (L < m && L > 1e-4) { const k = (m - L) / L; if (!G.solid.hits(p.p.x + dx * k, p.p.y + .46, p.p.z + dz * k, .28, Math.max(.6, p.h - .5))) { p.p.x += dx * k; p.p.z += dz * k; } } }
-function crates(dt, walk) { if (walk) return; let c = null; const p = G.pl.p; for (const q of G.props.crates) if (q.cd <= 0 && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 1.9 && Math.abs(q.p.y - p.y) < 1.4) c = q; const relay = G.mode.st === 'go' && G.mode.p && Math.hypot(G.mode.p.x - p.x, G.mode.p.z - p.z) < 2.6; if (c && !relay) { const A = G.arms; G.hud.ask('E', 'Restock ammo'); if (G.use && !G.pl.dead) { c.cd = 40; A.give(2); A.nades = Math.min(4, Math.max(2, A.nades + 1)); G.pl.hp = Math.min(100, G.pl.hp + 25); A.reload(); G.hud.weapon(A); G.hud.feed('Restocked'); G.snd('refill', { v: .6 }); G.hud.ask(); } } else if (!relay) G.hud.ask(); }
+function push(x, z, r, y0, y1) { const p = G.pl; if (p.p.y > y1 - .05 * K || p.p.y + p.h < y0) return; const dx = p.p.x - x, dz = p.p.z - z, L = Math.hypot(dx, dz), m = r + .30 * K; if (L < m && L > 1e-4) { const k = (m - L) / L; if (!G.solid.hits(p.p.x + dx * k, p.p.y + .46, p.p.z + dz * k, .28 * K, Math.max(.6 * K, p.h - .46))) { p.p.x += dx * k; p.p.z += dz * k; } } }
+function crates(dt, walk) { if (walk) return; let c = null; const p = G.pl.p; for (const q of G.props.crates) if (q.cd <= 0 && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 1.9 * K && Math.abs(q.p.y - p.y) < 1.4 * K) c = q; const relay = G.mode.st === 'go' && G.mode.p && Math.hypot(G.mode.p.x - p.x, G.mode.p.z - p.z) < 2.6 * K; if (c && !relay) { const A = G.arms; G.hud.ask('E', 'Restock ammo'); if (G.use && !G.pl.dead) { c.cd = 40; A.give(2); A.nades = Math.min(4, Math.max(2, A.nades + 1)); G.pl.hp = Math.min(100, G.pl.hp + 25); A.reload(); G.hud.weapon(A); G.hud.feed('Restocked'); G.snd('refill', { v: .6 }); G.hud.ask(); } } else if (!relay) G.hud.ask(); }
 // the nearest drone and the Warden carry a looping sound
-function drones() { let b = null, w = null; for (const e of G.army.list) { if (e.k === 'drone' && (!b || e.d < b.d)) b = e; if (e.k === 'warden') w = e; } const f = (e, id, n, v, r) => { let g = 0, pan = 0; if (e) { const dx = e.p.x - C.position.x, dy = e.p.y - C.position.y, dz = e.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; g = v / (1 + (L / 7) ** 1.6); pan = (dx * _r.x + dy * _r.y + dz * _r.z) / L * .8; } G.audio.loop(id, n, g, pan, r, 'sfx'); }; f(b, 'dr', 'hum', .22, 1 + (b ? b.v.length() * .03 : 0)); f(w, 'wd', 'servo', .4, 1 + (w ? w.sp * .1 : 0)); }
+function drones() { let b = null, w = null; for (const e of G.army.list) { if (e.k === 'drone' && (!b || e.d < b.d)) b = e; if (e.k === 'warden') w = e; } const f = (e, id, n, v, r) => { let g = 0, pan = 0; if (e) { const dx = e.p.x - C.position.x, dy = e.p.y - C.position.y, dz = e.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; g = v / (1 + (L / (7 * K)) ** 1.6); pan = (dx * _r.x + dy * _r.y + dz * _r.z) / L * .8; } G.audio.loop(id, n, g, pan, r, 'sfx'); }; f(b, 'dr', 'hum', .22, 1 + (b ? b.v.length() * .03 * SCALE : 0)); f(w, 'wd', 'servo', .4, 1 + (w ? w.sp * .1 * SCALE : 0)); }
 function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2; G.W.F.update(C); G.W.lampPool?.(C);
   post.size(ql);
   if (post.on) { post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true); post.end(dt, G.time2, C); }
