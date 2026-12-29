@@ -47,7 +47,10 @@ void main(){
   if(uBloom > 0. && !own) c += texture2D(tB, uv).rgb * uBloom; // quarter-res bright-pass bloom: lamps, sun disc and lightning bleed into the dark
   float z = d < .9999 ? lz(uv) : 4000.;
   vec3 disp = enc(curve(c));
-  if(uCA > 0.){ // chromatic fringe grows toward the corners, like the show's lensing (taps the raw frame, so it runs before AO/fog)
+  // Chromatic fringe grows toward the corners, like the show's lensing (taps the raw frame, so it runs before AO/fog).
+  // Skipped on the weapon in hand (own): the taps mix bloom from the bright scene behind into the gun's red/blue
+  // channels, which turned the weapon purple whenever the sun, muzzle flash or lightning brightened the frame.
+  if(uCA > 0. && !own){
     vec2 off = (uv-.5)*.0042*uCA;
     vec3 ra = tex(uv+off) + (uBloom > 0. ? texture2D(tB, uv+off).rgb*uBloom : vec3(0.)), rb = tex(uv-off) + (uBloom > 0. ? texture2D(tB, uv-off).rgb*uBloom : vec3(0.));
     vec3 cr = enc(curve(ra)), cb = enc(curve(rb)); // bloom included: sampling the raw frame alone would erase the halo's R/B and leave a green fringe
@@ -98,10 +101,14 @@ void main(){
   if(aoF < 1.) disp *= aoF; // AO + fog land in display space, after the fringe taps (which sample the raw frame)
   if(fogMix > 0.) disp = mix(disp, enc(curve(fogLin)), fogMix);
   float l = lum(disp);
-  disp *= mix(uTintA, uTintB, smoothstep(.02,.78,l)); // mood split-tone: indigo-teal shadows/gold highlights by default, warm-warm at golden hour
-  disp += vec3(.006,.010,.030)*(1.-smoothstep(0.,.45,l));
-  disp = mix(vec3(l), disp, uSat);
-  disp = clamp(disp*1.07-.025, 0., 1.);
+  // Mood split-tone, its indigo shadow lift and the saturation boost belong to the world: on the weapon and arms
+  // in hand they turned neutral gunmetal/skin blue-violet whenever the sun, muzzle flash or lightning lit them.
+  if(!own){
+    disp *= mix(uTintA, uTintB, smoothstep(.02,.78,l)); // mood split-tone: indigo-teal shadows/gold highlights by default, warm-warm at golden hour
+    disp += vec3(.006,.010,.030)*(1.-smoothstep(0.,.45,l));
+    disp = mix(vec3(l), disp, uSat);
+    disp = clamp(disp*1.07-.025, 0., 1.);
+  } else disp = clamp(disp, 0., 1.);
   if(uPoster > 0.){ float lv = 13.; float dn = (hash(gl_FragCoord.xy)-.5)/lv*.12; vec3 p = floor((disp+dn)*lv+.5)/lv; disp = mix(disp, p, uPoster*(own ? .35 : 1.)); } // painted tone bands
   if(uInk > 0. && !own && d < .9999){ // inked edges from luminance steps and silhouettes in depth (never on the sky)
     float e = max(abs(lum(tex(uv+vec2(px.x,0.)))-lum(raw)), abs(lum(tex(uv+vec2(0.,px.y)))-lum(raw)));
