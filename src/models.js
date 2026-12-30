@@ -125,3 +125,34 @@ export function placeCollegeBus(M, inst, V) {
     }
   }, undefined, fallback);
 }
+// Campus cars are low-poly models authored in Blender (blender/college_cars.blend, exported
+// to assets/car_<kind>.glb). Each kind loads once and is drawn as one InstancedMesh per
+// material part, with per-instance CARCOL paint multiplying the white CarPaint material;
+// collision and placement still come from MODELS[kind]. Falls back to procedural cars on error.
+export const CAR_KINDS = ['hatch', 'sedan', 'coupe', 'suv', 'mpv', 'jeep', 'van'];
+export function placeCollegeCars(M, inst, V) {
+  const place = new THREE.Matrix4(), base = new THREE.Matrix4(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  for (const k of CAR_KINDS) {
+    const L = inst.filter(t => t.k === k); if (!L.length) continue;
+    const fallback = e => { console.warn(`car_${k}.glb unavailable, using procedural ${k} cars`, e); buildModels(M, L).children.slice().forEach(ch => V.add(ch)); };
+    new GLTFLoader().load(assetURL(`car_${k}.glb`), gltf => {
+      gltf.scene.updateMatrixWorld(true);
+      const parts = [];
+      gltf.scene.traverse(o => { if (o.isMesh) parts.push(o); });
+      for (const o of parts) {
+        const paint = /CarPaint/.test((o.material && o.material.name) || '');
+        const mat = o.material; mat.side = THREE.FrontSide; mat.shadowSide = THREE.FrontSide;
+        const im = new THREE.InstancedMesh(o.geometry, mat, L.length);
+        L.forEach((t, i) => {
+          q.setFromAxisAngle(Y, t.r * Math.PI / 180);
+          if (t.nx) { const tq = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...t.nx)); q.premultiply(tq); }
+          place.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(1, 1, 1));
+          im.setMatrixAt(i, m4.multiplyMatrices(place, o.matrixWorld));
+          if (paint) im.setColorAt(i, c.set(CARCOL[t.c || 0]));
+        });
+        im.castShadow = true; im.receiveShadow = true; im.name = `collegeCar:${k}:${mat.name}`; im.computeBoundingSphere();
+        V.add(im);
+      }
+    }, undefined, fallback);
+  }
+}
