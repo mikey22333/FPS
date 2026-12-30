@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildMaterials, assetURL, U, rng, patch } from './textures.js';
 import { buildTerrain, buildFar, setHeights, gz, gnorm, T } from './terrain.js';
 import { buildCampus } from './campus.js';
-import { buildModels, MODELS } from './models.js';
+import { buildModels, placeCollegeBus, MODELS } from './models.js';
 import { Flora, FLORA } from './flora.js';
 import { ROADC } from './campus_site.js';
 import { ARC, pol } from './layout.js';
@@ -69,7 +69,7 @@ export async function buildWorld(o = {}) {
       const inv = (i, j) => (A[(i + 1) % 3][(j + 1) % 3] * A[(i + 2) % 3][(j + 2) % 3] - A[(i + 1) % 3][(j + 2) % 3] * A[(i + 2) % 3][(j + 1) % 3]) / det, B = [b0, b1, b2];
       const c = inv(0, 0) * B[0] + inv(0, 1) * B[1] + inv(0, 2) * B[2], gx = inv(1, 0) * B[0] + inv(1, 1) * B[1] + inv(1, 2) * B[2], gy = inv(2, 0) * B[0] + inv(2, 1) * B[1] + inv(2, 2) * B[2];
       let mx = -1e9; P.forEach(([dx, dy], i) => mx = Math.max(mx, c + gx * dx + gy * dy - H[i]));
-      t.z = c - Math.min(.10, Math.max(0, mx) + .03); const il = 1 / Math.hypot(gx, gy, 1); t.nx = [-gx * il, il, gy * il]; } const V = buildModels(M, K.inst); S.add(V);
+      t.z = c - Math.min(.10, Math.max(0, mx) + .03); const il = 1 / Math.hypot(gx, gy, 1); t.nx = [-gx * il, il, gy * il]; } const V = buildModels(M, K.inst, new Set(['bus'])); placeCollegeBus(M, K.inst, V); S.add(V);
   await tick(.88, 'Growing palms'); const farH = (x, y) => { const u = (x + 1600) / 50, v = (y + 1600) / 50, a = u | 0, b = v | 0, s = u - a, t = v - b, z = (i, j) => far[j * 65 + i] / 100; return (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; };
   { // painted grass tufts scattered over lawns, dry patches and rough ground (mask kinds 0,1,5,6)
     const rn = rng(23); let tries = 0, n = 0;

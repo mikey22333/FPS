@@ -1,6 +1,8 @@
 // Vehicles and props as instanced meshes; +x forward, origin on the ground
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Kit, lin } from './kit.js';
+import { assetURL } from './textures.js';
 
 function skin(rings, col, close = false) { // smooth surface through rings of [x, y(left), z(up)]
   const p = [], i = [], n = rings[0].length; for (const r of rings) for (const q of r) p.push(q[0], q[2], -q[1]); for (let a = 0; a + 1 < rings.length; a++) for (let b = 0; b < n - (close ? 0 : 1); b++) { const c = (b + 1) % n, A = a * n + b, B = a * n + c, C = (a + 1) * n + c, D = (a + 1) * n + b; i.push(A, D, C, A, C, B); }
@@ -97,8 +99,29 @@ export const MODELS = {
   van: { l: 5.6, w: 1.92, h: 2.35, make: () => car({ L: 5.6, W: 1.92, r: .36, belt: 1.32, dp: 1, st: [[-2.8, .9, .46, 1.2], [-2.76, .97, .36, 1.3], [-1.5, 1, .3, 1.33], [.6, 1, .3, 1.33], [1.7, .99, .3, 1.3], [2.3, .96, .32, 1.12], [2.66, .95, .31, .96], [2.78, .88, .36, .84]], roof: { x: [-2.72, -2.6, 1.2, 2.1], w: .86, z: 2.28 } }) },
   bus: { l: 10.9, w: 2.5, h: 3.1, make: bus }, bike: { l: 1.7, w: .5, h: 1, make: bike, nocol: 1 }, pot: { l: .6, w: .6, h: .5, make: pot, nocol: 1 },
 };
-export function buildModels(M, inst) {
-  const G = new THREE.Group(), by = {}; for (const t of inst) if (MODELS[t.k]) (by[t.k] = by[t.k] || []).push(t); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+export function buildModels(M, inst, skip) {
+  const G = new THREE.Group(), by = {}; for (const t of inst) if (MODELS[t.k] && !(skip && skip.has(t.k))) (by[t.k] = by[t.k] || []).push(t); const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
   for (const k in by) { const parts = MODELS[k].make(), L = by[k]; for (const m in parts) { if (!parts[m]) continue; const g = parts[m], im = new THREE.InstancedMesh(g, M[m], L.length); L.forEach((t, i) => { q.setFromAxisAngle(Y, t.r * Math.PI / 180); if (t.nx) { const tq = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...t.nx)); q.premultiply(tq); } m4.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); if (m === 'gloss') im.setColorAt(i, c.set((k === 'bike' ? BIKECOL : CARCOL)[t.c || 0])); }); im.castShadow = m !== 'atlas'; im.receiveShadow = true; im.name = k + ':' + m; im.computeBoundingSphere(); G.add(im); } }
   return G;
+}
+// The college bus is a low-poly model authored in Blender (blender/college_bus.blend,
+// exported to assets/college_bus.glb). One clone per parked bus instance; collision
+// still comes from MODELS.bus dimensions. Falls back to the procedural bus on error.
+export function placeCollegeBus(M, inst, V) {
+  const L = inst.filter(t => t.k === 'bus'); if (!L.length) return;
+  const fallback = e => { console.warn('college_bus.glb unavailable, using procedural buses', e); buildModels(M, L).children.slice().forEach(c => V.add(c)); };
+  new GLTFLoader().load(assetURL('college_bus.glb'), gltf => {
+    const root = gltf.scene, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+    root.traverse(o => {
+      if (!o.isMesh) return; const n = (o.name || '') + '|' + ((o.parent && o.parent.name) || '');
+      o.castShadow = !/Decal|Windshield|MirrorGlass/.test(n); o.receiveShadow = true;
+      if (o.material) { o.material.side = THREE.FrontSide; o.material.shadowSide = THREE.FrontSide; }
+    });
+    for (const t of L) {
+      const c = root.clone(true); q.setFromAxisAngle(Y, t.r * Math.PI / 180);
+      if (t.nx) { const tq = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...t.nx)); q.premultiply(tq); }
+      m4.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(1, 1, 1)); c.matrixAutoUpdate = false; c.matrix.copy(m4); c.matrixWorldNeedsUpdate = true;
+      c.name = 'collegeBus'; V.add(c);
+    }
+  }, undefined, fallback);
 }
