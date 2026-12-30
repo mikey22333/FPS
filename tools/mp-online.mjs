@@ -1,0 +1,167 @@
+// Exercise one private room on the deployed build without server access or test hooks.
+// node tools/mp-online.mjs https://YOUR-SERVICE.onrender.com [added shooter RTT in ms]
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { setTimeout as wait } from 'node:timers/promises';
+import { WebSocket } from 'ws';
+import { FFA, STAND_EYE } from '../shared/config.js';
+import { BIN, F, encodeInput, decodeSnapshot, decodeShot } from '../shared/protocol.js';
+import { MpSession } from '../src/mp/session.js';
+import { Remotes } from '../src/mp/remote.js';
+import { ORDER } from '../shared/arms.js';
+import { RAD } from '../src/player.js';
+
+const root = new URL(process.argv[2]).origin, clients = [], rtts = [];
+const added = Number(process.argv[3] || 0);
+assert.ok(Number.isFinite(added) && added >= 0 && added <= 200);
+const endpoint = root.replace(/^http/, 'ws') + '/ws';
+const health = async () => (await fetch(root + '/health', { signal: AbortSignal.timeout(60000) })).json();
+const percentile = p => [...rtts].sort((a,b) => a-b)[Math.floor((rtts.length-1)*p)];
+async function until(fn, label, timeout = 12000) {
+  const start = Date.now();
+  do { const v = fn(); if (v) return v; await wait(10); } while (Date.now()-start < timeout);
+  throw Error('Timed out: ' + label);
+}
+async function connect(delay = 0) {
+  const ws = new WebSocket(endpoint, { handshakeTimeout: 15000 });
+  const transmit = data => { if (ws.readyState === 1) ws.send(data); };
+  const peer = { ws, open: true, messages: [], snaps: 0, seq: 0,
+    send(t, data) { this.sendBin(JSON.stringify({ t, ...data })); },
+    sendBin(data) { if (delay) setTimeout(transmit, delay, data); else transmit(data); },
+    next(t) { return until(() => {
+      const i = this.messages.findIndex(m => m.t === t || m.t === 'error' || m.t === 'reject');
+      if (i < 0) return;
+      const [m] = this.messages.splice(i, 1); assert.equal(m.t, t, m.why || m.code); return m;
+    }, t); },
+  };
+  clients.push(peer);
+  const receive = (raw, binary) => {
+    if (binary && raw[0] === BIN.SNAPSHOT) {
+      const snap = decodeSnapshot(raw); peer.snaps++; peer.latest = snap;
+      peer.remotes?.push(snap, performance.now()); return;
+    }
+    const m = binary ? { t: 'shot', ...decodeShot(raw) } : JSON.parse(raw);
+    if (m.t === 'pong') {
+      const sample = performance.now()-m.c; rtts.push(Math.round(sample));
+      peer.rtt = peer.rtt ? peer.rtt*.75 + sample*.25 : sample;
+    }
+    else if (m.t === 'correct') peer.correction = m;
+    else peer.messages.push(m);
+  };
+  ws.on('message', (raw, binary) => delay ? setTimeout(receive, delay, raw, binary) : receive(raw, binary));
+  ws.on('close', () => { peer.open = false; clearInterval(peer.ping); });
+  ws.on('error', e => console.error(e.message)); await once(ws, 'open');
+  return peer;
+}
+
+let drive;
+try {
+  const before = await health(); assert.ok(before.ok); console.log('Healthy:', root, before.tickMs, 'ms ticks');
+  console.log(`Controlled delay on shooter: +${added} ms RTT`);
+  const host = await connect(added / 2); host.send('create', { name: 'Network check', resume: true });
+  const welcome = await host.next('welcome'), code = welcome.room.code;
+  host.ping = setInterval(() => host.send('ping', { c: performance.now() }), 300);
+  const peers = await Promise.all(Array.from({ length: 9 }, async (_, i) => {
+    const p = await connect(); p.send('join', { code, name: 'Probe ' + (i+1) });
+    const m = await p.next('welcome'); p.id = m.id; p.send('ready', { ready: true }); return p;
+  }));
+  await until(() => host.messages.some(m => m.room?.players.length === 10 && m.room.canStart), 'ten ready');
+  const G = { mode: { id: 'ffa' }, arms: {}, mp: { net: host } };
+  const remotes = host.remotes = new Remotes(G);
+  const session = { G, net: host, remotes, playing: true, fireSeq: 0 };
+  host.send('start'); const start = await host.next('start');
+  const origin = { ...FFA.spawns[0], y: FFA.spawns[0].y + 5 };
+  const eye = { ...origin, y: origin.y + STAND_EYE };
+  // Independent firing lanes above the lawn isolate weapon behaviour from terrain.
+  const slots = [[0,0],[0,6],[2,0],[-2,0],[0,-2],[5,5],[8,8],[6,-6],[-6,6],[-6,-6]];
+  const roster = [host,...peers]; host.id = welcome.id;
+  for (const [i,p] of roster.entries()) {
+    p.pos = { ...FFA.spawns[start.players.find(q => q.id === p.id).spawn] };
+    const [x,z] = slots[i]; p.target = { x: origin.x+x, y: origin.y, z: origin.z+z };
+  }
+  const state = p => host.latest?.players.find(q => q.id === p.id)?.state;
+  const distance = (p,q) => Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+  const started = performance.now();
+  drive = setInterval(() => {
+    for (const p of roster) {
+      if (!p.open || p.retired) continue;
+      if (p.correction) {
+        const { x,y,z } = p.correction; Object.assign(p.pos, { x,y,z }); p.correction = null;
+      }
+      const d = distance(p.pos,p.target), f = d ? Math.min(1,1.2/d) : 0;
+      for (const k of ['x','y','z']) p.pos[k] += (p.target[k]-p.pos[k])*f;
+      p.sendBin(encodeInput({ ...p.pos, seq: ++p.seq, eye: STAND_EYE, flags: F.ON }));
+    }
+  }, 50);
+  await until(() => roster.every(p => state(p) && distance(state(p), p.target)<.05), 'firing positions', 30000);
+  await wait(500);
+  console.log('10 WebSocket clients, median RTT', percentile(.5), 'ms');
+  const fire = async (weapon, p) => {
+    G.arms.cur = ORDER[weapon]; host.send('weapon', { w: weapon });
+    const {a,c,u} = remotes._sample(performance.now());
+    const q = remotes._state(a.m.get(p.id).state,c.m.get(p.id).state,u).p;
+    remotes.renderTick = u < .5 ? a.tick : c.tick; session.lastTick = host.latest.tick;
+    const x=q.x-eye.x, y=q.y+.6-eye.y, z=q.z-eye.z, d=Math.hypot(x,y,z);
+    const sent = performance.now();
+    MpSession.prototype.onFire.call(session, eye, { x:x/d,y:y/d,z:z/d }, 1, 0);
+    const result = await host.next('shot').catch(e => {
+      console.error(`Shot failed after ${Math.round(performance.now()-sent)} ms; sampled pose received ${Math.round(sent-(u < .5 ? a : c).t)} ms before firing; recent RTTs:`, rtts.slice(-5));
+      throw e;
+    });
+    assert.equal(result.src, host.id); assert.equal(result.weapon, weapon);
+    console.log(ORDER[weapon], 'confirmed in', Math.round(performance.now()-sent), 'ms; damage', result.hits.map(h=>h.dmg));
+    return result.hits;
+  };
+  const moving = peers[0];
+  const t0 = performance.now();
+  const strafe = setInterval(() => { moving.target.x = origin.x + 1.4*Math.sin((performance.now()-t0)*.0025); }, 25);
+  try {
+    await wait(1100);
+    for (let i=0; i<3; i++) {
+      const hits = await fire(0,moving); assert.equal(hits[0]?.id, moving.id); assert.equal(hits[0].dmg,25); await wait(350);
+    }
+  } finally { clearInterval(strafe); }
+  for (const p of peers.slice(1,4)) {
+    p.retired=true; const hits = await fire(1,p);
+    assert.deepEqual(hits.map(h=>[h.id,h.dmg]), [[p.id,135]]); await wait(900);
+  }
+  const hits = await fire(2,peers[4]);
+  assert.deepEqual(hits.map(h=>[h.id,h.dmg]), peers.slice(4,6).map(p=>[p.id,165]));
+  // Move the last peer towards a stationary player, then try to cross it in a single step.
+  const [blocker, runner] = peers.slice(-2);
+  runner.target.z = blocker.target.z - 0.6;
+  await until(() => distance(state(runner), runner.target) < .01, 'contact approach');
+  runner.retired = true;
+  await wait(150);
+  runner.correction = null;
+  runner.sendBin(encodeInput({ ...runner.pos, z: blocker.target.z + .6, seq: ++runner.seq, eye: STAND_EYE, flags: F.ON }));
+  const stop = await until(() => runner.correction, 'contact correction');
+  const gap = blocker.target.z - stop.z;
+  assert.ok(gap >= 2*RAD && gap < 2*RAD + .01, `separation ${gap}`);
+  await until(() => Math.abs(state(runner).z - stop.z) < .001, 'contact in snapshots');
+  console.log('PASS player collision at', gap.toFixed(3), 'm');
+  clearInterval(drive);
+  const rate = host.snaps*1000/(performance.now()-started);
+  console.log(`RTT n=${rtts.length} p50=${percentile(.5)} p95=${percentile(.95)} ms; ${rate.toFixed(1)} snapshots/s`);
+  assert.ok(rate >= 18);
+  host.ws.terminate(); assert.equal((await moving.next('peer_leave')).id, host.id);
+  await until(() => moving.latest.players.length === 9, 'drop reflected in snapshots');
+  const late = await connect(); late.send('join', { code });
+  assert.equal((await late.next('error')).code, 'MATCH_IN_PROGRESS');
+  const back = await connect(); back.send('resume', { code, id: host.id, token: welcome.token });
+  const resumed = await back.next('resumed'); assert.equal(resumed.id, host.id); assert.equal(resumed.room.players.length,10);
+  assert.equal(resumed.room.host, start.players[1].id);
+  assert.equal((await moving.next('peer_back')).player.id, host.id);
+  assert.equal((await back.next('ammo')).list[2][1],4);
+  assert.equal((await back.next('match')).scores.find(q=>q.id===host.id).k,5);
+  await until(() => back.latest?.players.length===10, 'resumed snapshots');
+  back.send('leave'); assert.equal((await moving.next('peer_leave')).reason, 'left');
+  console.log('PASS late join refused, host migrated, reconnect restored score, ammo and snapshots, explicit leave');
+} finally {
+  clearInterval(drive);
+  for (const c of clients) {
+    clearInterval(c.ping);
+    if (c.ws.readyState === 1) c.ws.send(JSON.stringify({ t: 'leave' }));
+    c.ws.close();
+  }
+}

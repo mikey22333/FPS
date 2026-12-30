@@ -87,9 +87,13 @@ function headroom() {
 const all = expr => Promise.all(clients.map(ev => ev(expr)));
 const measure = `new Promise(resolve => {
   const mp=G.mp, r=G.R, start=performance.now(), seq=mp.seq, ws=mp.net.ws, after=G.S.onAfterRender;
-  let snaps=0, frames=0, worst=0, last=start, walking=true;
+  let snaps=0, frames=0, worst=0, last=start, walking=true, firstTick, lastTick, complete=true;
+  const roster = [...mp.remotes.meta.keys()].sort((a,b)=>a-b);
   G.S.onAfterRender=function(...args){ frames++; after.apply(this,args); };
-  mp.net.on('snap',()=>snaps++);
+  mp.net.on('snap',s=>{
+    firstTick ??= s.tick; lastTick=s.tick; snaps++;
+    if(s.players.length!==roster.length || s.players.some(p=>!roster.includes(p.id))) complete=false;
+  });
   dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}));
   const sample=()=>{
     const now=performance.now(), seconds=(now-start)/1000;
@@ -101,7 +105,7 @@ const measure = `new Promise(resolve => {
       live:mp.playing&&G.state==='play'&&mp.net?.ws===ws&&mp.net.open&&!document.hidden&&!r.getContext().isContextLost(),
       frames, fps:+(frames/seconds).toFixed(1), worstMs:Math.round(worst),
       snapshots:+(snaps/seconds).toFixed(1), inputs:+((mp.seq-seq)/seconds).toFixed(1), ping:Math.round(mp.net?.rtt),
-      post:G.post.on, width:r.domElement.width, height:r.domElement.height});
+      post:G.post.on, width:r.domElement.width, height:r.domElement.height, firstTick, lastTick, complete});
   };
   requestAnimationFrame(sample);
 })`;
@@ -132,8 +136,10 @@ try {
   await wait(3000); // flush queued events from loading and shader compilation
   const rows = await all(measure); console.table(rows);
   assert.equal(new Set(rows.map(r => r.id)).size, n);
-  assert.ok(rows.every(r => r.live && r.post && r.frames > 0 && r.fps > 0 && r.peers === expected-1 && r.snapshots >= 18 && r.inputs > 0));
-  console.log(`PASS ${n} simultaneous rendered clients`);
+  assert.ok(rows.every(r => r.live && r.complete && r.post && r.frames > 0 && r.fps > 0 && r.peers === expected-1 && r.snapshots >= 18 && r.inputs > 0));
+  const first = Math.max(...rows.map(r => r.firstTick)), last = Math.min(...rows.map(r => r.lastTick));
+  assert.ok((last-first)*health.tickMs >= 8000, 'Less than eight seconds of simultaneous measurements');
+  console.log(`${n} rendered clients, shared ticks ${first}–${last}`);
   if (total) await wait(10000); // let other hosts finish measuring before leaving
   if (server) {
     await server.close(); await boot();
@@ -143,6 +149,7 @@ try {
   }
   assert.equal(n, count, 'Memory guard limited the number of clients');
   assert.ok(rows.every(r => r.fps >= 20), 'One or more clients averaged under 20 FPS');
+  console.log(`PASS ${n} simultaneous rendered clients on this machine`);
 } finally {
   await Promise.allSettled(clients.map(ev => ev('G.mp.toMenu()')));
   if (browser?.pid && browser.exitCode === null) {

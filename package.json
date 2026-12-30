@@ -10,8 +10,9 @@
     "mp": "node server/index.js",
     "test": "node tools/ptest.mjs && node tools/aitest.mjs && node --test tools/mptest.mjs && node --test tools/ctest.mjs && node --test tools/reliability.mjs",
     "test:clients": "node tools/mp-clients.mjs",
+    "test:online": "node tools/mp-online.mjs",
     "test:sim": "node tools/mp-sim.mjs",
-    "test:e2e": "node tools/mp-e2e.cjs && node tools/mp-combat-e2e.cjs",
+    "test:e2e": "node tools/mp-combat-e2e.cjs && node tools/mp-e2e.cjs",
     "bake": "node tools/bake.mjs nav && node tools/bake.mjs ao && node tools/bake.mjs roof"
   },
   "keywords": [],

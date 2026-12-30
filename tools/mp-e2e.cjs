@@ -1,16 +1,15 @@
 // Stage 3 two-client validation: two isolated headless Chrome instances join one room,
 // start an FFA match, sync movement/look/crouch/jump/weapon-switch under simulated latency,
 // and clean up on disconnect. Prints a PASS/FAIL line per check and exits non-zero on any failure.
-//   node server/index.js            (in one shell, or: npm run mp)
-//   node tools/mp-e2e.cjs 8090      (in another; arg = the server port)
+//   node tools/mp-e2e.cjs [port|https://host]   (default 8090)
 // Screenshots land in <tmp>/mp-shots. Chrome is expected at the default Windows path.
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { spawn, execSync } = require('child_process');
 
-const MP_PORT = process.argv[2] || '8090';
-const URL = `http://localhost:${MP_PORT}/?dev`;
+const endpoint = process.argv[2] || '8090';
+const root = /^\d+$/.test(endpoint) ? `http://localhost:${endpoint}` : new URL(endpoint).origin;
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const SHOT = path.join(os.tmpdir(), 'mp-shots');
 fs.mkdirSync(SHOT, { recursive: true });
@@ -23,11 +22,13 @@ const check = (name, ok, extra) => { results.push({ name, ok, extra }); console.
 async function launch(cdpPort) {
   const prof = path.join(process.env.TEMP, 'chrome-cdp-mp-' + cdpPort);
   try { fs.rmSync(prof, { recursive: true, force: true }); } catch (e) { }
-  const p = spawn(chrome, ['--headless=new', '--no-sandbox', '--enable-gpu', '--ignore-gpu-blocklist',
-    '--window-size=1600,900', '--remote-debugging-port=' + cdpPort, '--user-data-dir=' + prof, URL], { stdio: 'ignore' });
+  const p = spawn(chrome, ['--headless=new', '--enable-gpu', '--ignore-gpu-blocklist',
+    '--window-size=1600,900', '--remote-debugging-port=' + cdpPort, '--user-data-dir=' + prof, root + '/?dev'], { stdio: 'ignore' });
+  const kill = () => { if (p.exitCode !== null || p.killed) return; try { execSync('taskkill /PID ' + p.pid + ' /T /F', { stdio: 'ignore' }); } catch { p.kill(); } };
+  KILLS.push(kill);
   let target = null;
   for (let i = 0; i < 80 && !target; i++) {
-    try { const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json(); target = list.find(q => q.type === 'page' && q.url.includes(MP_PORT)); } catch (e) { }
+    try { const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json(); target = list.find(q => q.type === 'page' && q.url.startsWith(root + '/')); } catch (e) { }
     if (!target) await sleep(300);
   }
   if (!target) throw new Error('no page target on ' + cdpPort);
@@ -58,14 +59,12 @@ async function launch(cdpPort) {
     }
   };
   const shot = async name => { const s = await ask('Page.captureScreenshot', { format: 'png' }); const f = path.join(SHOT, name); fs.writeFileSync(f, Buffer.from(s.result.data, 'base64')); console.log('  shot', f); };
-  const kill = () => { try { p.kill(); } catch (e) { } try { execSync('taskkill /PID ' + p.pid + ' /T /F', { stdio: 'ignore' }); } catch (e) { } };
-  KILLS.push(kill);
   return { ev, until, shot, kill, ws };
 }
 
 (async () => {
-  const health = await (await fetch(`http://localhost:${MP_PORT}/health`)).json().catch(() => null);
-  check('server /health up', !!health, JSON.stringify(health));
+  const health = await (await fetch(root + '/health')).json();
+  check('server /health up', health.ok, JSON.stringify(health));
 
   const A = await launch(9333), B = await launch(9334);
   try {
@@ -181,7 +180,11 @@ async function launch(cdpPort) {
     check('B saw A travel', seen, 'observed=' + (walkSteps.length ? Math.hypot(walkSteps[walkSteps.length - 1].x - walkSteps[0].x, walkSteps[walkSteps.length - 1].z - walkSteps[0].z).toFixed(1) : 0) + 'm');
     let maxStep = 0;
     for (let i = 1; i < walkSteps.length; i++) maxStep = Math.max(maxStep, Math.hypot(walkSteps[i].x - walkSteps[i - 1].x, walkSteps[i].z - walkSteps[i - 1].z));
-    check('smooth interpolation (no teleport)', maxStep < 1.2, 'maxStep/100ms=' + maxStep.toFixed(2) + 'm');
+    check('smooth interpolation (no teleport)', maxStep < 1.2, 'max step per sample=' + maxStep.toFixed(2) + 'm');
+    const separation = Math.hypot(after.x - apos.x, after.z - apos.z);
+    const blocker = await B.ev(`({x:G.pl.p.x,z:G.pl.p.z})`);
+    const gap = Math.hypot(after.x - blocker.x, after.z - blocker.z);
+    check('walking into another player stops at contact', gap >= .43 && gap < .5 && separation < Math.hypot(apos.x - blocker.x, apos.z - blocker.z), `gap=${gap.toFixed(3)}m`);
     await A.ev(aim); await B.ev(aim); await sleep(400);
     await B.shot('6-b-sees-a-moved.png');
 
@@ -236,11 +239,9 @@ async function launch(cdpPort) {
     for (let i = 0; i < 10 && !bGone; i++) { try { await fetch('http://127.0.0.1:9334/json'); } catch (e) { bGone = true; } if (!bGone) await sleep(300); }
     check('B chrome terminated', bGone);
     try {
-      const h = await (await fetch(`http://localhost:${MP_PORT}/health`)).json();
-      check('server sees B leave', h.players === 1, 'players=' + h.players);
-    } catch (e) { check('server sees B leave', false, e.message); }
-    try {
       await A.until(`window.__pl !== null && G.mp.remotes.avatars.size === 0 && G.mp.remotes.cur.size === 0`, 15000);
+      await A.until(`G.mp.remotes.buf.at(-1)?.m.size === 1 && G.mp.scores.length === 1 && G.mp.scores[0].id === G.mp.id`, 5000);
+      check('server removed B from snapshots and standings', true);
       check('A cleans up disconnected peer (avatar + roster)', true);
     } catch (e) {
       const d = JSON.parse(await A.ev(`JSON.stringify({pl:window.__pl, log:window.__log.slice(-12), av:G.mp.remotes.avatars.size, cur:G.mp.remotes.cur.size, net:G.mp.net && G.mp.net.state, playing:G.mp.playing})`));

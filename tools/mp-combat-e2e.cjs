@@ -1,7 +1,7 @@
 // Stage 4 end-to-end combat harness: real headless Chrome clients plus raw WebSocket bots
 // against the live multiplayer server. Prints a PASS/FAIL line per check and exits non-zero
 // on any failure.
-//   node server/index.js   (or: npm run mp)      then      node tools/mp-combat-e2e.cjs [port]   (default 8090)
+//   node tools/mp-combat-e2e.cjs [port|https://host]   (default 8090)
 //
 //   Phase 1  two browsers (Alpha, Bravo) play an FFA match. Checks: combat HUD (health, ammo,
 //            objective clock/K-D), a miss leaves no hit marker, a body hit only after the
@@ -23,9 +23,10 @@ const os = require('os');
 const { spawn, execSync } = require('child_process');
 const { WebSocket } = require('ws');
 
-const MP_PORT = process.argv[2] || '8090';
-const URL = `http://localhost:${MP_PORT}/?dev`;
-const WSURL = `ws://localhost:${MP_PORT}/ws`;
+const target = process.argv[2] || '8090';
+const root = /^\d+$/.test(target) ? `http://localhost:${target}` : new URL(target).origin;
+const WSURL = root.replace(/^http/, 'ws') + '/ws';
+const health = async () => (await fetch(root + '/health')).json();
 const chrome = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const SHOT = path.join(os.tmpdir(), 'mp-shots');
 fs.mkdirSync(SHOT, { recursive: true });
@@ -41,11 +42,13 @@ const cleanup = () => { for (const b of BOTS) { try { b.stop?.(); b.close?.(); }
 async function launch(cdpPort) {
   const prof = path.join(process.env.TEMP, 'chrome-cdp-mp-' + cdpPort);
   try { fs.rmSync(prof, { recursive: true, force: true }); } catch (e) { }
-  const p = spawn(chrome, ['--headless=new', '--no-sandbox', '--enable-gpu', '--ignore-gpu-blocklist',
-    '--window-size=1600,900', '--remote-debugging-port=' + cdpPort, '--user-data-dir=' + prof, URL], { stdio: 'ignore' });
+  const p = spawn(chrome, ['--headless=new', '--enable-gpu', '--ignore-gpu-blocklist',
+    '--window-size=1600,900', '--remote-debugging-port=' + cdpPort, '--user-data-dir=' + prof, root + '/?dev'], { stdio: 'ignore' });
+  const kill = () => { if (p.exitCode !== null || p.killed) return; try { execSync('taskkill /PID ' + p.pid + ' /T /F', { stdio: 'ignore' }); } catch { p.kill(); } };
+  KILLS.push(kill);
   let target = null;
   for (let i = 0; i < 80 && !target; i++) {
-    try { const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json(); target = list.find(q => q.type === 'page' && q.url.includes(MP_PORT)); } catch (e) { }
+    try { const list = await (await fetch(`http://127.0.0.1:${cdpPort}/json`)).json(); target = list.find(q => q.type === 'page' && q.url.startsWith(root + '/')); } catch (e) { }
     if (!target) await sleep(300);
   }
   if (!target) throw new Error('no page target on ' + cdpPort);
@@ -76,8 +79,6 @@ async function launch(cdpPort) {
     }
   };
   const shot = async name => { const s = await ask('Page.captureScreenshot', { format: 'png' }); const f = path.join(SHOT, name); fs.writeFileSync(f, Buffer.from(s.result.data, 'base64')); console.log('  shot', f); };
-  const kill = () => { try { p.kill(); } catch (e) { } try { execSync('taskkill /PID ' + p.pid + ' /T /F', { stdio: 'ignore' }); } catch (e) { } };
-  KILLS.push(kill);
   return { ev, until, shot, kill, ws };
 }
 
@@ -137,9 +138,9 @@ async function flyTo(C, t) {
 async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G.arms.fire();return true})()`); return dot; }
 
 (async () => {
-  const health0 = await (await fetch(`http://localhost:${MP_PORT}/health`)).json().catch(() => null);
+  const health0 = await health();
   check('server /health up (ffa, 10 players)', !!health0 && health0.ok === true && health0.game === 'ffa' && health0.maxPlayers === 10, JSON.stringify(health0));
-  if (!health0 || !health0.ok) throw new Error('server not running on port ' + MP_PORT);
+  if (!health0 || !health0.ok) throw new Error('server not ready at ' + root);
 
   const { MSG, F, encodeInput, decodeSnapshot } = await import('../shared/protocol.js');
   const { FFA, STAND_EYE } = await import('../shared/config.js');
@@ -158,6 +159,8 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
           const sp = FFA.spawns[me.spawn] || FFA.spawns[0];
           this.pos = { x: sp.x, y: sp.y, z: sp.z }; this.dead = false; this.stillSince = 0;
           if (!this.timer) this.timer = setInterval(() => this.tick(), 50);
+        } else if (m.t === MSG.CORRECT && !this.dead) {
+          this.pos = { x: m.x, y: m.y, z: m.z }; this.stillSince = 0;
         } else if (m.t === MSG.RESPAWN && m.id === bot.id) {
           this.pos = { x: m.x, y: m.y, z: m.z }; this.dead = false; this.stillSince = 0;
         } else if (m.t === MSG.KILL && m.v === bot.id) {
@@ -176,8 +179,12 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     tick() {
       const p = this.pos; if (!p || this.dead) return;
       if (this.slot) {
-        const dx = this.slot.x - p.x, dy = this.slot.y - p.y, dz = this.slot.z - p.z, d = Math.hypot(dx, dy, dz);
-        if (d > 1e-4) { const s = Math.min(1, 1.85 / d); p.x += dx * s; p.y += dy * s; p.z += dz * s; }
+        // Leave headroom for coalesced packets on real connections. Approach from
+        // above so nearer standing players do not block a returning target.
+        const dx = this.slot.x - p.x, dz = this.slot.z - p.z;
+        const dy = this.slot.y + (Math.hypot(dx,dz) > .05 ? 3 : 0) - p.y;
+        const d = Math.hypot(dx, dy, dz);
+        if (d > 1e-4) { const s = Math.min(1, .60 / d); p.x += dx * s; p.y += dy * s; p.z += dz * s; }
       }
       this.seq++;
       this.b.sendBin(encodeInput({ seq: this.seq, x: p.x, y: p.y, z: p.z, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, weapon: 0, flags: F.ON }));
@@ -401,8 +408,8 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     // ---------- leaving resets both sessions ----------
     await A.ev(`G.toMenu()`); await B.ev(`G.toMenu()`);
     await Promise.all([A.until(`G.state === 'menu' && G.mp.room === null && G.mp.net === null`, 8000), B.until(`G.state === 'menu' && G.mp.room === null && G.mp.net === null`, 8000)]);
-    const h1 = await (await fetch(`http://localhost:${MP_PORT}/health`)).json();
-    check('both browsers left: sessions reset, server has no rooms/players', h1.rooms === 0 && h1.players === 0, `rooms=${h1.rooms} players=${h1.players}`);
+    const h1 = await health();
+    check('both browsers left: sessions reset, counts back to baseline', h1.rooms === health0.rooms && h1.players === health0.players, `rooms=${h1.rooms} players=${h1.players}`);
 
     // ================= Phase 2: browser wins a 10-player match to 30 kills =================
     console.log('\n-- phase 2: Bravo browser + 9 raw-WS victims to the 30-kill limit --');
@@ -453,7 +460,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
       if (!(dot > 0.9999)) { aimBad++; await sleep(20); continue; }
       const res = await B.ev(`(()=>{const a=G.arms.am.carbine;if(a.m<=0||G.arms.st==='reload')return 'skip';G.arms.fire();return 'fired';})()`);
       if (res === 'fired') { fired++; lastFireAt = Date.now(); } else skipped++;
-      if (Date.now() - lastLog > 10000) { lastLog = Date.now(); console.log(`  ... ${((Date.now() - t0) / 1000).toFixed(0)}s fired=${fired} kills=${me.k} mag=${me.m}/${me.r}`); }
+      if (Date.now() - lastLog > 10000) { lastLog = Date.now(); console.log(`  ... ${((Date.now() - t0) / 1000).toFixed(0)}s fired=${fired} kills=${me.k} mag=${me.m}/${me.r} ready=${victims.filter(v=>v.ready(now)).length}`); }
     }
     const dur2 = ((Date.now() - t0) / 1000).toFixed(1);
     check('browser fired every winning shot and the server ended the match at 30 kills', endSeen && fired >= 100, `fired=${fired} skipped=${skipped} aimBad=${aimBad} in ${dur2}s`);
@@ -483,8 +490,8 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     for (const v of victims) v.stop();
     for (const b of bots) b.close();
     await sleep(800);
-    const h2 = await (await fetch(`http://localhost:${MP_PORT}/health`)).json();
-    check('after the match everyone is gone: server clean', h2.rooms === 0 && h2.players === 0, `rooms=${h2.rooms} players=${h2.players}`);
+    const h2 = await health();
+    check('after the match counts return to baseline', h2.rooms === health0.rooms && h2.players === health0.players, `rooms=${h2.rooms} players=${h2.players}`);
 
     // ================= Phase 3: single-player still works after multiplayer =================
     console.log('\n-- phase 3: single-player regression in the same browser --');
