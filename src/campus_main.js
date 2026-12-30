@@ -258,7 +258,7 @@ export function clc(K) {
     const w = (r0, r1, z, zt, o) => s < 0 ? K.wall(P(r0, a), P(r1, a), z, zt, o) : K.wall(P(r1, a), P(r0, a), z, zt, o), W = Rb - Rf, b0 = s > 0 ? -1.5 : 2.0;
     w(Rf, Rb, b0, TOP, { op: [...(s > 0 ? [.9] : []), G, F1, F2].flatMap(z => [{ x: 1.7, w: 2, z: z + 1.2, h: .85, t: 'win', c: 'strip' }, { x: W / 2 - 1.2, w: 2.4, z: z + 1.0, h: 1.2, t: 'win', c: 'louv' }, { x: W - 3.7, w: 2, z: z + 1.2, h: .85, t: 'win', c: 'strip' }]) });
     const F = s < 0 ? frameOn({ F: frame(0, 0, 0) }, P(Rf, a), P(Rb, a)) : frameOn({ F: frame(0, 0, 0) }, P(Rb, a), P(Rf, a));
-    K.with(F, () => { for (const x of [.75, 4.6, W - 4.6, W - .75]) { K.cyl('plaster', x, -.12, G - .4, F3 - .4, .34, .3, 10, { solid: false }); K.box('plaster', x - .45, x + .45, -.55, 0, G - 1.1, G - .4, { solid: false, f: 'nsewt' }); }
+    K.with(F, () => { for (const x of [.75, 4.6, W - 4.6, W - .75]) { K.cyl('plaster', x, -.12, G - .4, F3 - .4, .34, .3, 10); K.box('plaster', x - .45, x + .45, -.55, 0, G - 1.1, G - .4, { f: 'nsewt' }); }
       K.box('plaster', 0, W, -.5, 0, F3 - .4, F3 + .05, { f: 'sewtb', solid: false }); K.tri('plaster', [1.5, -.35, F3 + .05], [W - 1.5, -.35, F3 + .05], [W / 2, -.35, F3 + 2.3], { solid: false }); K.bar('plaster', [1.2, -.4, F3], [W / 2, -.4, F3 + 2.3], .5, .2); K.bar('plaster', [W - 1.2, -.4, F3], [W / 2, -.4, F3 + 2.3], .5, .2);
       K.wall([W, .35], [0, .35], F3, TOP, { solid: false }); K.box('plaster', 0, W, -.02, .37, TOP - .02, TOP + .02, { f: 't', solid: false }); });
     // sheet roof gable

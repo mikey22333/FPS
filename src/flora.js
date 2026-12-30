@@ -68,19 +68,20 @@ function palm(seed, o) {
   return { leaf: L.geo(), wood: W.geo(), bark: 'palmbark' };
 }
 // kinds: near/far pairs; r = trunk collision radius
+// r = collision radius (0 = walk-through), h = collision height, both scaled by instance size
 export const FLORA = {
   broad: { r: .34, near: s => broad(s, { h: 10.5, r: 4.7, ry: 3.3, tr: .3, n: 86, cs: 1.45, cell: 'broad' }), far: s => broad(s, { h: 10.5, r: 4.9, ry: 3.4, tr: .3, n: 15, cs: 2.6, cell: 'mass', far: 1 }) },
   tall: { r: .3, near: s => broad(s, { h: 14, r: 3.7, ry: 4.6, tr: .27, n: 88, cs: 1.42, cell: 'dark', cy: 9.2, tint: [1, 1.05, 1] }), far: s => broad(s, { h: 14, r: 3.9, ry: 4.7, tr: .27, n: 15, cs: 2.5, cell: 'mass', cy: 9.2, far: 1, tint: [.8, .9, .8] }) },
   coco: { r: .2, near: s => palm(s, { h: 11, r0: .17, lean: 1.6, n: 20, l: 4.6, w: .85, cell: 'coco', droop: 1.7 }), far: s => palm(s, { h: 11, r0: .17, lean: 1.6, n: 13, l: 4.6, w: 1, cell: 'coco', droop: 1.7, far: 1 }) },
-  shrub: { r: 0, near: s => broad(s, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 26, cs: .75, cell: 'bush', trunk: false }), far: s => broad(s, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 7, cs: 1.25, cell: 'mass', trunk: false, far: 1 }) },
+  shrub: { r: .95, h: 1.7, near: s => broad(s, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 26, cs: .75, cell: 'bush', trunk: false }), far: s => broad(s, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 7, cs: 1.25, cell: 'mass', trunk: false, far: 1 }) },
   royal: { r: .24, near: s => palm(s, { h: 6.4, r0: .23, n: 15, l: 3.3, w: .62, cell: 'royal', droop: 1.55, royal: 1 }), far: s => palm(s, { h: 6.4, r0: .23, n: 11, l: 3.3, w: .75, cell: 'royal', droop: 1.55, royal: 1, far: 1 }) },
   young: { r: .13, near: s => broad(s, { h: 9, cy: 5.4, r: 1.85, ry: 3.5, tr: .11, n: 60, cs: .78, cell: 'light', br: 6 }), far: s => broad(s, { h: 9, cy: 5.4, r: 1.9, ry: 3.5, tr: .11, n: 14, cs: 1.4, cell: 'light', far: 1 }) },
-  topiary: { r: 0, near: s => broad(s, { h: 1.1, cy: .55, r: .62, ry: .6, n: 26, cs: .34, cell: 'croton', trunk: false, tint: [.95, 1.05, .8] }), far: s => broad(s, { h: 1.1, cy: .55, r: .62, ry: .6, n: 8, cs: .55, cell: 'croton', trunk: false, far: 1, tint: [.95, 1.05, .8] }) },
-  hedgeY: { r: 0, near: s => broad(s, { h: 1.3, cy: .5, r: .95, ry: .75, n: 24, cs: .5, cell: 'yellow', trunk: false }), far: s => broad(s, { h: 1.3, cy: .5, r: .95, ry: .75, n: 7, cs: .85, cell: 'yellow', trunk: false, far: 1 }) },
-  bougain: { r: 0, near: s => broad(s, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 26, cs: .55, cell: 'pink', trunk: false }), far: s => broad(s, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 7, cs: .9, cell: 'pink', trunk: false, far: 1 }) },
+  topiary: { r: .5, h: 1.05, near: s => broad(s, { h: 1.1, cy: .55, r: .62, ry: .6, n: 26, cs: .34, cell: 'croton', trunk: false, tint: [.95, 1.05, .8] }), far: s => broad(s, { h: 1.1, cy: .55, r: .62, ry: .6, n: 8, cs: .55, cell: 'croton', trunk: false, far: 1, tint: [.95, 1.05, .8] }) },
+  hedgeY: { r: .75, h: 1.3, near: s => broad(s, { h: 1.3, cy: .5, r: .95, ry: .75, n: 24, cs: .5, cell: 'yellow', trunk: false }), far: s => broad(s, { h: 1.3, cy: .5, r: .95, ry: .75, n: 7, cs: .85, cell: 'yellow', trunk: false, far: 1 }) },
+  bougain: { r: .85, h: 1.55, near: s => broad(s, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 26, cs: .55, cell: 'pink', trunk: false }), far: s => broad(s, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 7, cs: .9, cell: 'pink', trunk: false, far: 1 }) },
   creeper: { r: 0, near: s => broad(s, { h: 1.4, cy: .35, r: 1.45, ry: .75, n: 42, cs: .55, cell: 'creeper', trunk: false }), far: s => broad(s, { h: 1.4, cy: .35, r: 1.45, ry: .75, n: 10, cs: .95, cell: 'creeper', trunk: false, far: 1 }) },
-  areca: { r: 0, near: s => palm(s, { h: .5, r0: .06, n: 13, l: 1.7, w: .32, cell: 'royal', droop: 1.3 }), far: s => palm(s, { h: .5, r0: .06, n: 8, l: 1.7, w: .4, cell: 'royal', droop: 1.3, far: 1 }) },
-  banana: { r: 0, near: s => palm(s, { h: 1.7, r0: .13, n: 9, l: 2.3, w: .42, cell: 'banana', droop: 1.5 }), far: s => palm(s, { h: 1.7, r0: .13, n: 6, l: 2.3, w: .5, cell: 'banana', droop: 1.5, far: 1 }) },
+  areca: { r: .3, h: 2, near: s => palm(s, { h: .5, r0: .06, n: 13, l: 1.7, w: .32, cell: 'royal', droop: 1.3 }), far: s => palm(s, { h: .5, r0: .06, n: 8, l: 1.7, w: .4, cell: 'royal', droop: 1.3, far: 1 }) },
+  banana: { r: .22, h: 2.4, near: s => palm(s, { h: 1.7, r0: .13, n: 9, l: 2.3, w: .42, cell: 'banana', droop: 1.5 }), far: s => palm(s, { h: 1.7, r0: .13, n: 6, l: 2.3, w: .5, cell: 'banana', droop: 1.5, far: 1 }) },
   tuft: { r: 0, near: s => { const g = new G(); for (let i = 0; i < 3; i++) { const a = i * 1.047 + s; g.card([0, .28, 0], [Math.cos(a) * .4, 0, Math.sin(a) * .4], [0, .3, 0], uv('tuft'), [0, 1, 0], [1, 1, 1], .5, q => q[1] > .2 ? 1 : .5); } return { leaf: g.geo(), wood: null }; } },
 };
 const RANGE = { broad: 62, tall: 62, coco: 58, shrub: 34, royal: 60, young: 60, topiary: 40, hedgeY: 34, bougain: 34, creeper: 45, areca: 30, banana: 40, tuft: 38 };
