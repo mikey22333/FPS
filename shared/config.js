@@ -8,7 +8,7 @@ export const MP = Object.freeze({
   MAX_PLAYERS: 10,
   TICK_RATE: 20,                 // server snapshots per second
   TICK_MS: 50,
-  INPUT_HZ: 20,                  // client state packets per second
+  INPUT_HZ: 30,                  // keep a fresh pose available for each 20 Hz snapshot
   PING_INTERVAL_MS: 1000,
   HEARTBEAT_MS: 1000,
   RESUME_MS: 20000,

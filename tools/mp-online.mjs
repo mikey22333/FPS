@@ -14,7 +14,7 @@ import { RAD } from '../src/player.js';
 const root = new URL(process.argv[2]).origin, clients = [], rtts = [];
 const added = Number(process.argv[3] || 0);
 assert.ok(Number.isFinite(added) && added >= 0 && added <= 200);
-const endpoint = root.replace(/^http/, 'ws') + '/ws';
+const endpoint = root.replace(/^http/, 'ws') + '/ws?traces=1';
 const health = async () => (await fetch(root + '/health', { signal: AbortSignal.timeout(60000) })).json();
 const percentile = p => [...rtts].sort((a,b) => a-b)[Math.floor((rtts.length-1)*p)];
 async function until(fn, label, timeout = 12000) {
@@ -78,6 +78,7 @@ try {
   for (const [i,p] of roster.entries()) {
     p.pos = { ...FFA.spawns[start.players.find(q => q.id === p.id).spawn] };
     const [x,z] = slots[i]; p.target = { x: origin.x+x, y: origin.y, z: origin.z+z };
+    if (i) { remotes.meta.set(p.id, {id:p.id}); remotes.avatars.set(p.id, {update(){}}); }
   }
   const state = p => host.latest?.players.find(q => q.id === p.id)?.state;
   const distance = (p,q) => Math.hypot(p.x-q.x,p.y-q.y,p.z-q.z);
@@ -90,7 +91,7 @@ try {
       }
       const d = distance(p.pos,p.target), f = d ? Math.min(1,1.2/d) : 0;
       for (const k of ['x','y','z']) p.pos[k] += (p.target[k]-p.pos[k])*f;
-      p.sendBin(encodeInput({ ...p.pos, seq: ++p.seq, eye: STAND_EYE, flags: F.ON }));
+      p.sendBin(encodeInput({ ...p.pos, vx:p.vx || 0, seq: ++p.seq, eye: STAND_EYE, flags: F.ON }));
     }
   }, 50);
   await until(() => roster.every(p => state(p) && distance(state(p), p.target)<.05), 'firing positions', 30000);
@@ -98,29 +99,37 @@ try {
   console.log('10 WebSocket clients, median RTT', percentile(.5), 'ms');
   const fire = async (weapon, p) => {
     G.arms.cur = ORDER[weapon]; host.send('weapon', { w: weapon });
-    const {a,c,u} = remotes._sample(performance.now());
-    const q = remotes._state(a.m.get(p.id).state,c.m.get(p.id).state,u).p;
-    remotes.renderTick = u < .5 ? a.tick : c.tick; session.lastTick = host.latest.tick;
+    remotes.step(.016, performance.now());
+    const q = remotes.cur.get(p.id).p;
+    const pose = remotes.buf.find(m => m.tick === remotes.renderTick);
+    session.lastTick = host.latest.tick;
     const x=q.x-eye.x, y=q.y+.6-eye.y, z=q.z-eye.z, d=Math.hypot(x,y,z);
     const sent = performance.now();
     MpSession.prototype.onFire.call(session, eye, { x:x/d,y:y/d,z:z/d }, 1, 0);
     const result = await host.next('shot').catch(e => {
-      console.error(`Shot failed after ${Math.round(performance.now()-sent)} ms; sampled pose received ${Math.round(sent-(u < .5 ? a : c).t)} ms before firing; recent RTTs:`, rtts.slice(-5));
+      console.error(`Shot failed after ${Math.round(performance.now()-sent)} ms; sampled pose received ${Math.round(sent-pose.at)} ms before firing; recent RTTs:`, rtts.slice(-5));
       throw e;
     });
     assert.equal(result.src, host.id); assert.equal(result.weapon, weapon);
+    const seen = await peers.at(-1).next('shot');
+    assert.equal(seen.src, host.id); assert.equal(seen.weapon, weapon);
+    assert.equal(seen.ends.length, weapon === 1 ? 3 : 1);
+    assert.deepEqual(seen.hits, result.hits);
     console.log(ORDER[weapon], 'confirmed in', Math.round(performance.now()-sent), 'ms; damage', result.hits.map(h=>h.dmg));
     return result.hits;
   };
   const moving = peers[0];
   const t0 = performance.now();
-  const strafe = setInterval(() => { moving.target.x = origin.x + 1.4*Math.sin((performance.now()-t0)*.0025); }, 25);
+  const strafe = setInterval(() => {
+    const phase = (performance.now()-t0)*.0025;
+    moving.target.x = origin.x + 1.4*Math.sin(phase); moving.vx = 3.5*Math.cos(phase);
+  }, 25);
   try {
     await wait(1100);
     for (let i=0; i<3; i++) {
       const hits = await fire(0,moving); assert.equal(hits[0]?.id, moving.id); assert.equal(hits[0].dmg,25); await wait(350);
     }
-  } finally { clearInterval(strafe); }
+  } finally { clearInterval(strafe); moving.vx = 0; }
   for (const p of peers.slice(1,4)) {
     p.retired=true; const hits = await fire(1,p);
     assert.deepEqual(hits.map(h=>[h.id,h.dmg]), [[p.id,135]]); await wait(900);

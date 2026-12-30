@@ -233,8 +233,7 @@ export class CharacterBody {
 // The shared gait: hips, torso, head and both legs of a P_* rig, driven by a Player-shaped
 // state (p, yaw, pitch, roll, v, sp, ph, on, slide, dead, eye...). st carries the smoothed
 // animation state and leg angles, d the rig parts. av is true for a third-person avatar:
-// its torso stays glued to the hips (the first-person collar slide exists only to keep the
-// model out of the local camera) and the head pitches with the view. fp is true for the local
+// the legs step sideways and the torso follows the crouched eye height. fp is true for the local
 // first-person aim body: there the whole upper body must keep its standing offset under the
 // camera, so the hips drop by the full eye drop and only the legs fold.
 export function driveGait(dt, p, st, d, av, fp) {
@@ -246,25 +245,47 @@ export function driveGait(dt, p, st, d, av, fp) {
   st.slide += ((p.slide > 0 ? clamp(p.slide / .55, 0, 1) : 0) - st.slide) * k(16);
   // the eye drops with crouch, slide, landing dip and camera bob; the hips follow most of it
   const dropG = av ? clamp((REST_EYE - eyeY) * (fp ? 1 : .72), 0, fp ? .70 : .52) : clamp((REST_EYE - eyeY) * .72, 0, .52);
-  // walk cycle: one stride per 2 steps of the player's gait phase
-  const gait = clamp(sp / 4.7, 0, 1.5) * (p.on && p.slide <= 0 && !p.dead ? 1 : 0), gk = clamp(gait, 0, 1);
+  // The camera has a longer bob cycle than the avatar's footfalls. Derive both
+  // legs from the same transmitted phase so they stay in time across clients.
+  const phase = av ? p.ph * 1.5 : p.ph;
+  const moving = clamp(sp / 4.7, 0, 1.5) * (p.on && p.slide <= 0 && !p.dead ? 1 : 0);
+  if (av) st.move = lerp(st.move || 0, moving, k(23));
+  const gait = av ? st.move : moving, gk = clamp(gait, 0, 1);
   // strafing turns the hips toward the way the player is moving; backpedalling runs the cycle in reverse
   const vf = (-p.v.x * sy - p.v.z * cy) / K, vr = (p.v.x * cy - p.v.z * sy) / K, back = vf < -Math.max(.3, Math.abs(vr));
-  st.steer += ((back ? 0 : clamp(Math.atan2(vr, Math.max(vf, .25)), -.8, .8) * gk) - st.steer) * k(12);
-  const S = .25 * gait, h = (.07 + .07 * clamp(sp / 7.1, 0, 1)) * gk, u = ((p.ph / 2) % 1 + 1) % 1, ul = back ? 1 - u : u, ur = (ul + .5) % 1, fl = footPath(ul, S, h, st.fl), fr = footPath(ur, S, h, st.fr);
+  // Positive yaw points left. Let the hips lead the step while the shoulders
+  // stay on target. Backpedalling reverses the direction of foot travel.
+  const heading = av ? Math.atan2(back ? vr : -vr, Math.max(.25, Math.abs(vf))) : back ? 0 : Math.atan2(vr, Math.max(vf, .25));
+  st.steer += (clamp(heading, -.8, .8) * gk - st.steer) * k(12);
+  const S = av ? .34 * gk + .16 * (gait - gk) : .25 * gait;
+  const h = (.07 + .07 * clamp(sp / 7.1, 0, 1)) * gk, u = ((phase / 2) % 1 + 1) % 1;
+  const ul = back && !av ? 1 - u : u, ur = (ul + .5) % 1;
+  const fl = footPath(ul, S, h, st.fl), fr = footPath(ur, S, h, st.fr);
   // blend overrides: sliding throws both feet forward, jumping tucks them
   const sl = st.slide, ai = st.air;
+  if (av) {
+    // Project the stride left over after hip rotation onto the lateral axis.
+    // The planted boot moves against the strafe; the free boot steps outward.
+    const travel = Math.atan2(-vr, vf) - st.steer;
+    const side = Math.sin(travel) * (1 - sl) * (1 - ai);
+    d.ThighL.rotation.z = clamp(side * fl.z / LMAX, -.32, .13);
+    d.ThighR.rotation.z = clamp(side * fr.z / LMAX, -.13, .32);
+    d.FootL.rotation.z = -d.ThighL.rotation.z; d.FootR.rotation.z = -d.ThighR.rotation.z;
+    const forward = Math.cos(travel);
+    fl.z *= forward; fr.z *= forward;
+    fl.swing *= gk; fr.swing *= gk;
+  }
   let zl = lerp(fl.z, -.34, sl), zr = lerp(fr.z, -.15, sl), ll = lerp(fl.lift, 0, sl), lr = lerp(fr.lift, 0, sl), swl = fl.swing * (1 - sl), swr = fr.swing * (1 - sl);
   zl = lerp(zl, -.12, ai); zr = lerp(zr, .05, ai); ll = lerp(ll, .07, ai); lr = lerp(lr, .11, ai);
   // the hips sit as low as the lower foot needs, so both shoes stay on the ground
   const hipY = lerp(Math.min(HIP_Y - dropG, reach(zl, ll), reach(zr, lr)), HIP_Y - .05, ai), drop = HIP_Y - hipY;
-  const cg = Math.cos(p.ph * Math.PI) * gk;
+  const cg = Math.cos(phase * Math.PI) * gk;
   // the hips roll with the camera around the hip pivot (rolling the root at the feet would swing
   // the body sideways relative to the eye during slides and strafes)
   d.Hips.position.set(0, HIPS_Y - drop, .005); d.Hips.rotation.set(0, st.steer - cg * .07, (p.roll || 0) - cg * .028);
   // slide the torso down with the eye so the collar keeps its standing clearance under the camera;
   // counter the hip steer so the vest stays square to the view while strafing
-  d.Torso.position.y = d.Torso.userData.y0 - (av ? 0 : clamp(REST_EYE - eyeY - drop, 0, TORSO_SLIDE));
+  d.Torso.position.y = d.Torso.userData.y0 - clamp(REST_EYE - eyeY - drop, 0, av ? .18 : TORSO_SLIDE);
   d.Torso.rotation.y = -(st.steer - cg * .07);
   if (d.Head) d.Head.rotation.x = p.pitch || 0;
   solveLeg(hipY, ANKLE_Y + ll, ANKLE_Z + zl, st.L); solveLeg(hipY, ANKLE_Y + lr, ANKLE_Z + zr, st.R);

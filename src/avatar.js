@@ -9,7 +9,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
 import { charById, driveGait, GUNS } from './character.js';
 import { loadGunVisual, loadPistolVisual } from './vandal-visual.js';
-import { ORDER } from './weapons.js';
+import { ORDER, ARMS } from './weapons.js';
 import { K } from './scale.js';
 
 const PARTS = /^P_(Hips|Torso|Head|Arm[LR]|Thigh[LR]|Shin[LR]|Foot[LR])$/;
@@ -23,6 +23,10 @@ const bodies = new Map();
 // imported model straight onto the posed hands.
 const WPOS = [.08, .42, -.175], FW = [.22, -.92, -.32];
 const RGL = [0, -.030, .062], LGL = [0, -.052, -.262];   // guns.js carbine R / L anchors
+const clamp = THREE.MathUtils.clamp;
+const pulse = (t, a, b, c) => THREE.MathUtils.smoothstep(t, a, b) * (1 - THREE.MathUtils.smoothstep(t, b, c));
+const correction = new THREE.Quaternion().setFromRotationMatrix(weaponFrame()).invert();
+const pose = new THREE.Quaternion(), angles = new THREE.Euler();
 
 function weaponFrame() {
   const f = new THREE.Vector3(-FW[0], FW[2], FW[1]).normalize();  // blender -> body: (x,y,z) -> (-x,z,y)
@@ -36,6 +40,7 @@ export class PlayerAvatar {
     this.root.visible = false; G.S.add(this.root);
     this.ready = false; this.id = null; this.parts = {};
     this.guns = {}; this.wkey = null;   // weapon mounts, currently visible weapon key
+    this.resetPose();
     this.st = { air: 0, slide: 0, steer: 0, L: { thigh: 0, shin: 0 }, R: { thigh: 0, shin: 0 }, fl: { z: 0, lift: 0, swing: 0 }, fr: { z: 0, lift: 0, swing: 0 } };
     this.load(charById(G.opt?.char).id);
   }
@@ -53,20 +58,25 @@ export class PlayerAvatar {
       });
       for (const k of ['Hips', 'Torso', 'Head', 'ArmL', 'ArmR', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(full, 'is missing', k); return; }
       parts.Torso.userData.y0 = parts.Torso.position.y;
-      // One weapon mount per gun, all riding the torso in the frame the hands were posed
-      // around; setWeapon() shows the one matching the peer's current weapon. The empty
-      // child is what loadGunVisual / loadPistolVisual hide in favour of the imported model.
+      // Rotate arms and weapon together around the shoulders so the hands stay
+      // on the grips while aiming, reloading, recoiling and running.
+      const aim = this.aim = new THREE.Group();
+      aim.position.copy(parts.ArmL.position).add(parts.ArmR.position).multiplyScalar(.5);
+      this.shoulders = aim.position.clone();
+      parts.Torso.add(aim);
+      for (const arm of [parts.ArmL, parts.ArmR]) { arm.position.sub(aim.position); aim.add(arm); }
       this.guns = {}; this.wkey = null;
       for (const k of ORDER) {
         const def = GUNS[k], wrap = new THREE.Group();
         wrap.name = 'Weapon_' + k; wrap.matrixAutoUpdate = false;
-        wrap.matrix.copy(weaponFrame());
+        wrap.matrix.copy(weaponFrame()).setPosition(new THREE.Vector3(...WPOS).sub(aim.position));
         wrap.add(new THREE.Object3D());                    // placeholder child (children[0])
         const mv = {};
         for (const n of def.movers || []) { const ph = new THREE.Object3D(); ph.visible = false; wrap.add(ph); mv[n] = ph; }
         wrap.visible = false;
-        parts.Torso.add(wrap);
-        this.guns[k] = { wrap, mv, loaded: false };
+        aim.add(wrap);
+        const tip = new THREE.Vector3(...def.muzzle).sub(new THREE.Vector3(...def.R)).add(new THREE.Vector3(...RGL));
+        this.guns[k] = { wrap, mv, tip, loaded: false };
       }
       this.setWeapon(ORDER[0]);
       root.scale.setScalar(K);   // rig is authored in metres; K keeps the avatar the same size relative to the enlarged world
@@ -76,33 +86,89 @@ export class PlayerAvatar {
     }).catch(e => { bodies.delete(full); this.id = null; console.warn('Could not load avatar', e); });
   }
   // Show the mount for weapon key k (one of ORDER). The pose's hands were built around the
-  // carbine, so every gun seats on the same R / L anchors; the pistol is one-handed there,
-  // so the posed left arm is dropped out of sight while it is equipped.
+  // carbine, so every gun seats on the same right-hand anchor.
   setWeapon(k) {
     if (!this.guns[k]) k = ORDER[0];
     this.wkey = k;
     const gun = this.guns[k];
     if (!gun.loaded) {
       gun.loaded = true;
-      const slot = { o: gun.wrap, mv: gun.mv, R: new THREE.Vector3(...RGL), L: new THREE.Vector3(...LGL) };
+      const slot = { o: gun.wrap, mv: gun.mv, tip: gun.tip, R: new THREE.Vector3(...RGL), L: new THREE.Vector3(...LGL) };
       if (GUNS[k].pistol) loadPistolVisual(slot); else loadGunVisual(slot, GUNS[k].file);
     }
     for (const key in this.guns) this.guns[key].wrap.visible = key === k;
-    if (this.parts.ArmL) this.parts.ArmL.visible = k !== 'pistol';
+  }
+  resetPose() {
+    this.fall = this.run = this.ads = this.reload = this.reloadTime = this.swap = 0;
+    this.fired = Infinity; this.shotDir = null;
+    if (this.st) this.st.air = this.st.slide = this.st.steer = this.st.move = 0;
+  }
+  fire(k, dir) {
+    this.fired = 0; this.shotDir = dir; this.shotKey = k;
+    if (this.ready && this.wkey !== k) this.setWeapon(k);
+  }
+  muzzle(out) {
+    const gun = this.guns[this.wkey];
+    return gun.wrap.localToWorld(out.copy(gun.tip));
+  }
+  upperBody(dt, s) {
+    const { Torso, Hips, Head, ArmL } = this.parts, w = ARMS[this.wkey];
+    const t = this.fired, firing = t < .12 && !s.dead;
+    const ease = (v, target, speed) => v + (target - v) * (1 - Math.exp(-speed * dt));
+    this.run = ease(this.run, s.sprint && s.on && !s.slide && !s.dead ? Math.min(1, s.sp / (6 * K)) : 0, 12);
+    this.ads = ease(this.ads, s.ads && !s.dead ? 1 : 0, 17);
+    this.reload = ease(this.reload, s.reload && !s.dead && !firing ? 1 : 0, 14);
+    this.reloadTime = s.reload ? this.reloadTime + dt : 0;
+    this.swap = Math.max(0, this.swap - dt * 5);
+    const step = Math.PI * s.ph * 1.5, stride = Math.min(1, this.st.move), steady = 1 - this.ads * .85;
+    const bob = Math.sin(2 * step) * stride, sway = Math.cos(step) * stride;
+    const kick = s.dead ? 0 : Math.exp(-t * 19) * w.flash;
+    const crouch = clamp((1.64 - s.eye / K) / .66, 0, 1);
+    const lean = -.13 * this.run - .08 * crouch + .22 * this.st.slide + .025 * bob;
+    Torso.rotation.order = 'YXZ'; Torso.rotation.x = lean + .035 * kick;
+    Torso.rotation.z = -.05 * this.st.steer + .025 * sway;
+    // A shot may arrive before the snapshot of a quick turn. Follow its direction
+    // immediately, then blend back to the latest look pose along the shortest arc.
+    const d = this.shotDir, weight = firing ? 1 - THREE.MathUtils.smoothstep(t, .045, .12) : 0;
+    const delta = weight ? Math.atan2(-d.x, -d.z) - s.yaw : 0;
+    const yaw = Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
+    const pitch = weight ? s.pitch + (Math.asin(clamp(d.y, -1, 1)) - s.pitch) * weight : s.pitch;
+    Head.rotation.x = clamp(pitch - lean, -.95, .95); Head.rotation.y = clamp(yaw, -.65, .65);
+    const lower = (this.run * .29 + this.swap * .43 + this.reload * .24 + this.st.air * .10) * (1 - weight);
+    const breath = Math.sin(this.G.time * 2.5 + this.root.position.x) * .008;
+    pose.setFromEuler(angles.set(clamp(pitch, -1.25, 1.24) - lower + .095 * kick + steady * (.025 * bob + breath),
+      clamp(yaw, -.85, .85) + steady * sway * .035, -.42 * this.reload + .10 * this.run + .02 * kick, 'YXZ'));
+    // Remove the authored low-ready angle and cancel torso lean at the sights.
+    this.aim.quaternion.copy(Hips.quaternion).multiply(Torso.quaternion).invert().multiply(pose).multiply(correction);
+    this.aim.position.z = this.shoulders.z + .034 * kick;
+    this.aim.position.y = this.shoulders.y + .045 * this.ads + .008 * bob;
+    const mv = this.guns[this.wkey].mv;
+    if (mv.slide) mv.slide.position.z = .03 * pulse(t, 0, .025, .085);
+    if (mv.pump) mv.pump.position.z = .095 * pulse(t, .2, .34, .56);
+    if (mv.bolt) {
+      mv.bolt.position.z = w.scope ? .085 * pulse(t, .4, .56, .86) : .045 * pulse(t, 0, .025, .08);
+      mv.bolt.rotation.z = w.scope ? .9 * pulse(t, .24, .36, 1.05) : 0;
+    }
+    const load = this.reload * pulse(this.reloadTime / w.rl % 1, .06, .37, .82);
+    if (mv.mag) mv.mag.position.y = -.18 * load;
+    ArmL.rotation.x = (this.wkey === 'pistol' ? -.75 : 0) - .4 * load - (mv.pump?.position.z || 0) * 1.5;
+    this.fired += dt;
   }
   // s: a Player-shaped remote state — p, yaw, pitch, roll, v, sp, ph, on, slide, dead, eye, weapon
   update(dt, s) {
     if (!this.ready) return;
+    if (this.fall && !s.dead) this.resetPose();
     this.root.visible = true;
     // dead players fall backwards onto the ground and stand back up on respawn
     this.fall = (this.fall || 0) + ((s.dead ? 1 : 0) - (this.fall || 0)) * (1 - Math.exp(-dt * 9));
     this.root.position.set(s.p.x, s.p.y, s.p.z);
     this.root.rotation.set(-this.fall * 1.45, s.yaw, 0, 'YXZ');
-    const wk = ORDER[s.weapon | 0] || ORDER[0];           // weapon index is discrete: no blending
-    if (wk !== this.wkey) this.setWeapon(wk);
+    const wk = this.fired < .12 ? this.shotKey : ORDER[s.weapon | 0] || ORDER[0];
+    if (wk !== this.wkey) { this.setWeapon(wk); this.fired = Infinity; this.swap = 1; }
     driveGait(dt, s, this.st, this.parts, true);
+    this.upperBody(dt, s);
   }
-  hide() { this.root.visible = false; this.fall = 0; }
+  hide() { this.root.visible = false; this.resetPose(); }
 }
 
 // ?remote: a test player orbiting the spawn at walking pace, standing in for a future

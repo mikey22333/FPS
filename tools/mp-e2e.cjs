@@ -140,6 +140,22 @@ async function launch(cdpPort) {
     check('B has A on screen', onscreen(pB), JSON.stringify(pB));
     await A.shot('4-a-sees-b.png'); await B.shot('5-b-sees-a.png');
 
+    // Measure only the client's added playback delay, apart from link transit.
+    const delay = await B.ev(`new Promise(resolve => {
+      const times = [], r = G.mp.remotes;
+      function frame(now) {
+        times.push(performance.now() - r.cursor);
+        if (times.length < 35) requestAnimationFrame(frame);
+        else resolve(times.sort((a,b)=>a-b)[17]);
+      }
+      requestAnimationFrame(frame);
+    })`);
+    check('local median playback delay below 85 ms', delay >= 0 && delay < 85, Math.round(delay) + ' ms');
+    await A.ev(`G.I.ads = true`);
+    await B.until(`[...G.mp.remotes.avatars.values()][0].ads > .8`, 3000);
+    check('B sees A shoulder the weapon to aim', true);
+    await A.ev(`G.I.ads = false`);
+
     // ---------- simulated latency ----------
     await A.ev(`G.mp.lag = 150; G.mp.jit = 60`); await B.ev(`G.mp.lag = 150; G.mp.jit = 60`);
     check('latency hooks set (150ms + 0-60ms jitter)', true);
@@ -191,10 +207,13 @@ async function launch(cdpPort) {
     // ---------- jump (A's own height) ----------
     const y0 = parseFloat(await A.ev(`G.pl.p.y`));
     await A.ev(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'Space'}))`);
+    await B.ev(`window.__air = 0; window.__trackAir = () => { const av = [...G.mp.remotes.avatars.values()][0];
+      window.__air = Math.max(window.__air,av.st.air); if (__air < .7) requestAnimationFrame(__trackAir); }; __trackAir()`);
     let peak = y0;
     for (let i = 0; i < 10; i++) { peak = Math.max(peak, parseFloat(await A.ev(`G.pl.p.y`))); await sleep(80); }
     await A.ev(`window.dispatchEvent(new KeyboardEvent('keyup',{code:'Space'}))`);
     check('A jumped', peak > y0 + 0.25, 'peak+' + (peak - y0).toFixed(2) + 'm');
+    check('B sees A tuck legs in the air', await B.ev(`__air >= .7`));
 
     // ---------- crouch: B should see the eye height drop ----------
     await A.ev(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyC'}))`);

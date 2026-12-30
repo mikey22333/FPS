@@ -9,11 +9,15 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createMpServer } from '../server/app.js';
+import { MpNet } from '../src/mp/net.js';
+import { F, encodeInput, encodeFire } from '../shared/protocol.js';
 
 const [, , target, requested = '10', total, join] = process.argv;
 const bench = requested === 'profile', count = bench ? 1 : Number(requested);
 const mood = process.env.FPS_MOOD || 'morning';
 const fire = bench && process.env.FPS_FIRE === '1';
+const incoming = bench && process.env.FPS_INCOMING === '1';
+let shooter;
 const duration = bench ? Number(process.env.FPS_SECONDS || 10) : 10;
 assert.ok(Number.isInteger(duration) && duration >= 10 && duration <= 120);
 if (bench) assert.ok(['morning','evening','monsoon'].includes(mood) && !total && !join);
@@ -105,10 +109,39 @@ function headroom() {
   return ram > 750 && commit > 2350;
 }
 
+// Replace one idle socket with a rifleman on the lawn. Follow the server's
+// snapshots and aim above the camera so deaths don't interrupt the benchmark.
+async function joinShooter(code, hostId) {
+  shooter = new MpNet(root.replace(/^http/,'ws') + '/ws');
+  let id, seq = 0, shots = 0, next = 0;
+  shooter.on('welcome', m => { id = m.id; shooter.send({t:'ready',ready:true}); });
+  shooter.on('snap', ({players,tick}) => {
+    const p = players.find(q => q.id === id)?.state, target = players.find(q => q.id === hostId)?.state;
+    if (!p || !target) return;
+    const dx = 111-p.x, dy = -5.09-p.y, dz = -12.67-p.z, d = Math.hypot(dx,dy,dz);
+    const k = Math.min(1,1.5/d);
+    const x = target.x-p.x, y = target.y+target.eye+.5-p.y-p.eye, z = target.z-p.z, len = Math.hypot(x,y,z);
+    shooter.sendBin(encodeInput({ ...p, seq:++seq, x:p.x+dx*k, y:p.y+dy*k, z:p.z+dz*k,
+      yaw:Math.atan2(-x,-z), pitch:Math.asin(y/len), flags:F.ON|F.ADS }));
+    if (d > .01 || tick < next) return;
+    shooter.sendBin(encodeFire({tick,x:p.x,y:p.y+p.eye,z:p.z,dx:x/len,dy:y/len,dz:z/len,weapon:0,ads:1,heat:0,seq:++shots}));
+    if (shots%30 === 0) shooter.send({t:'reload',w:0});
+    next = tick + (shots%30 === 0 ? 46 : 3);
+  });
+  await shooter.connect();
+  shooter.send({t:'join',name:'Rifleman',code});
+  await until(() => id, 'rifleman join');
+}
+
 const all = expr => Promise.all(clients.map(ev => ev(expr)));
 const measure = `new Promise(resolve => {
   const mp=G.mp, r=G.R, start=performance.now(), seq=mp.seq, ws=mp.net.ws, after=G.S.onAfterRender;
   let snaps=0, frames=0, worst=0, last=start, walking=true, firstTick, lastTick, complete=true;
+  let received=0;
+  if (${incoming}) {
+    const path=G.fx.incoming.bind(G.fx);
+    G.fx.incoming=(...args)=>{ received++; path(...args); };
+  }
   const roster = [...mp.remotes.meta.keys()].sort((a,b)=>a-b), intervals=[], yaw=G.pl.yaw, startPos=G.pl.p.clone();
   G.S.onAfterRender=function(...args){ frames++; after.apply(this,args); };
   mp.net.on('snap',s=>{
@@ -131,7 +164,7 @@ const measure = `new Promise(resolve => {
     resolve({id:mp.id, peers:[...mp.remotes.avatars.values()].filter(a=>a.ready&&a.root.visible).length,
       live:mp.playing&&G.state==='play'&&mp.net?.ws===ws&&mp.net.open&&!document.hidden&&!r.getContext().isContextLost(),
       frames, fps:+(frames/seconds).toFixed(1), p95Ms:Math.round(intervals.sort((a,b)=>a-b)[Math.floor(intervals.length*.95)]), worstMs:Math.round(worst),
-      moved:+G.pl.p.distanceTo(startPos).toFixed(2), shots:mp.fireSeq,
+       moved:+G.pl.p.distanceTo(startPos).toFixed(2), shots:mp.fireSeq, received,
       snapshots:+(snaps/seconds).toFixed(1), inputs:+((mp.seq-seq)/seconds).toFixed(1), ping:Math.round(mp.net?.rtt),
       post:G.post.on, width:r.domElement.width, height:r.domElement.height, firstTick, lastTick, complete});
   };
@@ -153,9 +186,9 @@ try {
     else console.log('Room:', code);
   }
   const n = clients.length, host = clients[0]; assert.ok(n);
-  // Profile one full-resolution player in a populated room. Nine idle peers only
-  // supply network/avatar load and never count towards rendered-client capacity.
-  if (bench) await host(`window.peers=Array.from({length:9},(_,i)=>{
+  // Socket peers never count towards rendered-client capacity.
+  if (incoming) await joinShooter(code, await host('G.mp.id'));
+  if (bench) await host(`window.peers=Array.from({length:${incoming ? 8 : 9}},(_,i)=>{
     const s=new WebSocket(G.mp.net.ws.url);
     s.onopen=()=>s.send(JSON.stringify({t:'join',name:'Bench'+i,code:G.mp.room.code}));
     s.onmessage=e=>{if(typeof e.data==='string' && JSON.parse(e.data).t==='welcome')s.send(JSON.stringify({t:'ready',ready:true}))};
@@ -191,6 +224,7 @@ try {
   }
   const rows = await all(measure); console.table(rows);
   if (fire) assert.ok(rows[0].shots > 0, 'Expected multiplayer gunfire');
+  if (incoming) assert.ok(rows[0].received >= duration*2, 'Expected sustained incoming tracers');
   assert.equal(new Set(rows.map(r => r.id)).size, n);
   assert.ok(rows.every(r => r.live && r.complete && r.post && r.frames > 0 && r.fps > 0 && r.peers === expected-1 && r.snapshots >= 18 && r.inputs > 0));
   const first = Math.max(...rows.map(r => r.firstTick)), last = Math.min(...rows.map(r => r.lastTick));
@@ -208,6 +242,7 @@ try {
   else assert.ok(rows.every(r => r.fps >= 20), 'One or more clients averaged under 20 FPS');
   console.log(`PASS ${n} simultaneous rendered clients on this machine`);
 } finally {
+  if (shooter) { shooter.send({t:'leave'}); shooter.close(); }
   if (bench) await Promise.allSettled(clients.map(ev => ev(`window.peers?.forEach(s=>{if(s.readyState===1)s.send('{"t":"leave"}');s.close()})`)));
   await Promise.allSettled(clients.map(ev => ev('G.mp.toMenu()')));
   if (browser?.pid && browser.exitCode === null) {

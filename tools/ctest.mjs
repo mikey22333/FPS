@@ -303,6 +303,7 @@ test('malformed frames: short, wrong-typed and NaN fire/shot buffers decode to n
 test('wall occlusion: a player behind campus geometry takes no damage', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  B.traces = true;
   const { wall } = dirs();
   const d = wall.t + 2;                           // two metres beyond the wall face
   B.player.state.x = ORIGIN.x + wall.d.x * d; B.player.state.z = ORIGIN.z + wall.d.z * d;
@@ -311,7 +312,26 @@ test('wall occlusion: a player behind campus geometry takes no damage', async ()
   assert.equal(B.player.hp, FFA.health, 'the wall ate the bullet');
   const shot = decodeShot(A.bin()[0]);
   assert.equal(shot.hits.length, 0, 'confirmed shot with no hits is still broadcast');
+  const trace = decodeShot(B.bin()[0]);
+  assert.equal(trace.ends.length, 1);
+  const end = trace.ends[0], eye = headOf(A.player);
+  assert.ok(Math.hypot(end.x-eye.x,end.y-eye.y,end.z-eye.z) < d, 'tracer ends on the near side');
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'the shot itself fired normally');
+});
+
+test('observer receives three shotgun paths, shooter and legacy peer retain the original wire frame', async () => {
+  const { mgr, conns: [A,B,C] } = await match(3);
+  place(B.player, 2); place(C.player, 12);
+  A.traces = B.traces = true;
+  mgr.setWeapon(A, 1); shoot(mgr, A, bodyAim(A.player, B.player));
+  const bytes = B.bin()[0], shot = decodeShot(bytes);
+  assert.deepEqual(A.bin()[0], C.bin()[0]);
+  assert.deepEqual(bytes.subarray(0,-36), A.bin()[0]);
+  assert.equal(shot.ends.length, 3);
+  assert.ok(shot.ends.every(p => Math.hypot(p.x-B.player.state.x,p.z-B.player.state.z) < .3));
+  assert.equal(decodeShot(bytes.subarray(0,-1)), null);
+  bytes.writeFloatLE(NaN, bytes.length-4);
+  assert.equal(decodeShot(bytes), null);
 });
 
 test('crouch hitbox: the head zone drops with the pose', async () => {

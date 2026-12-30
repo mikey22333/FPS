@@ -22,6 +22,10 @@ Use Node 24. Run `npm ci`, `npm run build`, then `npm run mp`. Open `http://loca
 
 Free-for-all supports up to ten players. First to 30 kills wins, or the highest score after ten minutes. A dropped connection reserves its slot for 20 seconds. Keep the game tab open for automatic recovery. The host role passes to another connected player. Leaving explicitly releases the slot; fresh players wait for the next lobby. A restart clears all rooms and returns active clients to the menu.
 
+Clients send movement at up to 30 Hz. The server sends snapshots at 20 Hz. Opponents animate between snapshots with a 38–82 ms buffer that adapts to jitter and shrinks further when ping consumes the rewind window. The client can project observed motion up to 32 ms ahead for display. Collision and hit checks still use server positions.
+
+Opponents show directional steps, aiming, recoil, reloads and weapon changes. Each confirmed shot produces a muzzle flash and moving tracer. The server provides the actual endpoints, including up to three pellet paths for a shotgun. Tracer travel is visual; damage resolves immediately on the server. Older clients can keep using `/ws`; the new client requests endpoints with `/ws?traces=1`.
+
 ### Render
 
 Use the repository-root `render.yaml` Blueprint. It selects a single free Singapore web service with manual deploys. The app binds to `0.0.0.0` on Render's `PORT`. Keep one instance because room state is in memory. Deploy between matches. A free service can sleep when idle, so allow for cold starts. `/health` returns 503 until campus collision is ready, then 200 with the active player/room counts and snapshot tick. Confirm HTTPS loads the campus and WSS joins a room on the same host.
@@ -34,6 +38,7 @@ Use the repository-root `render.yaml` Blueprint. It selects a single free Singap
 - On an otherwise empty local multiplayer server: `node tools/mp-sim.mjs 8090`, `node tools/mp-combat-e2e.cjs 8090`, then `node tools/mp-e2e.cjs 8090`. The last check intentionally terminates a browser; allow the slot reservation to expire before another empty-server check. The two browser suites use Chrome on Windows.
 - `npm run test:clients`: starts its own temporary server and ten full Chrome windows with High graphics, checks scene rendering, avatars, input and snapshot rates, ping, then restarts the server. Set `CHROME_PATH` for another Chrome location. A memory-limited partial run or any client averaging below 20 FPS fails the test.
 - `npm run test:clients -- local profile` measures one Chrome player at 1920×1080 High with nine idle WebSocket peers. The player walks for two seconds, then stands still while the camera continues panning. The test verifies High settings, active post-processing, the full roster and an average above 30 FPS. Set `FPS_MOOD` to `morning` (default), `evening` or `monsoon`, `FPS_SECONDS` to 10–120 (default 10), `FPS_FIRE=1` for rifle bursts, and optionally `FPS_CAPTURE` to an existing directory for four camera snapshots. Use the same hardware, weather, firing setting and duration for comparisons. Use the distributed test below to measure ten rendered clients.
+- Set `FPS_INCOMING=1` in profile mode to replace one idle peer with a rifleman who aims just above the camera. The `received` column counts incoming tracer paths. A 30-second local Monsoon run with both firing options enabled averaged 34.6 FPS at 1080p High (34 ms at the 95th percentile, 127 ms slowest frame), with 120 local shots and 108 incoming tracers on the integrated Radeon GPU.
 
 ### 1080p High measurements
 

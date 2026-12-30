@@ -1,4 +1,4 @@
-// Multiplayer session: owns the WebSocket, the lobby UI, the match lifecycle and the 20 Hz
+// Multiplayer session: owns the WebSocket, the lobby UI, the match lifecycle and the movement
 // state uplink. game.js calls sync(dt) once per simulated frame while an FFA match runs; the
 // lobby is plain DOM inside the shared signboard (the #mp sheet).
 //
@@ -246,7 +246,7 @@ export class MpSession {
     }
   }
 
-  // One simulated frame of networking: push local state at 20 Hz, play back the remotes.
+  // Send the most recent pose, never a burst of old inputs after a stalled frame.
   sync(dt) {
     if (!this.playing || this.retry || !this.net?.open) return;
     this.sendT += dt;
@@ -270,7 +270,8 @@ export class MpSession {
       ph: p.ph, eye: p.eye, lift: p.lift || 0, dip: p.dip || 0, slide: p.slide || 0,
       weapon: Math.max(0, ORDER.indexOf(G.arms?.cur)),
       flags: (p.on ? F.ON : 0) | (p.crouch ? F.CROUCH : 0) | (p.sprint ? F.SPRINT : 0) |
-        (p.slide > 0 ? F.SLIDE : 0) | (p.dead ? F.DEAD : 0),
+        (p.slide > 0 ? F.SLIDE : 0) | (p.dead ? F.DEAD : 0) |
+        (G.arms?.a > .5 ? F.ADS : 0) | (G.arms?.st === 'reload' ? F.RELOAD : 0),
     }));
   }
 
@@ -299,7 +300,7 @@ export class MpSession {
   }
 
   // ---------- server events ----------
-  // Confirmed shot frame: hit markers for the shooter, positional gunshot for everyone else.
+  // The local viewmodel already fired. Only other players need third-person effects.
   _shot(s) {
     if (!this.playing) return;
     const G = this.G;
@@ -312,6 +313,7 @@ export class MpSession {
       return;
     }
     const cur = this.remotes.cur.get(s.src), w = ARMS[ORDER[s.weapon] || ORDER[0]];
+    if (G.state === 'play' && !G.mapOn && !this.retry) this.remotes.shot(s);
     if (cur && w?.snd?.length) G.snd(w.snd[0], { v: .9, rev: w.scope || w.pel ? .55 : .3, p: cur.p, max: 90 });
   }
   _dmg(m) {

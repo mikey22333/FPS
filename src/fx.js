@@ -26,6 +26,7 @@ const PF = `uniform sampler2D map; uniform vec3 fogC,amb; varying vec2 vU; varyi
 
 export class FX {
   constructor(scene, o = {}) {
+    this.rounds = [];
     this.S = scene; this.N = o.max || 1100; this.n = 0; const N = this.N; this.L = []; this.im = [];
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-.5, -.5, 0, .5, -.5, 0, .5, .5, 0, -.5, .5, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); const A = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(N * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); return a; }; this.a = [A('ip', 3), A('iv', 4), A('ic', 4), A('ie', 4)]; this.g = g; this.u = { map: { value: atlas() }, fogC: { value: new THREE.Color() }, amb: { value: new THREE.Color(1, 1, 1) }, den: { value: .001 } };
     const m = this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: PV, fragmentShader: PF, uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor })); m.frustumCulled = false; m.renderOrder = 20; scene.add(m);
@@ -43,6 +44,45 @@ export class FX {
   flash(p, i, d, col = '#ffb35c') { if (i < this.li * (1 - this.lt / this.ld)) return; this.light.color.set(col); this.light.position.copy(p); this.li = i; this.ld = d; this.lt = 0; }
   tracer(a, b, c = [1, .82, .5], w = .022 * K, len = 9 * K, sp = 320 * K) { const d = b.clone().sub(a), L = d.length(); if (L < 2 * K) return; d.divideScalar(L); this.add(a.clone().addScaledVector(d, Math.min(len, L * .5)), d.multiplyScalar(sp), { l: Math.max(.016, (L - Math.min(len, L * .5)) / sp), s0: w, len: Math.min(len, L * .6), k: 'streak', ad: 1, c, a: .85 }); }
   muzzle(p, d, s = 1, sm = true) { this.add(p, V(), { l: .045, s0: .34 * s * K, s1: .22 * s * K, k: 'star', ad: 1, c: [1, .78, .42] }); this.add(p.clone().addScaledVector(d, .12 * s * K), V(), { l: .05, s0: .5 * s * K, s1: .3 * s * K, k: 'soft', ad: 1, c: [1, .55, .2], a: .5 }); if (sm) this.add(p, d.clone().multiplyScalar(1.6 * K).add(V(rnd(.2 * K), .35 * K, rnd(.2 * K))), { l: rnd(.5, .9), s0: .06 * s * K, s1: .42 * s * K, k: 'smoke', c: [.8, .8, .8], a: .16, d: 2.2, vr: rnd(1) }); }
+  remoteFlash(p, dir, scale) {
+    // A long frame can consume the whole life of an ordinary muzzle particle.
+    // Guarantee one bright core, then let the glow and smoke dissipate normally.
+    this.now(p, null, 0, .52 * scale * K, [1, .74, .26], 1, 'star');
+    this.muzzle(p, dir, scale * 1.55);
+    this.flash(p, 4.5 * scale, .08);
+  }
+  incoming(start, dir, distance, scale) {
+    if (distance < .02) return;
+    if (this.rounds.length === 48) this.rounds.shift();
+    this.rounds.push({ start, dir, distance, scale, t: 0, near: null });
+  }
+  _rounds(dt, cam) {
+    // Cosmetic only: hitscan damage is already resolved. Keep the near portion
+    // visible over several frames, even when the shot continues past the viewer.
+    const point = V();
+    let count = 0;
+    for (const r of this.rounds) {
+      const { start, dir, distance, scale } = r;
+      if (r.near === null) {
+        const closest = point.subVectors(cam.position, start).dot(dir);
+        r.near = Math.min(distance, closest > .5 ? closest : 24);
+      }
+      const near = r.near;
+      const travel = Math.max(.088, near / 275);
+      const head = r.t <= travel ? near * (.2 + .8 * r.t / travel) : near + (r.t - travel) * 275;
+      const length = Math.min(7 * K, distance * .44);
+      const tail = Math.max(0, head - length), tip = Math.min(head, distance);
+      if (tail >= tip && r.t > travel) continue;
+      point.copy(start).addScaledVector(dir, tip);
+      if (tip > tail) this.now(point, dir, tip - tail, .052 * K * scale, [1, .55, .12], .96);
+      // A streak viewed straight down the barrel projects to zero area. A
+      // camera-facing hot tip remains visible and grows as it approaches.
+      if (head <= distance) this.now(point, null, 0, .115 * K * scale, [1, .75, .31], 1, 'soft');
+      r.t += dt;
+      this.rounds[count++] = r;
+    }
+    this.rounds.length = count;
+  }
   impact(p, n, code, soil = [.36, .27, .2]) {
     const q = p.clone().addScaledVector(n, .02 * K), out = (s, k = .6) => n.clone().multiplyScalar(s * K).add(V(rnd(s * k * K), rnd(s * k * K) + .2 * s * K, rnd(s * k * K)));
     if (code === 1) { for (let i = 0; i < 7; i++) this.add(q, out(rnd(2, 6), .8), { l: rnd(.12, .34), s0: .014 * K, len: rnd(.12, .3) * K, k: 'streak', ad: 1, c: [1, .72, .32], g: 9 * K, d: 1 }); this.add(q, V(), { l: .06, s0: .22 * K, k: 'star', ad: 1, c: [1, .8, .5], a: .8 }); }
@@ -94,6 +134,7 @@ export class FX {
   dust(p, c, k = 3, s = 1) { for (let i = 0; i < k; i++) this.add(p.clone().add(V(rnd(.15 * K), .04 * K, rnd(.15 * K))), V(rnd(.6 * K), rnd(.15, .5) * K, rnd(.6 * K)), { l: rnd(.5, 1), s0: .12 * s * K, s1: rnd(.4, .8) * s * K, k: 'dust', c, a: .24, d: 2.4, vr: rnd(1) }); }
   casing(p, v, red) { const c = { p: p.clone(), v: v.clone(), t: 0, a: rnd(3), b: rnd(3), wa: rnd(18), wb: rnd(18), red, rest: false }; this.cs.push(c); if (this.cs.length > 38) this.cs.shift(); return c; }
   update(dt, cam, solid) {
+    if (this.rounds.length) this._rounds(dt, cam);
     this.time += dt; const L = this.L, [ip, iv, ic, ie] = this.a, P = ip.array, W = iv.array, C = ic.array, E = ie.array; let n = 0; const put = (x, y, z, vx, vy, vz, s, c, a, k, r, ad, fl) => { if (n >= this.N) return; P[n * 3] = x; P[n * 3 + 1] = y; P[n * 3 + 2] = z; W[n * 4] = vx; W[n * 4 + 1] = vy; W[n * 4 + 2] = vz; W[n * 4 + 3] = s; C[n * 4] = c[0]; C[n * 4 + 1] = c[1]; C[n * 4 + 2] = c[2]; C[n * 4 + 3] = a; E[n * 4] = k; E[n * 4 + 1] = r; E[n * 4 + 2] = ad; E[n * 4 + 3] = fl; n++; };
     let w = 0; for (let i = 0; i < L.length; i++) { const q = L[i]; q.t += dt; if (q.t >= q.l) continue; L[w++] = q; const k = Math.max(0, 1 - q.d * dt); q.v.multiplyScalar(k); q.v.y -= q.g * dt; q.p.addScaledVector(q.v, dt); q.r += q.vr * dt; const t = q.t / q.l, s = q.s0 + (q.s1 - q.s0) * Math.pow(t, .55), a = q.a * (t < q.fi ? t / q.fi : 1 - Math.pow(t, q.len ? 3 : 1.4)); let l = 0; if (q.len) { const v = q.v.length() || 1; l = q.len / v; } put(q.p.x, q.p.y, q.p.z, q.v.x * l, q.v.y * l, q.v.z * l, s, q.c, a, T[q.k], q.r, q.ad, q.fl); } L.length = w;
     if (this.bolt) { const B = this.bolt; B.t += dt; if (B.t > .34) this.bolt = null; else { const fk = (Math.random() < .16 ? .3 : .7 + Math.random() * .5) * (1 - B.t / .34 * .55); for (const e of B.segs) put(e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8] * fk, e[9], e[10], e[11], e[12]); } }
@@ -101,7 +142,7 @@ export class FX {
     if (this.cs.length) { let k = 0; const e = new THREE.Euler(); for (const c of this.cs) { c.t += dt; if (!c.rest) { c.v.y -= 9.8 * K * dt; c.p.addScaledVector(c.v, dt); c.a += c.wa * dt; c.b += c.wb * dt; if (c.f === undefined || c.t % .1 < dt) c.f = solid.floor(c.p.x, c.p.y + .3 * K, c.p.z, 5 * K).y; if (c.p.y < c.f + .006 * K) { c.p.y = c.f + .006 * K; if (Math.abs(c.v.y) > .8 * K) { c.v.y *= -.36; c.v.x *= .5; c.v.z *= .5; c.wa *= .5; if (!c.snd) { c.snd = 1; this.onCase?.(c); } } else { c.rest = true; c.a = Math.PI / 2; } } } this.m4.compose(c.p, this.q.setFromEuler(e.set(c.a, c.b, 0)), c.red ? V(1.5 * K, 1 * K, 1.5 * K) : V(.75 * K, .75 * K, .75 * K)); this.cas.setMatrixAt(k, this.m4); this.cas.instanceColor.setXYZ(k, c.red ? .8 : 1, c.red ? .12 : 1, c.red ? .1 : 1); k++; } this.cas.count = k; this.cas.instanceMatrix.needsUpdate = true; this.cas.instanceColor.needsUpdate = true; }
     this.lt += dt; const f = Math.max(0, 1 - this.lt / this.ld); this.light.intensity = this.li * f * f; if (!f) this.li = 0;
   }
-  clear() { this.L.length = 0; this.cs.length = 0; this.bolt = null; this.cas.count = 0; this.dec.count = 0; this.di = 0; }
+  clear() { this.rounds.length = this.im.length = this.L.length = 0; this.cs.length = 0; this.bolt = null; this.cas.count = 0; this.dec.count = 0; this.di = 0; }
 }
 
 // ---------- rain: streaks wrapped around the camera, hidden below roofs with a coarse height map

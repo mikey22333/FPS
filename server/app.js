@@ -50,8 +50,9 @@ export function createMpServer({ publicDir = path.join(ROOT, 'public'), tickMs =
 
   const fail = (conn, code) => conn.send(JSON.stringify({ t: MSG.ERROR, code, message: ERRORS[code] || code }));
 
-  wss.on('connection', ws => {
+  wss.on('connection', (ws, req) => {
     const conn = {
+      traces: new URL(req.url, 'http://x').searchParams.get('traces') === '1',
       ws, player: null, room: null, pingAt: 0, tokens: LIMITS.MSG_BURST, refillAt: now(),
       send(raw) {
         if (ws.readyState !== ws.OPEN) return;

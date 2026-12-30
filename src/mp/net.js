@@ -10,7 +10,7 @@ import { MSG, BIN, decodeSnapshot, decodeShot } from '../../shared/protocol.js';
 export function serverURL(host) {
   const h = host || (typeof location !== 'undefined' ? location.host : '') || 'localhost:8090';
   const scheme = typeof location !== 'undefined' && location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${scheme}://${h}${MP.PATH}`;
+  return `${scheme}://${h}${MP.PATH}?traces=1`;
 }
 
 export class MpNet {

@@ -100,6 +100,26 @@ async function instrument(C) {
       window.__hooked = 1;
       const h = G.hud.hit.bind(G.hud);
       G.hud.hit = k => { window.__hits.push(k); h(k); window.__hm.push(G.hud.e.hm.className); };
+      window.__flashes = []; window.__paths = [];
+      const flash = G.fx.remoteFlash.bind(G.fx), path = G.fx.incoming.bind(G.fx);
+      G.fx.remoteFlash = (p,d,s) => {
+        const av = [...G.mp.remotes.avatars.values()][0];
+        __flashes.push({offset:av.muzzle(p.clone()).distanceTo(p), kick:av.aim.position.z-av.shoulders.z});
+        flash(p,d,s);
+      };
+      G.fx.incoming = (p,d,L,s) => {
+        __paths.push({length:L, from:p.distanceTo(G.C.position), to:p.clone().addScaledVector(d,L).distanceTo(G.C.position)});
+        path(p,d,L,s);
+        // A previous miss may still be travelling when the next shot arrives.
+        if (window.__captureAt != null) window.__captureRound = G.fx.rounds.at(-1);
+      };
+      const rounds = G.fx._rounds.bind(G.fx);
+      G.fx._rounds = (dt,c) => {
+        if (window.__captureRound && __captureRound.t >= __captureAt) {
+          window.__captureAt = window.__captureRound = null; G.hold = true;
+        }
+        rounds(dt,c);
+      };
     }
     const n = G.mp.net;
     if (n && !n.__w) {
@@ -305,7 +325,16 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     check('miss into the sky: no hit marker, no damage, ammo 29 (no client-side prediction)', sm.hits.length === 0 && sm.rej.length === 0 && sm.m === 29 && sm.tx === 1 && bm.hp === 100 && bm.hits === 0, `dot=${dotM} ` + JSON.stringify(sm));
 
     // ---------- shot 1: body hit confirmed by the server ----------
+    await aimAt(B, { x: a0.x, y: a0.y + .87, z: a0.z });
+    await B.ev(`window.__captureAt = 0`);
     const dot1 = await fireAt(A, chest);
+    await B.until(`G.hold`, 3000, 30);
+    try { await B.shot('combat-bravo-incoming.png'); } finally { await B.ev(`G.hold = false`); }
+    const effects = await B.ev(`({flashes:__flashes,paths:__paths})`);
+    check('Bravo sees both shots flash at the animated muzzle with recoil', effects.flashes.length === 2 && effects.flashes.every(f=>f.offset < .001 && f.kick > .02), JSON.stringify(effects.flashes));
+    const incoming = effects.paths.at(-1);
+    check('incoming tracer approaches Bravo and ends at the hit', incoming?.from > 2 && incoming.to < .8 && incoming.length > 1.8, JSON.stringify(incoming));
+    check('shooter does not see duplicate remote FX', await A.ev(`!__flashes.length && !__paths.length`));
     await A.until(`window.__hits.length >= 1`, 2000, 35);
     await sleep(250);
     const s1 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),m:G.arms.am.carbine.m,gun:G.hud.e.gun.querySelector('.m').textContent,rej:window.__rej.slice(),tx:window.__tx.fire})`));
@@ -324,6 +353,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     check('rapid triple fire: server accepted 1 round, rejected the rest as rate', s2.tx === 5 && s2.rej.filter(x => x === 'rate').length >= 1 && s2.hits.length === 2, `tx=${s2.tx} rej=${JSON.stringify(s2.rej)} hits=${JSON.stringify(s2.hits)}`);
     check('rapid triple fire: ammo resynced from the server (28 -> 27, not 26)', s2.m === 27 && s2.gun === '27150', `m=${s2.m} gun=${s2.gun}`);
     check('rapid triple fire: only one extra hit landed (Bravo 75 -> 50)', b2.hp === 50 && b2.hpTxt === '50', JSON.stringify(b2));
+    check('rejected shots do not produce remote flashes', await B.ev(`__flashes.length === 3`));
 
     // ---------- shot 3: body hit (50 -> 25) ----------
     await sleep(450);
@@ -378,18 +408,29 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     await sleep(900);    // settle on the ground so the server's position history follows
     const bBack = JSON.parse(await B.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,on:G.pl.on,hp:G.pl.hp,dead:G.mp.dead})`));
     check('Bravo flew back to the spot 3 m ahead of Alpha after respawning', back && Math.hypot(bBack.x - T.x, bBack.z - T.z) < 0.2 && Math.abs(bBack.y - floorB) < 0.25 && bBack.on && !bBack.dead, `pos=(${bBack.x.toFixed(2)},${bBack.y.toFixed(2)},${bBack.z.toFixed(2)}) floor=${floorB.toFixed(2)} on=${bBack.on}`);
+    await A.ev(`G.arms.reload()`);
+    await B.until(`[...G.mp.remotes.avatars.values()][0].reload > .8`, 3000);
+    check('Bravo sees Alpha reload', true);
+    await B.until(`[...G.mp.remotes.avatars.values()][0].reload < .1`, 4000);
     const aNow = JSON.parse(await A.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,eye:G.pl.eye,hp:G.pl.hp,taken:G.taken,dead:G.mp.dead})`));
     const aChest = { x: aNow.x, y: aNow.y + 0.62, z: aNow.z };
     const aHead = { x: aNow.x, y: aNow.y + aNow.eye, z: aNow.z };
     const hpAfter = [];
+    await aimAt(A, { x:bBack.x, y:bBack.y + .87, z:bBack.z });
+    await A.ev(`window.__captureAt = .035`);
     for (let i = 0; i < 3; i++) {
       if (i) await sleep(380);
       await fireAt(B, aChest);
+      if (!i) {
+        await A.until(`G.hold`, 3000, 30);
+        try { await A.shot('combat-alpha-incoming.png'); } finally { await A.ev(`G.hold = false`); }
+      }
       await B.until(`window.__hits.length >= ${i + 1}`, 2000, 35);
       await sleep(180);
       hpAfter.push(JSON.parse(await A.ev(`JSON.stringify({hp:G.pl.hp,txt:G.hud.e.hp.children[0].textContent,taken:G.taken})`)));
     }
     check('Bravo damages Alpha: server hp 75 -> 50 -> 25 and Alpha HUD follows', hpAfter[0].hp === 75 && hpAfter[0].txt === '75' && hpAfter[1].hp === 50 && hpAfter[1].txt === '50' && hpAfter[2].hp === 25 && hpAfter[2].txt === '25' && hpAfter[2].taken === 75, hpAfter.map(h => h.hp + '/' + h.txt + '/t' + h.taken).join(' '));
+    check('Alpha sees three incoming rounds from Bravo', await A.ev(`__flashes.length === 3 && __paths.length === 3 && __paths.every(p=>p.to < .8)`));
     await sleep(1300);
     await fireAt(B, aHead);
     await B.until(`window.__hits.length >= 4`, 2000, 35);

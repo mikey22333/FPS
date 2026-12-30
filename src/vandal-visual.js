@@ -72,6 +72,7 @@ export function loadGunVisual(slot, file) {
     an.grip.getWorldPosition(gp);
     fit.position.copy(slot.R).sub(gp);      // grip anchor -> right hand anchor
     fit.updateMatrixWorld(true);            // fit still unparented: child matrices
+    if (slot.tip && an.muzzle) an.muzzle.getWorldPosition(slot.tip);
     const lp = new THREE.Vector3();         // are exactly their future slot.o-local ones
     an.hand_l.getWorldPosition(lp);
     if (lp.distanceTo(slot.L) > 0.02) {
@@ -117,6 +118,7 @@ export function loadPistolVisual(slot) {
     an.grip.getWorldPosition(gp);
     fit.position.copy(slot.R).sub(gp);      // grip anchor -> right hand anchor
     fit.updateMatrixWorld(true);
+    if (slot.tip && an.muzzle) an.muzzle.getWorldPosition(slot.tip);
     const lp = new THREE.Vector3();
     an.hand_l.getWorldPosition(lp);
     if (lp.distanceTo(slot.L) > 0.02) {

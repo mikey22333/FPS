@@ -11,6 +11,66 @@ import { MpSession } from '../src/mp/session.js';
 import { Remotes } from '../src/mp/remote.js';
 import { ORDER } from '../shared/arms.js';
 import { contact } from '../shared/contact.js';
+import { FX } from '../src/fx.js';
+import { Vector3 } from 'three';
+
+test('steady playback, bounded projection, no wall drift, jitter recovery and gap reset', () => {
+  const net = {rtt: 50}, rem = new Remotes({mp:{net}});
+  rem.meta.set(2, {id:2}); rem.avatars.set(2, {update(){}});
+  const push = (tick, at, x, flags = F.ON) => rem.push({tick,players:[{id:2,state:{
+    seq:tick, x,y:0,z:0, vx:4,vy:0,vz:0, flags, ph:tick*.15, eye:1, slide:0, dip:0, lift:0,
+    yaw:tick%2 ? Math.PI-.01 : -Math.PI+.01, pitch:0, roll:0, weapon:0,
+  }}]},at);
+  push(1,0,0); push(2,50,.2); push(3,100,.4,F.ON|F.ADS|F.RELOAD);
+  rem.step(.016,115);
+  assert.equal(rem.cursor,77);
+  assert.ok(Math.abs(rem.cur.get(2).p.x-.308)<.001);
+  assert.ok(Math.abs(rem.cur.get(2).yaw)>3.12);
+  assert.ok(rem.cur.get(2).ads && rem.cur.get(2).reload);
+  rem.step(.016,184); assert.equal(rem.renderTick,3);
+  assert.ok(Math.abs(rem.cur.get(2).p.x-.528)<.001);
+  push(4,185,.4); rem.step(.016,240); assert.equal(rem.cur.get(2).p.x,.4);
+  assert.ok(240-rem.cursor>38 && 240-rem.cursor<=82);
+  const cursor = rem.cursor;
+  push(5,242,.4); push(4,243,-10); rem.step(.016,243);
+  assert.ok(rem.cursor>=cursor); assert.equal(rem.buf.at(-1).tick,5);
+  net.rtt=200; rem.step(.016,250); assert.equal(rem.cursor,250);
+  push(18,900,20); rem.step(.016,900);
+  assert.equal(rem.buf.length,1); assert.equal(rem.cur.get(2).p.x,20);
+});
+
+test('remote gunfire stays behind cover and clips the muzzle path against the nearer wall', () => {
+  const paths = [], flashes = [];
+  let covered = true;
+  const rem = new Remotes({
+    solid: { see: () => !covered, ray: () => ({t: .25}) },
+    fx: { remoteFlash: p => flashes.push(p), incoming: (p,d,len) => paths.push(len) },
+  });
+  rem.avatars.set(2, {ready:true, fire(){}, update(){}, muzzle: p => p.set(.1,.9,-.5)});
+  rem.cur.set(2, {p:new Vector3(), eye:1, lift:0, dip:0});
+  for (covered of [true,false]) {
+    rem.shot({src:2, weapon:0, dx:0, dy:0, dz:-1, ends:[{x:0,y:1,z:-5}]});
+    rem.step(.016,100);
+  }
+  assert.deepEqual(flashes,[new Vector3(0,1,0),new Vector3(.1,.9,-.5)]);
+  assert.deepEqual(paths,[.25,.25]);
+});
+
+test('head-on tracer remains visible for multiple slow frames and stops at the endpoint', () => {
+  const fx = Object.assign(Object.create(FX.prototype), {im:[],rounds:[]});
+  const camera = {position:new Vector3(0,0,-1)};
+  fx.incoming(new Vector3(),new Vector3(0,0,-1),.9,1);
+  const tips = [];
+  for (let i=0; i<5; i++) {
+    fx._rounds(.05,camera);
+    for (const q of fx.im) {
+      assert.ok(q[2] >= -.9 && q[2]-q[5] <= 1e-6);
+      if (q[5] === 0) tips.push(q[2]);
+    }
+    fx.im.length=0;
+  }
+  assert.ok(tips.length>=2 && tips[1]<tips[0]); assert.equal(fx.rounds.length,0);
+});
 
 async function until(fn) {
   const end = Date.now() + 5000;
@@ -91,6 +151,8 @@ async function lane(port, mgr, rtt) {
   const [shooter, first, second] = room.players.values();
   const G = { mode: { id: 'ffa' }, arms: {}, mp: { net: { rtt } } };
   const remotes = new Remotes(G), net = { open: true, rtt, sendBin: a.sendBin };
+  remotes.meta.set(first.id, first);
+  remotes.avatars.set(first.id, { update() {} }); // exercise the actual visual prediction without WebGL
   const session = { G, net, remotes, playing: true, fireSeq: 0 };
   const s = shooter.state; s.y += 5;
   const eye = { x: s.x, y: s.y + s.eye, z: s.z };
@@ -103,9 +165,8 @@ async function lane(port, mgr, rtt) {
     a.send('weapon', { w: weapon }); G.arms.cur = ORDER[weapon];
     const snaps = a.messages.filter(m => m.t === 'snap');
     for (const m of snaps) remotes.push(m, m.at);
-    const { a: left, c: right, u } = remotes._sample(performance.now());
-    const target = remotes._state(left.m.get(first.id).state, right.m.get(first.id).state, u).p;
-    remotes.renderTick = u < .5 ? left.tick : right.tick;
+    remotes.step(.016, performance.now());
+    const target = remotes.cur.get(first.id).p;
     session.lastTick = stale ? snaps[0].tick : snaps.at(-1).tick;
     const x = target.x-eye.x, y = target.y+.6-eye.y, z = target.z-eye.z, d = Math.hypot(x,y,z);
     MpSession.prototype.onFire.call(session, eye, { x:x/d, y:y/d, z:z/d }, 1, 0);

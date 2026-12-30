@@ -76,7 +76,13 @@ export class Combat {
   now() { return this.mgr.now(); }
   _send(p, obj) { try { p.conn.send(JSON.stringify(obj)); } catch { } }
   _bcast(obj) { const raw = JSON.stringify(obj); for (const p of this.room.players.values()) try { p.conn.send(raw); } catch { } }
-  _bcastBinary(bytes) { for (const p of this.room.players.values()) try { p.conn.send(bytes); } catch { } }
+  _broadcastShot(shot) {
+    const bytes = encodeShot(shot), base = bytes.subarray(0, bytes.length - shot.ends.length * 12);
+    // Preserve the original confirmation for older tabs and the shooter's hit markers.
+    for (const p of this.room.players.values()) try {
+      p.conn.send(p.conn.traces && p.id !== shot.src ? bytes : base);
+    } catch { }
+  }
   drop(id) { this.scores.delete(id); }   // a disconnecting player leaves the standings entirely
 
   // ---------- match lifecycle ----------
@@ -225,7 +231,8 @@ export class Combat {
         hx: at.x, hy: at.y + at.eye, hz: at.z, hr: HEAD_R,
       });
     }
-    const hits = this._trace(ox, oy, oz, sdx, sdy, sdz, w, sp, targets, p, now);
+    const ends = [];
+    const hits = this._trace(ox, oy, oz, sdx, sdy, sdz, w, sp, targets, ends);
     // broadcast the confirmed shot (tracers for everyone, hit markers for the shooter)
     const list = [];
     let anyHead = false;
@@ -241,17 +248,18 @@ export class Combat {
       if (dead) this._kill(p, q, f.weapon, hs, now);
       if (this.over) break;
     }
-    this._bcastBinary(encodeShot({ src: p.id, weapon: f.weapon, dx: sdx, dy: sdy, dz: sdz, head: anyHead, hits: list }));
+    this._broadcastShot({ src: p.id, weapon: f.weapon, dx: sdx, dy: sdy, dz: sdz, head: anyHead, hits: list, ends });
     if (rl && w.shell) this._ammo(p);                      // tube state may have changed
   }
 
   // Trace one shot: pellets, wall occlusion, head-first capsule hits, falloff, penetration.
   // Returns Map(target, { dmg, head, dist }) accumulating every pellet of the volley.
-  _trace(ox, oy, oz, sdx, sdy, sdz, w, sp, targets, shooter, now) {
+  _trace(ox, oy, oz, sdx, sdy, sdz, w, sp, targets, ends) {
     const tally = new Map();
     if (!targets.length && !this.solid) return tally;
     const solid = this.solid;
     const n = w.pel || 1;
+    let shownHits = 0;
     for (let i = 0; i < n; i++) {
       // per-pellet cone (the client's first pellet is a tight centre shot)
       const a = Math.random() * 6.283, q = Math.sqrt(Math.random()) * Math.tan((i === 0 && w.pel ? sp * .3 : sp));
@@ -278,6 +286,14 @@ export class Combat {
         const acc = tally.get(hit.target) || { dmg: 0, head: false, dist: hit.t };
         acc.dmg += dmg; acc.head ||= hit.head; acc.dist = Math.min(acc.dist, hit.t);
         tally.set(hit.target, acc);
+      }
+      // Reuse real spread and occlusion. Show up to three shotgun paths, giving
+      // pellets that connected priority over misses. Stop at the last victim.
+      if (ends.length < 3 || (prevT >= 0 && shownHits < 3)) {
+        const t = prevT >= 0 ? prevT : lim;
+        const end = { x: ox + dx * t, y: oy + dy * t, z: oz + dz * t };
+        if (prevT >= 0) ends.splice(shownHits++, ends.length === 3 ? 1 : 0, end);
+        else ends.push(end);
       }
     }
     return tally;

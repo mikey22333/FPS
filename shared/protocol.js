@@ -1,4 +1,4 @@
-// Compact wire protocol for multiplayer: JSON for lobby/control, binary for 20 Hz player input and snapshots.
+// Compact wire protocol for multiplayer: JSON for lobby/control, binary for movement and shots.
 import { MP, FFA } from './config.js';
 
 export const MSG = Object.freeze({
@@ -11,7 +11,8 @@ export const MSG = Object.freeze({
 });
 export const BIN = Object.freeze({ INPUT: 0x10, SNAPSHOT: 0x20, FIRE: 0x30, SHOT: 0x31 });
 // State flags bitfield
-export const F = Object.freeze({ ON: 1, CROUCH: 2, SPRINT: 4, SLIDE: 8, DEAD: 16 });
+// ADS and RELOAD are visual pose hints only; combat still uses its own validated state.
+export const F = Object.freeze({ ON: 1, CROUCH: 2, SPRINT: 4, SLIDE: 8, DEAD: 16, ADS: 32, RELOAD: 64 });
 
 export const ERRORS = Object.freeze({
   BAD_MESSAGE: 'The server could not read that request.',
@@ -125,10 +126,11 @@ export function decodeFire(buf) {
 }
 
 // Confirmed shot: [u8 0x31][u32 src][u8 weapon][i8 dir xyz][u8 flags][u8 n] then n x
-// [u32 victim][u8 dmg][u8 hp after][u8 flags (bit0 head)][u8 distance/2 m]. Broadcast to the
-// room so every client can draw the tracer; the shooter reads the same frame for hit markers.
+// [u32 victim][u8 dmg][u8 hp after][u8 flags (bit0 head)][u8 distance/2 m].
+// New observers optionally receive 1–3 world-space pellet endpoints (f32 xyz) after the hits.
 export function encodeShot(s) {
-  const n = Math.min(4, s.hits.length), ab = new ArrayBuffer(11 + n * 8), dv = new DataView(ab);
+  const n = Math.min(4, s.hits.length), paths = Math.min(3, s.ends?.length || 0);
+  const ab = new ArrayBuffer(11 + n * 8 + paths * 12), dv = new DataView(ab);
   dv.setUint8(0, BIN.SHOT); dv.setUint32(1, s.src >>> 0, true); dv.setUint8(5, Math.max(0, Math.min(3, s.weapon | 0)));
   const q = v => Math.max(-127, Math.min(127, Math.round(fin(v) * 127)));
   dv.setInt8(6, q(s.dx)); dv.setInt8(7, q(s.dy)); dv.setInt8(8, q(s.dz));
@@ -143,22 +145,32 @@ export function encodeShot(s) {
     dv.setUint8(o + 7, Math.max(0, Math.min(255, Math.round(fin(h.dist) / 2))));
     o += 8;
   }
+  for (let i = 0; i < paths; i++, o += 12) {
+    const p = s.ends[i];
+    dv.setFloat32(o, p.x, true); dv.setFloat32(o + 4, p.y, true); dv.setFloat32(o + 8, p.z, true);
+  }
   return new Uint8Array(ab);
 }
 export function decodeShot(buf) {
   let dv; try { dv = view(buf); } catch { return null; }
   if (dv.byteLength < 11 || dv.getUint8(0) !== BIN.SHOT) return null;
   const n = dv.getUint8(10);
-  if (n > 4 || dv.byteLength !== 11 + n * 8) return null;
+  const paths = (dv.byteLength - 11 - n * 8) / 12;
+  if (n > 4 || !Number.isInteger(paths) || paths < 0 || paths > 3) return null;
   const s = {
     src: dv.getUint32(1, true), weapon: dv.getUint8(5),
     dx: dv.getInt8(6) / 127, dy: dv.getInt8(7) / 127, dz: dv.getInt8(8) / 127,
-    flags: dv.getUint8(9), head: !!(dv.getUint8(9) & 1), hits: [],
+    flags: dv.getUint8(9), head: !!(dv.getUint8(9) & 1), hits: [], ends: [],
   };
   let o = 11;
   for (let i = 0; i < n; i++) {
     s.hits.push({ id: dv.getUint32(o, true), dmg: dv.getUint8(o + 4), hp: dv.getUint8(o + 5), head: !!(dv.getUint8(o + 6) & 1), dist: dv.getUint8(o + 7) * 2 });
     o += 8;
+  }
+  for (let i = 0; i < paths; i++, o += 12) {
+    const x = dv.getFloat32(o, true), y = dv.getFloat32(o + 4, true), z = dv.getFloat32(o + 8, true);
+    if (![x, y, z].every(Number.isFinite)) return null;
+    s.ends.push({ x, y, z });
   }
   return s;
 }
