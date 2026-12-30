@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#241a3d">
+<meta name="theme-color" content="#090b10">
 <title>Saintgits FPS</title>
 <style>
 /*FONTS*/
@@ -17,12 +17,11 @@ button{cursor:pointer;background:none;border:0}
 :focus-visible{outline:3px solid var(--bus);outline-offset:2px}
 #fade{position:fixed;inset:0;background:#0d0a08;opacity:0;pointer-events:none;transition:opacity .55s}
 
-/* signboard: menu, pause, results share it */
+/* Pause, results and secondary screens */
 .board{position:fixed;inset:0 auto 0 0;width:min(470px,100vw);background:var(--board);display:flex;flex-direction:column;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#ffffff55 transparent;z-index:20}
 .board::before{content:"";position:absolute;inset:12px;border:1px solid #f6f1e64d;pointer-events:none;min-height:calc(100% - 24px)}
 .in{position:relative;padding:38px 38px 30px;display:flex;flex-direction:column;gap:22px;min-height:100%}
 h1,h2,h3{font-family:var(--c);font-weight:700;line-height:.92;letter-spacing:-.005em}
-h1{font-size:clamp(54px,11.2vh,92px);line-height:.84;background:linear-gradient(94deg,#ffd9a0,#ff8a5c 52%,#e0658f);-webkit-background-clip:text;background-clip:text;color:transparent}
 h2{font-size:46px}
 .lede{font-size:18px;line-height:1.38;max-width:33ch;color:#f6f1e6e0}
 .modes{display:flex;flex-direction:column;border-top:1px solid #f6f1e63d}
@@ -46,7 +45,6 @@ h2{font-size:46px}
 .links button:hover{color:var(--bus);border-color:var(--bus)}
 .foot{margin-top:auto;font-size:13px;line-height:1.45;color:#f6f1e6b3}
 .bar{height:6px;background:#f6f1e62e}.bar i{display:block;height:100%;width:0;background:var(--bus);transition:width .25s}
-#cap{position:fixed;right:30px;bottom:26px;font:600 30px/1 var(--c);text-shadow:0 1px 14px #000a,0 1px 2px #000c;z-index:4;transition:opacity .5s}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:15.5px;align-items:baseline}
 .keys kbd{font:600 17px/1 var(--c);white-space:nowrap;color:var(--bus)}
 .set{display:grid;grid-template-columns:118px 1fr 44px;gap:13px 12px;align-items:center;font-size:15.5px}
@@ -57,13 +55,6 @@ input[type=range]::-moz-range-track{height:3px;background:#f6f1e680}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:20px;margin-top:-8.5px;background:var(--bus)}
 input[type=range]::-moz-range-thumb{width:12px;height:20px;border:0;border-radius:0;background:var(--bus)}
 .chk{grid-column:1/-1;display:flex;gap:10px 24px;flex-wrap:wrap}.chk label{display:flex;gap:9px;align-items:center;cursor:pointer}.chk input{width:18px;height:18px;accent-color:var(--bus)}
-.charpick{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:9px 14px 9px 9px;border:1px solid #f6f1e63d;background:#ffffff0d;transition:background .15s,border-color .15s}
-.charpick:hover{background:#ffffff1a;border-color:#f6f1e680}
-.charpick img{width:54px;height:72px;object-fit:cover;object-position:50% 8%;background:#1d1733;border:1px solid #f6f1e64d;flex:none}
-.charpick span{flex:1;min-width:0}
-.charpick b{display:block;font:600 25px/1 var(--c)}
-.charpick em{display:block;font-style:normal;font-size:14.5px;color:#f6f1e6c4;margin-top:3px}
-.charpick i{font:600 17px/1 var(--c);font-style:normal;color:var(--bus);border-bottom:1px solid #f3b61f88;padding-bottom:3px;white-space:nowrap}
 .roster{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:14px}
 .char{position:relative;display:flex;flex-direction:column;text-align:left;border:1px solid #f6f1e63d;background:#ffffff0a;overflow:hidden;transition:border-color .15s,background .15s}
 .char:hover{background:#ffffff16;border-color:#f6f1e680}
@@ -163,8 +154,78 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 #touch button{position:absolute;border-radius:50%;background:#0006;border:2px solid #f6f1e688;font:600 17px/1 var(--c);color:var(--chalk);touch-action:none}
 #touch button.on{background:#f6f1e6aa;color:var(--ink)}
 .tch #comp{width:16em}.tch #obj{right:132px;top:12px;max-width:15em}.tch #feed{display:none}.tch #slots{display:none}.tch #hp{left:26px;bottom:14px}.tch #hp .g{width:6em}.tch #gun{right:auto;left:calc(50% - 5em);bottom:14px;display:flex;align-items:flex-end;gap:.9em;flex-direction:row-reverse;text-align:left}.tch #gun .m{font-size:3.4em}.tch #gun .w{margin:0;font-size:1.2em}.tch #gun .w span{display:none}.tch #mini canvas{width:8em;height:8em}
-@media (max-width:640px){.in{padding:30px 26px 26px;gap:18px}#cap{display:none}#menu:not([data-sheet]){background:linear-gradient(#5e131e,#5e131eee)}}
+@media (max-width:640px){.in{padding:30px 26px 26px;gap:18px}}
 @media (max-height:700px){.in{gap:14px;padding-top:28px}.lede{font-size:16px}.modes button{padding:8px 12px}}
+
+/* Main menu: the flyover stays in the game canvas. Only the lettering side
+   and the bottom of the screen need a scrim as the camera crosses the sky. */
+#menu,.board[data-sheet]{--signal:#ff514c;--paper:#f3f5f5;--edge:max(10.2vw,env(safe-area-inset-left));color:var(--paper)}
+#menu{position:fixed;inset:0;z-index:20;overflow-y:auto;touch-action:pan-y;
+  background:linear-gradient(90deg,rgba(4,7,17,.93),rgba(6,9,19,.81) 17%,rgba(6,9,19,.53) 30%,rgba(6,9,19,.12) 44%,transparent 55%),
+             linear-gradient(0deg,#05070cf5 0%,#080a11b8 12%,transparent 33%)}
+.menu-frame{position:relative;height:100%;min-height:480px;font-family:var(--c);text-transform:uppercase;text-shadow:0 1px 4px #000b}
+.menu-title{position:absolute;top:max(6.6%,env(safe-area-inset-top));left:var(--edge)}
+.menu-title span,.board[data-sheet] h2::before{display:block;color:var(--signal);font:600 clamp(15px,2.1vh,28px)/1 var(--c);letter-spacing:.045em;margin-bottom:.13em}
+.menu-title h1{font-size:clamp(34px,5.2vh,80px);letter-spacing:-.015em;line-height:.94;text-shadow:1px 0 #e64b48,-1px 1px #4bafbf,0 2px 7px #060910}
+#load{position:absolute;left:var(--edge);top:40%;width:min(305px,76vw);font-size:19px}
+#load .bar{height:3px;margin-bottom:12px}#load i{background:var(--signal)}
+#main{position:absolute;left:var(--edge);top:28.9%;display:flex;flex-direction:column;align-items:stretch}
+#main button{height:max(40px,5.75vh);min-width:10em;text-align:left;text-transform:uppercase;padding:0;
+  font:500 clamp(19px,2.85vh,42px)/1 var(--c);color:#e4e7e9;text-shadow:0 1px 4px #000c;touch-action:manipulation}
+#main span{display:inline-block;transform-origin:left center;transition:transform .13s ease-out,color .1s}
+#main .selected span{transform:translateX(min(2.5vw,1.55em)) skewX(-6deg) scale(1.1);color:var(--signal);font-weight:600;text-shadow:0 0 .62em #ff232347,0 2px 3px #000b}
+#main button:focus-visible{outline:0}
+#main button:focus-visible span{text-decoration:underline;text-underline-offset:.22em;text-decoration-thickness:1px}
+.menu-info{position:absolute;left:var(--edge);right:max(10.2vw,env(safe-area-inset-right));bottom:12.5%;display:flex;justify-content:space-between;align-items:baseline;gap:16px;font:500 clamp(16px,2.35vh,34px)/1.2 var(--c)}
+.menu-info>div:first-child{min-width:0}
+.identity{display:flex;align-items:center;gap:.36em;text-transform:uppercase;color:inherit;text-shadow:inherit;padding:.45em 0;max-width:100%;font:inherit}
+.identity svg{width:1.12em;height:1.2em;fill:currentColor;margin-right:.25em;flex:none}
+.identity b{font-weight:600;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.identity:hover,.identity:focus-visible{color:var(--signal)}
+.menu-feed{font-size:.85em;letter-spacing:.018em;color:var(--signal);font-weight:600}
+#cap{transition:opacity .5s}
+.prompts{display:flex;gap:clamp(20px,4.2vw,100px);align-items:center;white-space:nowrap;text-shadow:0 1px 3px #000,0 0 8px #000}
+.prompts span{display:flex;align-items:center;gap:.4em}
+.prompts svg{width:1.26em;height:1.26em;background:#59aaff;border-radius:50%;fill:none;stroke:#081426;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;box-shadow:0 1px 4px #0008}
+.prompts span+span svg{background:#7ad762}
+.menu-base{position:absolute;inset:auto 0 0;min-height:6%;background:#050609;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:5px max(2vw,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(2vw,env(safe-area-inset-left));color:#c2c5cc;font:600 clamp(12px,1.6vh,24px)/1 var(--c);letter-spacing:.045em}
+.menu-base strong{display:flex;align-items:center;gap:.55em;color:#e2e4e6;font-size:1.1em}
+.menu-base svg{height:1.55em;fill:currentColor}
+.menu-base .bld{font-size:1em;opacity:1}
+
+/* All routes off the main list share the same typography and red focus colour. */
+.board[data-sheet]{--bus:var(--signal);--chalk:var(--paper);width:100%;background:linear-gradient(90deg,#070a12f7,#090c15ec min(540px,96vw),transparent min(940px,145vw));scrollbar-color:#ffffff55 transparent}
+.board[data-sheet]::before{display:none}
+.board[data-sheet] .in{flex:none;width:min(100%,500px);margin-left:min(8vw,max(0px,100vw - 500px));padding:clamp(24px,6vh,80px) 26px 32px;gap:clamp(14px,2.5vh,32px)}
+.board[data-sheet] h2{text-transform:uppercase;font-size:clamp(36px,5.2vh,60px);margin-bottom:.18em}
+.board[data-sheet] h2::before{content:'Saintgits FPS';font-size:.42em}
+.board[data-sheet] :focus-visible,#menu .identity:focus-visible{outline:2px solid var(--paper);outline-offset:3px}
+.board[data-sheet] .go,.board[data-sheet] .pri{background:var(--signal);color:#100b10;text-transform:uppercase;box-shadow:none;font-weight:700}
+.board[data-sheet] .go:hover,.board[data-sheet] .pri:hover{background:#ff7e73}
+.board[data-sheet] .go:disabled{color:#ffffff87;background:#ffffff20}
+.board[data-sheet] [data-close]{background:none;color:var(--paper);border-top:1px solid #ffffff40;text-align:left;padding:14px 0;font-size:21px;width:100%;margin-top:auto}
+.board[data-sheet] [data-close]::before{content:'‹';margin-right:.55em;color:var(--signal)}
+.board[data-sheet] [data-close]:hover{color:var(--signal);background:none}
+.board[data-sheet] :is(.modes,.seg) [aria-checked=true]{color:var(--paper);background:#ff514c26;box-shadow:inset 0 -2px var(--signal)}
+.board[data-sheet] .modes [aria-checked=true] b,.board[data-sheet] kbd{color:#ff746e}
+.board[data-sheet] .modes [aria-checked=true] span{color:var(--paper)}
+.board[data-sheet] .char[aria-checked=true],#mp-list .row.me{background:#ff514c1c}
+.board[data-sheet] .char .tick{color:#100b10}.board[data-sheet] .char img{background:#151924}
+#roster{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+#profile-name{min-width:0;border:1px solid #ffffff55;background:#ffffff12;padding:9px 12px;color:var(--paper);user-select:text}
+#extras h3{text-transform:uppercase;font-size:24px}#extras table{text-align:left}#extras th{font:600 18px/1.4 var(--c);color:#ff746e}#extras th:last-child{text-align:right}
+@media (pointer:coarse){.prompts{display:none}#main button{min-height:44px}}
+@media (max-width:700px){
+  #menu{--edge:max(7vw,env(safe-area-inset-left));background:linear-gradient(90deg,#060914e6,#0609149c 45%,transparent 95%),linear-gradient(0deg,#040610eb,transparent 35%)}
+  #main button{min-width:9em}.menu-info{right:var(--edge)}.prompts{display:none}.menu-title h1{font-size:clamp(34px,5.2vh,50px)}
+  .board[data-sheet]{background:#070b14ed}.board[data-sheet] .in{padding-inline:clamp(16px,5vw,26px)}
+  .set{grid-template-columns:90px minmax(0,1fr) 42px;gap:14px 7px}.pair{grid-template-columns:72px minmax(0,1fr);column-gap:6px}.seg button{font-size:16px}
+}
+@media (max-height:590px){
+  .menu-frame{min-height:310px}.menu-title{top:max(4%,env(safe-area-inset-top))}.menu-title span{font-size:12px}.menu-title h1{font-size:clamp(24px,6.8vh,34px)}
+  #main{top:21%}#main button{min-height:0;height:max(28px,8.4vh);font-size:clamp(16px,4.8vh,20px)}
+  .menu-info{bottom:10%;font-size:15px}.identity{padding:.28em 0}.menu-base{font-size:10px;padding-block:3px max(3px,env(safe-area-inset-bottom))}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -194,14 +255,40 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 
 <div id="map" hidden><canvas width="1312" height="1648"></canvas><p>Campus map<span></span></p></div>
 <div id="touch" hidden><div class="st"><i></i></div></div>
-<div id="cap"></div>
 <div id="fade"></div>
 
-<main class="board" id="menu"><div class="in">
-  <div><h1>Saintgits<br>FPS</h1></div>
-  <p class="lede">The tech-fest robots have gone rogue at Pathamuttom. Take the campus back.</p>
-  <div id="load"><div class="bar"><i></i></div><p style="margin-top:10px;font-size:15px" id="ltxt">Opening the gate</p></div>
-  <div id="main" hidden style="display:flex;flex-direction:column;gap:inherit">
+<main id="menu"><div class="menu-frame">
+  <header class="menu-title"><span>Saintgits FPS</span><h1>Main Menu</h1></header>
+  <div id="load" role="status"><div class="bar"><i></i></div><p id="ltxt">Opening the gate</p></div>
+  <nav id="main" aria-label="Main menu" hidden>
+    <button data-open="campaign" class="selected"><span>Campaign</span></button>
+    <button id="mpopen"><span>Multiplayer</span></button>
+    <button id="charpick" data-open="chars"><span>Profiles</span></button>
+    <button data-open="opts"><span>Options</span></button>
+    <button data-open="keys"><span>Controls</span></button>
+    <button data-open="extras"><span>Extras</span></button>
+  </nav>
+  <div class="menu-info" hidden>
+    <div>
+      <button class="identity" data-open="chars" aria-label="Edit player profile">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 6.7C7.4 3.7 9 2 12 2s4.6 1.7 4.6 4.7c0 2.1-.6 4.5-2.2 5.9v1.7l5.7 2.5c1.4.6 1.9 2.1 1.9 4.2H2c0-2.1.5-3.6 1.9-4.2l5.7-2.5v-1.7C8 11.2 7.4 8.8 7.4 6.7Z"/></svg>
+        Profile: <b id="profile-label"></b>
+      </button>
+      <div class="menu-feed">// <span id="menu-weather"></span> &nbsp;//&nbsp; <span id="cap"></span></div>
+    </div>
+    <div class="prompts" aria-hidden="true">
+      <span><svg viewBox="0 0 24 24"><path d="m8 9 4-4 4 4M8 15l4 4 4-4"/></svg>Navigate</span>
+      <span><svg viewBox="0 0 24 24"><path d="M18 7v7H6m4-4-4 4 4 4"/></svg>Select</span>
+    </div>
+  </div>
+  <footer class="menu-base">
+    <strong><svg viewBox="0 0 54 28" aria-hidden="true"><path d="M8 2h23l-4 6H10l-1 3h12l4 5-7 10H0l4-6h12l2-3H5l-4-5zM34 2h20l-4 6H37l-2 3h12l-4 6H31l-6 9h-5z"/></svg>Saintgits FPS</strong>
+    <span class="bld">Build /*BUILD*/</span>
+  </footer>
+</div></main>
+
+<section class="board" id="campaign" hidden><div class="in">
+    <h2>Campaign</h2>
     <div class="modes" role="radiogroup" aria-label="Mode" id="mode">
       <button role="radio" data-v="relay"><b>Relay run</b><span>Shut down six relays, gate to college ground. Then the Warden.</span></button>
       <button role="radio" data-v="hold"><b>Hold out</b><span>Endless waves. How long can you keep the front lawn?</span></button>
@@ -211,18 +298,26 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
       <span class="l">Weather</span><div class="seg" role="radiogroup" aria-label="Weather" id="mood"><button role="radio" data-v="morning">Morning</button><button role="radio" data-v="evening">Evening</button><button role="radio" data-v="monsoon">Monsoon</button></div>
       <span class="l">Difficulty</span><div class="seg" role="radiogroup" aria-label="Difficulty" id="diff"><button role="radio" data-v="easy">Easy</button><button role="radio" data-v="normal">Normal</button><button role="radio" data-v="hard">Hard</button></div>
     </div>
-    <button class="charpick" id="charpick" type="button" aria-label="Choose character"><img id="char-img" alt=""><span><b id="char-name"></b><em id="char-tag"></em></span><i>Change</i></button>
     <button class="go" id="play">Start</button>
-    <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Settings</button><button id="mpopen">Multiplayer</button></div>
-  </div>
-  <p class="foot">Unofficial fan project, not affiliated with the college. Building outlines from OpenStreetMap contributors. <span class="bld">build /*BUILD*/</span></p>
-</div></main>
+    <button class="go" data-close>Back</button>
+</div></section>
+
+<section class="board" id="extras" hidden><div class="in">
+  <h2>Extras</h2>
+  <h3>Personal bests</h3>
+  <table aria-label="Best scores on this device"><thead><tr><th>Difficulty</th><th>Relay run</th><th>Hold out</th></tr></thead><tbody id="records"></tbody></table>
+  <p class="lede">Scores are saved in this browser.</p>
+  <h3>Saintgits FPS</h3>
+  <p class="lede">The tech-fest robots have gone rogue at Pathamuttom. Take the campus back.</p>
+  <p class="foot">Unofficial fan project, not affiliated with the college. Building outlines © OpenStreetMap contributors.</p>
+  <button class="go" data-close>Back</button>
+</div></section>
 
 <section class="board" id="pause" hidden><div class="in">
   <h2>Paused</h2>
   <button class="go" id="resume">Resume</button>
-  <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Settings</button><button id="again">Restart</button><button id="quit">Quit to menu</button></div>
-  <p class="bld">build /*BUILD*/</p>
+  <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Options</button><button id="again">Restart</button><button id="quit">Quit to menu</button></div>
+  <p class="bld">Build /*BUILD*/</p>
   <p class="lede" id="ptip"></p>
 </div></section>
 
@@ -245,9 +340,10 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 </div></section>
 
 <section class="board" id="chars" hidden><div class="in">
-  <h2>Characters</h2>
+  <h2>Profiles</h2>
+  <div class="pair"><label for="profile-name">Name</label><input id="profile-name" maxlength="16" autocomplete="off" spellcheck="false"></div>
+  <p class="lede">This name appears in multiplayer. Choose your character below.</p>
   <div class="roster" id="roster" role="radiogroup" aria-label="Character"></div>
-  <p class="lede" style="font-size:15px">Pick who you play as. In first person you see their arms and, when you look down, their legs.</p>
   <button class="go" data-close>Back</button>
 </div></section>
 
@@ -275,7 +371,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 </div></section>
 
 <section class="board" id="opts" hidden><div class="in">
-  <h2>Settings</h2>
+  <h2>Options</h2>
   <div class="set">
     <label for="o-sens">Mouse speed</label><input id="o-sens" type="range" min="0.2" max="3" step="0.05"><output></output>
     <label for="o-fov">Field of view</label><input id="o-fov" type="range" min="70" max="110" step="1"><output></output>

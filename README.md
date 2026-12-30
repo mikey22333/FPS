@@ -10,7 +10,9 @@ npm run build     # writes public/ and the offline single file saintgits-fps.htm
 npm start         # serves public/ at http://localhost:8080
 ```
 
-Open `saintgits-fps.html` directly for offline single-player.
+Open `saintgits-fps.html` directly for offline single-player. Select **Campaign** to choose a mode, weather and difficulty. Use the mouse, touch, or ↑/↓ and Enter to select an item. Esc returns to the previous menu.
+
+**Profiles** sets the name used in multiplayer and your character. **Options** contains graphics, sound and camera settings. **Extras** shows your best scores on this device.
 
 ### Multiplayer
 

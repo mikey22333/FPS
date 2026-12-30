@@ -19,6 +19,7 @@ import { Props } from './props.js';
 import { RelayRun, HoldOut, Walk } from './modes.js';
 import { MpMatch } from './mp/match.js';
 import { MpSession } from './mp/session.js';
+import { sanitizeName } from '../shared/protocol.js';
 import { START, CRATES, SHOTS, RELAYS } from './places.js';
 import { gz } from './terrain.js';
 import { wind } from './flora.js';
@@ -210,7 +211,7 @@ function fade(f) { const e = $('#fade'); e.style.opacity = 1; setTimeout(() => {
 
 // ---------- flow between screens
 const boards = ['menu', 'pause', 'end']; function board(n) { for (const b of boards) $('#' + b).hidden = b !== n; closeSheet(true); }
-function menu(stay) { G.state = 'menu'; G.leaving = true; document.exitPointerLock?.(); G.leaving = false; G.mapOn = false; $('#map').hidden = true; G.hud.show(false); $('#touch').hidden = true; G.army.clear(); G.props.clear(); G.fx.clear(); G.char.root.visible = false; G.avatar && G.avatar.hide(); G.mp?.toMenu(!!stay); G.mode = null; G.audio.level = 0; board('menu'); cap.hidden = false; st = 0; fly.o = -1; $('#play').focus({ preventScroll: true }); G.audio.hush(false); sync(); }
+function menu(stay) { G.state = 'menu'; G.leaving = true; document.exitPointerLock?.(); G.leaving = false; G.mapOn = false; $('#map').hidden = true; G.hud.show(false); $('#touch').hidden = true; G.army.clear(); G.props.clear(); G.fx.clear(); G.char.root.visible = false; G.avatar && G.avatar.hide(); G.mp?.toMenu(!!stay); G.mode = null; G.audio.level = 0; board('menu'); cap.hidden = false; st = 0; fly.o = -1; $('.menu-info').hidden = false; selectItem(items[0]); G.audio.hush(false); sync(); }
 function start(mode = opt.mode, cp = 0) { // cp: relay to continue from
   $('#again').hidden = mode === 'ffa';
   store.set('opt', opt); G.audio.start(); G.audio.hush(false); const target = mode === 'ffa' ? (G.mp?.mood || opt.mood) : opt.mood;
@@ -236,22 +237,94 @@ G.mpEnd = m => {
   board('end'); $('#retry').focus({ preventScroll: true });
 };
 // ---------- menu controls
-let back = null; function sheet(n) { back = boards.find(b => !$('#' + b).hidden); if (back) $('#' + back).hidden = true; const e = $('#' + n); e.hidden = false; e.dataset.sheet = 1; e.querySelector('[data-close]').focus({ preventScroll: true }); } function closeSheet(q) { for (const n of ['keys', 'opts', 'chars', 'mp']) { const e = $('#' + n); if (!e.hidden) { e.hidden = true; if (!q && back) $('#' + back).hidden = false; store.set('opt', opt); } } }
+const items = [...document.querySelectorAll('#main button')];
+function selectItem(item) {
+  for (const b of items) {
+    b.classList.toggle('selected', b === item);
+    b.tabIndex = b === item ? 0 : -1;
+  }
+  item.focus({ preventScroll: true });
+}
+for (const b of items) {
+  b.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !b.classList.contains('selected')) selectItem(b); });
+  b.addEventListener('click', () => selectItem(b));
+}
+addEventListener('keydown', e => {
+  if (G.state !== 'menu' || $('#menu').hidden || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+  const i = items.indexOf($('#main .selected'));
+  const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+  if (next !== undefined) {
+    e.preventDefault();
+    selectItem(items[(next + items.length) % items.length]);
+  } else if (e.key === 'Enter' && e.target === document.body && !e.repeat) {
+    e.preventDefault(); items[i].click();
+  }
+});
+
+function updateProfile(raw) {
+  const name = sanitizeName(raw);
+  $('#profile-label').textContent = name;
+  $('#profile-name').value = $('#mp-name').value = name;
+}
+function showRecords() {
+  const table = $('#records'); table.replaceChildren();
+  for (const d of Object.keys(DIFF)) {
+    const row = table.insertRow();
+    row.insertCell().textContent = d[0].toUpperCase() + d.slice(1);
+    for (const k of ['relay', 'hold']) {
+      const score = store.get(`best.${k}.${d}`, 0);
+      row.insertCell().textContent = score ? score.toLocaleString('en-IN') : '—';
+    }
+  }
+}
+let back = null, opener = null;
+function sheet(n) {
+  back = boards.find(b => !$('#' + b).hidden);
+  opener = document.activeElement;
+  if (back) $('#' + back).hidden = true;
+  if (n === 'extras') showRecords();
+  if (n === 'chars') updateProfile($('#mp-name').value);
+  const panel = $('#' + n);
+  panel.dataset.sheet = 1; panel.hidden = false; panel.scrollTop = 0;
+  const target = panel.querySelector('[aria-checked=true]:not([disabled]), input[type=range], #mp-create, [data-close]');
+  target.focus({ preventScroll: true });
+}
+function closeSheet(silent = false) {
+  const panel = document.querySelector('.board[data-sheet]:not([hidden])');
+  if (!panel) return;
+  if (panel.id === 'chars' || panel.id === 'mp') {
+    updateProfile($(panel.id === 'chars' ? '#profile-name' : '#mp-name').value);
+    try { localStorage.setItem('sgfps.mpname', $('#mp-name').value); } catch { }
+  }
+  panel.hidden = true;
+  store.set('opt', opt);
+  if (!silent && back) {
+    const parent = $('#' + back); parent.hidden = false;
+    if (parent.contains(opener)) opener.focus({ preventScroll: true });
+    else if (back === 'menu') selectItem($('#main .selected'));
+  }
+  opener = back = null;
+}
+$('#profile-name').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  closeSheet();
+});
 const radio = (id, key, f) => { const g = $('#' + id), B = [...g.querySelectorAll('button')], sel = v => { opt[key] = v; B.forEach(b => { const on = b.dataset.v === v; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; }); }; B.forEach((b, i) => { b.addEventListener('click', () => { sel(b.dataset.v); G.audio?.ok && G.snd('ui', { v: .5 }); f?.(b.dataset.v); }); b.addEventListener('keydown', e => { const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); const n = B[(i + d + B.length) % B.length]; n.focus(); n.click(); } }); }); sel(opt[key]); return sel; };
-const PL = { relay: 'Start the relay run', hold: 'Hold out', walk: 'Walk in' }, sync = () => { $('#play').textContent = PL[opt.mode]; $('#diff').parentElement.style.opacity = 1; for (const b of $('#diff').children) b.disabled = opt.mode === 'walk'; $('#diff').style.opacity = opt.mode === 'walk' ? .4 : 1; };
-radio('mode', 'mode', sync); radio('diff', 'diff'); radio('o-gfx', 'gfx', setGfx); radio('mood', 'mood', v => { if (G.state === 'menu') { $('#fade').style.opacity = 1; fly.o = 1; setTimeout(() => { mood(v); fly.o = -1; }, 420); } });
+const PL = { relay: 'Start the relay run', hold: 'Hold out', walk: 'Walk in' }, sync = () => { $('#play').textContent = PL[opt.mode]; $('#menu-weather').textContent = opt.mood; for (const b of $('#diff').children) b.disabled = opt.mode === 'walk'; $('#diff').style.opacity = opt.mode === 'walk' ? .4 : 1; };
+radio('mode', 'mode', sync); radio('diff', 'diff'); radio('o-gfx', 'gfx', setGfx); radio('mood', 'mood', v => { sync(); if (G.state === 'menu') { $('#fade').style.opacity = 1; fly.o = 1; setTimeout(() => { if (G.state === 'menu' && opt.mood === v) { mood(v); fly.o = -1; } }, 420); } });
 for (const [k, f] of [['sens', v => v.toFixed(2)], ['fov', v => v + '°'], ['master', v => Math.round(v * 100) + '%'], ['music', v => Math.round(v * 100) + '%']]) { const e = $('#o-' + k), o = e.nextElementSibling; e.value = opt[k]; o.textContent = f(+opt[k]); e.addEventListener('input', () => { opt[k] = +e.value; o.textContent = f(opt[k]); if (k === 'master' || k === 'music') G.audio?.set(k, opt[k]); }); }
 for (const k of ['inv', 'bob', 'fps']) { const e = $('#o-' + k); e.checked = opt[k]; const s = () => { opt[k] = e.checked; if (k === 'fps') $('#fps').hidden = !e.checked; }; e.addEventListener('change', s); s(); }
 // characters
 const roster = $('#roster');
 for (const c of CHARS) { const b = document.createElement('button'); b.type = 'button'; b.className = 'char'; b.dataset.v = c.id; b.setAttribute('role', 'radio'); b.innerHTML = '<img alt=""><span class="tick">Selected</span><span class="meta"><b></b><em></em></span>'; b.querySelector('img').src = cardURL(c); b.querySelector('b').textContent = c.name; b.querySelector('em').textContent = c.tag; roster.append(b); }
-const selChar = id => { const c = charById(id); opt.char = c.id; for (const b of roster.children) { const on = b.dataset.v === c.id; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; } $('#char-img').src = cardURL(c); $('#char-img').alt = c.name; $('#char-name').textContent = c.name; $('#char-tag').textContent = c.tag; return c; };
+const selChar = id => { const c = charById(id); opt.char = c.id; for (const b of roster.children) { const on = b.dataset.v === c.id; b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; } return c; };
 const useChar = id => { const c = selChar(id); store.set('opt', opt); G.char?.load(c.id); G.arms?.useArms(c.arms); };
 roster.addEventListener('click', e => { const b = e.target.closest('.char'); if (!b) return; useChar(b.dataset.v); G.audio?.ok && G.snd('ui', { v: .5 }); });
 roster.addEventListener('keydown', e => { const B = [...roster.children], d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]; if (!d) return; e.preventDefault(); const i = Math.max(0, B.indexOf(document.activeElement)), n = B[(i + d + B.length) % B.length]; n.focus(); n.click(); });
-$('#charpick').addEventListener('click', () => sheet('chars'));
 selChar(opt.char);
 G.mp = new MpSession(G); G.mpStart = () => start('ffa'); G.toMenu = () => fade(menu); $('#mpopen').addEventListener('click', () => { sheet('mp'); G.mp.open(); });
+updateProfile($('#mp-name').value);
 $('#play').addEventListener('click', () => start()); $('#resume').addEventListener('click', resume); $('#again').addEventListener('click', () => start(G.mode.id)); $('#quit').addEventListener('click', () => { store.set('opt', opt); fade(menu); }); $('#equit').addEventListener('click', () => fade(menu)); $('#retry').addEventListener('click', () => { if (G.retry === -1) { G.retry = 0; fade(() => { menu(true); $('#mpopen').click(); }); } else start(G.mode.id, G.retry); }); document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => sheet(b.dataset.open))); document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeSheet()));
 document.addEventListener('keydown', e => {
   if (e.code === 'Escape' && !$('#mp').hidden) G.mp.close();
