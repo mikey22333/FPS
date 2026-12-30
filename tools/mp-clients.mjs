@@ -1,7 +1,8 @@
 // npm run test:clients [-- <port|https://host|local> [count] [total] [room]]
+// npm run test:clients -- local profile   (one 1080p renderer + nine idle sockets)
 // Without a URL, own an ephemeral server so we can also exercise a real restart.
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -9,7 +10,13 @@ import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createMpServer } from '../server/app.js';
 
-const [, , target, requested = '10', total, join] = process.argv, count = Number(requested);
+const [, , target, requested = '10', total, join] = process.argv;
+const bench = requested === 'profile', count = bench ? 1 : Number(requested);
+const mood = process.env.FPS_MOOD || 'morning';
+const fire = bench && process.env.FPS_FIRE === '1';
+const duration = bench ? Number(process.env.FPS_SECONDS || 10) : 10;
+assert.ok(Number.isInteger(duration) && duration >= 10 && duration <= 120);
+if (bench) assert.ok(['morning','evening','monsoon'].includes(mood) && !total && !join);
 assert.ok(Number.isInteger(count) && count > 0 && count <= 10);
 if (total) assert.ok(target && target !== 'local' && Number.isInteger(+total) && +total >= count && +total <= 10);
 if (join) assert.match(join, /^[A-Z0-9]{4}$/);
@@ -46,7 +53,8 @@ function launch() {
   });
   return (method, params = {}, sessionId) => new Promise((resolve, reject) => {
     const id = ++seq;
-    const timer = setTimeout(() => { pending.delete(id); reject(Error('CDP timeout: ' + method)); }, 30000);
+    const timeout = method === 'Runtime.evaluate' ? Math.max(30000, duration * 1000 + 15000) : 30000;
+    const timer = setTimeout(() => { pending.delete(id); reject(Error('CDP timeout: ' + method)); }, timeout);
     pending.set(id, m => {
       clearTimeout(timer); pending.delete(id);
       if (m.error) reject(Error(m.error.message)); else resolve(m.result);
@@ -58,6 +66,7 @@ function launch() {
 async function page(ask) {
   const { targetId } = await ask('Target.createTarget', { url: 'about:blank', newWindow: true, width: 1600, height: 900 });
   const { sessionId } = await ask('Target.attachToTarget', { targetId, flatten: true });
+  if (bench) await ask('Emulation.setDeviceMetricsOverride', {width:1920,height:1080,deviceScaleFactor:1,mobile:false}, sessionId);
   const ev = async expression => {
     const r = await ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
     if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
@@ -71,7 +80,16 @@ async function page(ask) {
     await ask('Target.closeTarget', { targetId }); throw e;
   }
   await ask('HeapProfiler.collectGarbage', {}, sessionId);
-  await ev(`G.I.mx=.5; G.opt.gfx='high'; G.quality(0); document.querySelector('#mpopen').click()`);
+  await ev(`G.I.mx=.5; G.opt.gfx='high'; G.quality(0)`);
+  if (bench) await ev(`G.opt.mood=${JSON.stringify(mood)}; G.mood(G.opt.mood)`);
+  if (bench && process.env.FPS_CAPTURE) {
+    for (const i of [0,1,2,4]) {
+      const png = await ev(`(()=>{const [p,,q]=G.shots[${i}]; G.C.position.set(p[0],p[2],-p[1]); G.C.lookAt(q[0],q[2],-q[1]);
+        G.W.setClock(new Date(2020,0,1,12)); G.time2=1; G.draw(0); return G.R.domElement.toDataURL().split(',')[1]})()`);
+      writeFileSync(path.join(process.env.FPS_CAPTURE, i+'.png'), Buffer.from(png,'base64'));
+    }
+  }
+  await ev(`document.querySelector('#mpopen').click()`);
   await until(() => ev('G.mp.net?.open'), 'open socket');
   return ev;
 }
@@ -88,7 +106,7 @@ const all = expr => Promise.all(clients.map(ev => ev(expr)));
 const measure = `new Promise(resolve => {
   const mp=G.mp, r=G.R, start=performance.now(), seq=mp.seq, ws=mp.net.ws, after=G.S.onAfterRender;
   let snaps=0, frames=0, worst=0, last=start, walking=true, firstTick, lastTick, complete=true;
-  const roster = [...mp.remotes.meta.keys()].sort((a,b)=>a-b);
+  const roster = [...mp.remotes.meta.keys()].sort((a,b)=>a-b), intervals=[], yaw=G.pl.yaw, startPos=G.pl.p.clone();
   G.S.onAfterRender=function(...args){ frames++; after.apply(this,args); };
   mp.net.on('snap',s=>{
     firstTick ??= s.tick; lastTick=s.tick; snaps++;
@@ -97,13 +115,20 @@ const measure = `new Promise(resolve => {
   dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}));
   const sample=()=>{
     const now=performance.now(), seconds=(now-start)/1000;
-    worst=Math.max(worst,now-last); last=now;
+    intervals.push(now-last); worst=Math.max(worst,now-last); last=now;
+    if(${bench}) G.pl.yaw=yaw+.65*Math.sin(seconds*Math.PI*.4);
+    if(${fire}) {
+      G.pl.pitch = 0; // compensate for recoil to keep the same campus view
+      G.I.fire = seconds % 2 < 1.2;
+    }
     if(seconds>2&&walking){walking=false;dispatchEvent(new KeyboardEvent('keyup',{code:'KeyW'}));}
-    if(seconds<10) return requestAnimationFrame(sample);
+    if(seconds<${duration}) return requestAnimationFrame(sample);
     G.S.onAfterRender=after;
+    if(${fire}) G.I.fire=false;
     resolve({id:mp.id, peers:[...mp.remotes.avatars.values()].filter(a=>a.ready&&a.root.visible).length,
       live:mp.playing&&G.state==='play'&&mp.net?.ws===ws&&mp.net.open&&!document.hidden&&!r.getContext().isContextLost(),
-      frames, fps:+(frames/seconds).toFixed(1), worstMs:Math.round(worst),
+      frames, fps:+(frames/seconds).toFixed(1), p95Ms:Math.round(intervals.sort((a,b)=>a-b)[Math.floor(intervals.length*.95)]), worstMs:Math.round(worst),
+      moved:+G.pl.p.distanceTo(startPos).toFixed(2), shots:mp.fireSeq,
       snapshots:+(snaps/seconds).toFixed(1), inputs:+((mp.seq-seq)/seconds).toFixed(1), ping:Math.round(mp.net?.rtt),
       post:G.post.on, width:r.domElement.width, height:r.domElement.height, firstTick, lastTick, complete});
   };
@@ -125,7 +150,15 @@ try {
     else console.log('Room:', code);
   }
   const n = clients.length, host = clients[0]; assert.ok(n);
-  const expected = total ? +total : n;
+  // Profile one full-resolution player in a populated room. Nine idle peers only
+  // supply network/avatar load and never count towards rendered-client capacity.
+  if (bench) await host(`window.peers=Array.from({length:9},(_,i)=>{
+    const s=new WebSocket(G.mp.net.ws.url);
+    s.onopen=()=>s.send(JSON.stringify({t:'join',name:'Bench'+i,code:G.mp.room.code}));
+    s.onmessage=e=>{if(typeof e.data==='string' && JSON.parse(e.data).t==='welcome')s.send(JSON.stringify({t:'ready',ready:true}))};
+    return s;
+  });true`);
+  const expected = bench ? 10 : total ? +total : n;
   if (join) await until(() => host('G.mp.playing'), 'remote host start', 180000);
   else {
     await until(() => host(`G.mp.room?.players.length===${expected} && G.mp.room.canStart`), 'ready', 180000);
@@ -134,7 +167,27 @@ try {
   await all('G.hold=false');
   await until(async () => (await all(`G.mp.playing && G.mp.remotes.avatars.size===${expected-1} && [...G.mp.remotes.avatars.values()].every(a=>a.ready&&a.root.visible)`)).every(Boolean), 'avatars');
   await wait(3000); // flush queued events from loading and shader compilation
+  if (bench) {
+    const scene = await host(`(()=>{
+      const r=G.R, gl=r.getContext(), dbg=gl.getExtension('WEBGL_debug_renderer_info'), groups={};
+      const old=r.renderBufferDirect;
+      r.renderBufferDirect=function(c,s,g,m,o,...rest){
+        if(c===G.C && o.isMesh){
+          const name=!m.colorWrite?'depth':o.parent===G.W.F.group?'flora':o.parent===G.W.G?'campus':
+            o.parent===G.W.V?'vehicles':o===G.W.T.mesh?'ground':'other';
+          groups[name]=(groups[name]||0)+Math.floor((g.index||g.attributes.position).count/3)*(o.isInstancedMesh?o.count:1);
+        }
+        return old.call(this,c,s,g,m,o,...rest);
+      };
+      try { G.draw(0); } finally { r.renderBufferDirect=old; }
+      return {gpu:dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL),groups,calls:G.calls,triangles:G.tris,shadow:G.sky.res,level:G.post.lv,plants:G.W.F.q,mood:G.sky.name};
+    })()`);
+    console.log(scene);
+    assert.equal(scene.mood, mood);
+    assert.ok(scene.level === 0 && scene.shadow === 4096 && scene.plants === 1.25, 'Expected High graphics');
+  }
   const rows = await all(measure); console.table(rows);
+  if (fire) assert.ok(rows[0].shots > 0, 'Expected multiplayer gunfire');
   assert.equal(new Set(rows.map(r => r.id)).size, n);
   assert.ok(rows.every(r => r.live && r.complete && r.post && r.frames > 0 && r.fps > 0 && r.peers === expected-1 && r.snapshots >= 18 && r.inputs > 0));
   const first = Math.max(...rows.map(r => r.firstTick)), last = Math.min(...rows.map(r => r.lastTick));
@@ -148,9 +201,11 @@ try {
     console.log('PASS return to menu after restart and create a new room');
   }
   assert.equal(n, count, 'Memory guard limited the number of clients');
-  assert.ok(rows.every(r => r.fps >= 20), 'One or more clients averaged under 20 FPS');
+  if (bench) assert.ok(rows[0].width===1920 && rows[0].height===1080 && rows[0].fps>30, 'Target: above 30 FPS at 1080p High');
+  else assert.ok(rows.every(r => r.fps >= 20), 'One or more clients averaged under 20 FPS');
   console.log(`PASS ${n} simultaneous rendered clients on this machine`);
 } finally {
+  if (bench) await Promise.allSettled(clients.map(ev => ev(`window.peers?.forEach(s=>{if(s.readyState===1)s.send('{"t":"leave"}');s.close()})`)));
   await Promise.allSettled(clients.map(ev => ev('G.mp.toMenu()')));
   if (browser?.pid && browser.exitCode === null) {
     const exit = once(browser, 'exit'); browser.stdio[3].end();

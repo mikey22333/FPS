@@ -71,7 +71,8 @@ export class PlayerAvatar {
       this.setWeapon(ORDER[0]);
       root.scale.setScalar(K);   // rig is authored in metres; K keeps the avatar the same size relative to the enlarged world
       this.root.clear(); this.root.add(root); this.parts = parts; this.ready = true;
-      this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
+      // Warm only the added rig, using the world's lights and environment.
+      this.G.R?.compileAsync?.(root, this.G.C, this.G.S)?.catch?.(() => { });
     }).catch(e => { bodies.delete(full); this.id = null; console.warn('Could not load avatar', e); });
   }
   // Show the mount for weapon key k (one of ORDER). The pose's hands were built around the

@@ -35,6 +35,18 @@ const G = { time: 0, state: 'load', use: false, slow: 0, pts: 0, mult: 1, cp: 0,
 if (DEV) { window.G = G; G.hold = /[?&]hold/.test(location.search); }
 
 // ---------- renderer
+// Three normally evaluates the entire lighting model for every point light,
+// including the eight street lamps in daylight. Apply its exact finite cutoff
+// before attenuation and BRDF work. Keep the shader variant stable during flashes.
+const pointLoop = /(pointLight = pointLights\[ i \];)(\s+getPointLightInfo\([\s\S]*?RE_Direct\([^;]+;)/;
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(pointLoop, `$1
+  {
+  vec3 delta = pointLight.position - geometryPosition;
+  if (any(notEqual(pointLight.color, vec3(0.))) &&
+      (pointLight.distance <= 0. || dot(delta, delta) < pointLight.distance * pointLight.distance)) {
+    $2
+  }
+  }`);
 const canvas = $('#view'), R = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEV }); R.toneMapping = THREE.ACESFilmicToneMapping; R.autoClear = false; G.R = R;
 const post = G.post = new Arcane(R); // Arcane painterly pass; falls back to direct rendering where HDR targets are unavailable
 const C = G.C = new THREE.PerspectiveCamera(60, 1, .08, 4200), vfov = () => 2 * Math.atan(Math.tan(opt.fov * D / 2) * 9 / 16) / D;
@@ -44,9 +56,31 @@ addEventListener('resize', resize);
 const quality = l => { l = clamp(l, 0, Q.length - 1); if (l !== ql) { ql = l; resize(); } }, setGfx = () => quality(opt.gfx === 'low' ? 3 : opt.gfx === 'high' ? 0 : 2);
 
 // ---------- loading
+// Write the opaque building shells to depth before evaluating the expensive
+// surface shaders. All kit vertices are in world space. Omit decals, cutouts,
+// and single-sided materials, and keep this pass out of exports and shadows.
+function buildingDepth(world) {
+  const shells = world.G.children.filter(m => m.isMesh && /\|(plaster|concrete|tile|brick|stone)$/.test(m.name)
+    && m.material.side === THREE.DoubleSide && !m.material.alphaTest && !m.material.polygonOffset);
+  const positions = new Float32Array(shells.reduce((n, m) => n + m.geometry.attributes.position.array.length, 0));
+  const indices = new Uint32Array(shells.reduce((n, m) => n + m.geometry.index.count, 0));
+  let p = 0, i = 0;
+  for (const { geometry } of shells) {
+    positions.set(geometry.attributes.position.array, p);
+    for (const v of geometry.index.array) indices[i++] = v + p / 3;
+    p += geometry.attributes.position.array.length;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  const depth = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
+  depth.renderOrder = -1;
+  world.S.add(depth);
+}
 const lbar = $('#load i'), ltxt = $('#ltxt'), pause = () => new Promise(r => setTimeout(r, 0)), tick = async (f, t) => { lbar.style.width = f * 100 + '%'; if (t) ltxt.textContent = t; await pause(); };
 async function load() {
   await tick(.02, 'Opening the gate'); const W = G.W = await buildWorld({ an: Math.min(8, R.capabilities.getMaxAnisotropy()), tick: (f, t) => tick(f * .72, t) }), S = G.S = W.S; G.soilAt = (x, y) => W.T.mask.at(x, y);
+  buildingDepth(W);
   await tick(.72, 'Checking the corridors'); G.soup = collisionSoup(W.K, W.K.inst); G.solid = new Solid(G.soup); W.K.b.clear(); W.K.cp = W.K.ci = W.K.ct = W.K.inst = null; await pause(); /* the build arrays are on the GPU now */ G.nav = new Nav(await bin('nav.bin.gz'), (x, y) => W.T.mask.at(x, y) === 6); await tick(.78, 'Drawing the campus map'); G.map2d = campusMap(W.T.mask, new Uint8Array(await bin('roof.bin.gz')), gz);
   await tick(.82, 'Switching on the robots'); G.view = new RobotView(S); G.fx = new FX(S); G.pl = new Player(G.solid); G.audio = new Audio(); G.audio.vol = { master: opt.master, music: opt.music }; G.army = new Army(G); G.props = new Props(G); G.arms = new Arsenal(G); G.char = new CharacterBody(G); if (/[?&]remote/.test(location.search)) G.avatar = new PlayerAvatar(G); G.hud = new HUD(G); G.rain = new Rain(S, G.solid); G.rain.m.visible = false; G.tornado = new Tornado(S); G.debris = new WindDebris(S);
   for (const [x, y, z] of CRATES) { const a = G.nav.at(x, y, z, 8); if (a >= 0) G.props.crate(G.nav.X(a), G.nav.Y(a), G.solid.floor(G.nav.X(a), G.nav.Z[a] + .4, -G.nav.Y(a), 2).y, (x * 37 + y * 11) % 6.28); }
@@ -55,7 +89,9 @@ async function load() {
   $('#load').hidden = true; $('#main').hidden = false; G.state = 'menu'; menu(); if (DEV) { G.step = step; G.draw = draw; G.start = start; G.I = I; G.opt = opt; G.mood = mood; G.THREE = THREE; G.quality = quality; G.shots = SHOTS; G.RELAYS = RELAYS; G.DIFF = DIFF; G.openMap = openMap; }
   requestAnimationFrame(loop); window.ready = true;
 }
-function mood(n) { if (G.sky.name === n) return; G.sky.set(n); wind.strength.value = n === 'monsoon' ? 2.4 : 0; post.mood(G.sky.m, G.sky.dir); G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.tornado.active = !!G.sky.m.rain; G.debris.m.visible = !!G.sky.m.rain; if (G.sky.m.rain) { G.tornado.pickTarget(); G.tornado.placeMap(G.pl ? G.pl.p.x - 70 : 50, G.pl ? -G.pl.p.z - 40 : 35); } G.view.sun.copy(G.sky.dir); G.W.setClock(); G.W.setLamps?.(n === 'monsoon' ? 1 : 0); }
+function mood(n) { if (G.sky.name === n) return; G.sky.set(n); wind.strength.value = n === 'monsoon' ? 2.4 : 0; post.mood(G.sky.m, G.sky.dir);
+  G.W.updateVehicles(null); // Off-camera vehicles still cast shadows.
+  G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.tornado.active = !!G.sky.m.rain; G.debris.m.visible = !!G.sky.m.rain; if (G.sky.m.rain) { G.tornado.pickTarget(); G.tornado.placeMap(G.pl ? G.pl.p.x - 70 : 50, G.pl ? -G.pl.p.z - 40 : 35); } G.view.sun.copy(G.sky.dir); G.W.setClock(); G.W.setLamps?.(n === 'monsoon' ? 1 : 0); }
 // draw one of everything so no shader is compiled during play
 function warm() { const c = V(100, 0, -16); C.position.set(100, 0, -10); C.lookAt(c); G.view.begin(); let i = 0; for (const k in KIND) G.view.pose({ k, p: V(98 + i++, -4, -16), yaw: 0, ph: 0, sp: 0, aim: 1, spin: 0, gn: V(0, 1, 0), sun: true, gy: -4 }); G.view.end(); G.fx.explode(c, 2 * K, { n: V(0, 1, 0) }); G.fx.casing(c, V()); G.props.setRelay(V(101, -4, -16)); G.props.zone(3); G.fx.update(.01, C, G.solid); G.pl.put(100, 0, -10, 0); G.arms.reset(); draw(.016); for (const k of ORDER) { G.arms.pick(k, true); G.arms.root.visible = true; G.arms.draw(R, .016); } G.fx.clear(); G.fx.L.length = 0; G.props.clear(); G.view.begin(); G.view.end(); }
 
@@ -151,7 +187,9 @@ function push(x, z, r, y0, y1) { const p = G.pl; if (p.p.y > y1 - .05 * K || p.p
 function crates(dt, walk) { if (walk) return; let c = null; const p = G.pl.p; for (const q of G.props.crates) if (q.cd <= 0 && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 1.9 * K && Math.abs(q.p.y - p.y) < 1.4 * K) c = q; const relay = G.mode.st === 'go' && G.mode.p && Math.hypot(G.mode.p.x - p.x, G.mode.p.z - p.z) < 2.6 * K; if (c && !relay) { const A = G.arms; G.hud.ask('E', 'Restock ammo'); if (G.use && !G.pl.dead) { c.cd = 40; A.give(2); A.nades = Math.min(4, Math.max(2, A.nades + 1)); G.pl.hp = Math.min(100, G.pl.hp + 25); A.reload(); G.hud.weapon(A); G.hud.feed('Restocked'); G.snd('refill', { v: .6 }); G.hud.ask(); } } else if (!relay) G.hud.ask(); }
 // the nearest drone and the Warden carry a looping sound
 function drones() { let b = null, w = null; for (const e of G.army.list) { if (e.k === 'drone' && (!b || e.d < b.d)) b = e; if (e.k === 'warden') w = e; } const f = (e, id, n, v, r) => { let g = 0, pan = 0; if (e) { const dx = e.p.x - C.position.x, dy = e.p.y - C.position.y, dz = e.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; g = v / (1 + (L / (7 * K)) ** 1.6); pan = (dx * _r.x + dy * _r.y + dz * _r.z) / L * .8; } G.audio.loop(id, n, g, pan, r, 'sfx'); }; f(b, 'dr', 'hum', .22, 1 + (b ? b.v.length() * .03 * SCALE : 0)); f(w, 'wd', 'servo', .4, 1 + (w ? w.sp * .1 * SCALE : 0)); }
-function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2; G.W.F.update(C); G.W.lampPool?.(C);
+function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2;
+  const frustum = G.W.F.update(C);
+  G.W.updateVehicles(frustum); G.W.lampPool?.(C);
   post.size(ql);
   if (post.on) { post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true); post.end(dt, G.time2, C); }
   else { R.clear(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt); } }

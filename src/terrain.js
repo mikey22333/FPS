@@ -76,7 +76,10 @@ export async function buildTerrain(aoArr, extra, field) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;')
       .replace('#include <normal_fragment_maps>', '{ vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz), ty=normalize((viewMatrix*vec4(0.,0.,-1.,0.)).xyz); normal=normalize(normal*gN.z+tx*gN.x*.9+ty*gN.y*.9); }');
   }; m.customProgramCacheKey = () => 'sg-terrain';
-  const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.name = 'terrain'; return { mesh, mask, tris: I.length / 3 };
+  const mesh = new THREE.Mesh(g, m); mesh.receiveShadow = true; mesh.name = 'terrain';
+  // Let opaque props and parked vehicles fill depth before the multi-layer ground shader.
+  mesh.renderOrder = 1;
+  return { mesh, mask, tris: I.length / 3 };
 }
 // distant hills: canopy surface from the elevation model
 export function buildFar(i16, n = 65, step = 50, f0 = -1600) {
@@ -84,5 +87,5 @@ export function buildFar(i16, n = 65, step = 50, f0 = -1600) {
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const u = i / R, v = j / R, a = Math.min(u | 0, n - 2), b = Math.min(v | 0, n - 2), s = u - a, t = v - b; let h = (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; const x = f0 + u * step, y = f0 + v * step, paddy = h < -10.5; h += paddy ? -.8 : (rn() - .5) * 5 - 1; const inn = x > T.x0 - 4 && x < T.x0 + T.w + 3 && y > T.y0 - 4 && y < T.y0 + T.h + 3; P.push(x, inn ? h - 45 : h, -y); const k = .75 + rn() * .5, ridge = Math.min(1, Math.max(0, (h + 12) / 30)); C.push(...(paddy ? [.09 * k, .30 * k, .15 * k] : [.045 * k + ridge * .02, .13 * k, .15 * k + ridge * .05])); }
   for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const k = j * N + i; I.push(k, k + 1, k + N + 1, k, k + N + 1, k + N); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.name = 'far'; return m;
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true })); m.name = 'far'; m.renderOrder = 3; return m;
 }

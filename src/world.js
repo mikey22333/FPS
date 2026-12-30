@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildMaterials, assetURL, U, rng, patch } from './textures.js';
 import { buildTerrain, buildFar, setHeights, gz, gnorm, T } from './terrain.js';
 import { buildCampus } from './campus.js';
-import { buildModels, placeCollegeBus, placeCollegeCars, CAR_KINDS, MODELS } from './models.js';
+import { buildModels, placeVehicles, CAR_KINDS, MODELS } from './models.js';
 import { Flora, FLORA } from './flora.js';
 import { ROADC } from './campus_site.js';
 import { ARC, pol } from './layout.js';
@@ -69,7 +69,9 @@ export async function buildWorld(o = {}) {
       const inv = (i, j) => (A[(i + 1) % 3][(j + 1) % 3] * A[(i + 2) % 3][(j + 2) % 3] - A[(i + 1) % 3][(j + 2) % 3] * A[(i + 2) % 3][(j + 1) % 3]) / det, B = [b0, b1, b2];
       const c = inv(0, 0) * B[0] + inv(0, 1) * B[1] + inv(0, 2) * B[2], gx = inv(1, 0) * B[0] + inv(1, 1) * B[1] + inv(1, 2) * B[2], gy = inv(2, 0) * B[0] + inv(2, 1) * B[1] + inv(2, 2) * B[2];
       let mx = -1e9; P.forEach(([dx, dy], i) => mx = Math.max(mx, c + gx * dx + gy * dy - H[i]));
-      t.z = c - Math.min(.10, Math.max(0, mx) + .03); const il = 1 / Math.hypot(gx, gy, 1); t.nx = [-gx * il, il, gy * il]; } const V = buildModels(M, K.inst, new Set(['bus', ...CAR_KINDS])); placeCollegeBus(M, K.inst, V); placeCollegeCars(M, K.inst, V); S.add(V);
+      t.z = c - Math.min(.10, Math.max(0, mx) + .03); const il = 1 / Math.hypot(gx, gy, 1); t.nx = [-gx * il, il, gy * il]; }
+  const V = buildModels(M, K.inst, new Set(['bus', ...CAR_KINDS]));
+  const updateVehicles = placeVehicles(M, K.inst, V); S.add(V);
   await tick(.88, 'Growing palms'); const farH = (x, y) => { const u = (x + 1600) / 50, v = (y + 1600) / 50, a = u | 0, b = v | 0, s = u - a, t = v - b, z = (i, j) => far[j * 65 + i] / 100; return (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; };
   { // painted grass tufts scattered over lawns, dry patches and rough ground (mask kinds 0,1,5,6)
     const rn = rng(23); let tries = 0, n = 0;
@@ -79,5 +81,5 @@ export async function buildWorld(o = {}) {
   if (K.wires) { const p = []; for (const [a, b] of K.wires) for (let i = 0; i < 8; i++) for (const t of [i / 8, (i + 1) / 8]) p.push(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t - 1.1 * 4 * t * (1 - t), -(a[1] + (b[1] - a[1]) * t)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); S.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2a2a2a' }))); }
   const hands = []; for (const c of K.marks) if (c.k === 'clock') { const g = new THREE.Group(), a = c.a * Math.PI / 180; g.position.set(c.p[0], c.p[2], -c.p[1]); g.rotation.y = a; const H = (l, w) => { const q = new THREE.BoxGeometry(w, l, .03); q.translate(0, l * .42, .03); const m = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ color: '#16110e', roughness: .6 })); g.add(m); return m; }; hands.push([H(.62, .10), H(.98, .07)]); S.add(g); }
   const setClock = (d = new Date()) => { const m = d.getMinutes() + d.getSeconds() / 60, h = d.getHours() % 12 + m / 60; for (const [a, b] of hands) { a.rotation.z = -h * Math.PI / 6; b.rotation.z = -m * Math.PI / 30; } }; setClock();
-  await tick(.94, 'Checking the corridors'); return { S, M, K, T: Tr, G, F, V, U, setClock, setLamps, lampPool: lampPoolPos };
+  await tick(.94, 'Checking the corridors'); return { S, M, K, T: Tr, G, F, V, U, updateVehicles, setClock, setLamps, lampPool: lampPoolPos };
 }

@@ -21,6 +21,20 @@ const ANCH = ['grip', 'hand_l', 'sight', 'muzzle'];
 // separate moving parts a model may ship, and the procedural mover each replaces
 const MOVERS = [['Bolt', 'bolt'], ['Pump', 'pump'], ['Shell', 'shell']];
 
+// A fitted gun reparents its moving nodes. Give each rig independent transforms
+// while sharing the parsed model, static geometry, textures and materials.
+const guns = new Map();
+function gunModel(file) {
+  if (!guns.has(file)) {
+    const model = new GLTFLoader().loadAsync(assetURL(file)).catch(error => {
+      guns.delete(file);
+      throw error;
+    });
+    guns.set(file, model);
+  }
+  return guns.get(file).then(gltf => gltf.scene.clone(true));
+}
+
 // A glTF node with several primitives imports as a Group of meshes, so bake
 // every mesh under it into slot.o space (fit is still unparented while this
 // runs, hence matrixWorld == the future slot.o-local matrix).
@@ -46,8 +60,7 @@ function bakeNode(node) {
 export function loadGunVisual(slot, file) {
   const original = slot.o.children[0];
   const moving = Object.values(slot.mv);
-  new GLTFLoader().load(assetURL(file), gltf => {
-    const model = gltf.scene;
+  gunModel(file).then(model => {
     const an = {};
     model.traverse(o => { if (ANCH.includes(o.name) || MOVERS.some(m => m[0] === o.name)) an[o.name] = o; });
     if (!an.grip) { console.warn(file, 'is missing anchor empties'); return; }
@@ -78,7 +91,7 @@ export function loadGunVisual(slot, file) {
     slot.o.add(fit);
     original.visible = false;
     moving.forEach(m => { m.visible = false; });
-  }, undefined, error => console.warn('Could not load imported model', error));
+  }).catch(error => console.warn('Could not load imported model', error));
 }
 
 // The pistol ships three separate nodes (static frame, recoiling slide,
@@ -89,8 +102,7 @@ export function loadGunVisual(slot, file) {
 export function loadPistolVisual(slot) {
   const original = slot.o.children[0];
   const moving = Object.values(slot.mv);
-  new GLTFLoader().load(assetURL('pistol.glb'), gltf => {
-    const model = gltf.scene;
+  gunModel('pistol.glb').then(model => {
     const an = {}, part = {};
     model.traverse(o => {
       if (ANCH.includes(o.name)) an[o.name] = o;
@@ -122,7 +134,7 @@ export function loadPistolVisual(slot) {
     }
     original.visible = false;
     moving.forEach(m => { m.visible = false; });
-  }, undefined, error => console.warn('Could not load imported model', error));
+  }).catch(error => console.warn('Could not load imported model', error));
 }
 
 // Character first-person arms: swat_arms.glb ships one node per hand pose, each authored

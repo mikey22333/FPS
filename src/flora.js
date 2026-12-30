@@ -1,5 +1,6 @@
 // Vegetation: leaf-card trees, palms, shrubs. Near and far versions, instanced, wind in the vertex shader.
 import * as THREE from 'three';
+import { InstanceBatch } from './instances.js';
 import { rng, U } from './textures.js';
 
 const mk = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -91,15 +92,50 @@ export class Flora {
     const map = new THREE.DataTexture(leafAtlas(), 1024, 1024, THREE.RGBAFormat); map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter; map.generateMipmaps = true; map.needsUpdate = true; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; this.map = map; const LM = leafMat(map); this.LM = LM; this.group = new THREE.Group(); this.sets = []; this.items = items; this.q = 1; const by = {}; items.forEach(t => (by[t.k] = by[t.k] || []).push(t)); const m4 = new THREE.Matrix4(), e = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     for (const k in by) { const F = FLORA[k], vs = k === 'broad' || k === 'tall' || k === 'coco' ? 3 : 1; for (let v = 0; v < vs; v++) { const L = by[k].filter((_, i) => i % vs === v); if (!L.length) continue; const mats4 = new Float32Array(L.length * 16), tint = new Float32Array(L.length * 3), rn = rng(77 + v); L.forEach((t, i) => { e.setFromAxisAngle(Y, t.r * Math.PI / 180); m4.compose(new THREE.Vector3(t.x, t.z, -t.y), e, new THREE.Vector3(t.s, t.s * (t.sy || 1), t.s)); m4.toArray(mats4, i * 16); const q = .8 + rn() * .4; tint.set([q * (.92 + rn() * .3), q, q * (.8 + rn() * .3)], i * 3); });
         const S = { k, L, mats4, tint, range: RANGE[k], near: null, far: null }; for (const lod of ['near', 'far']) { if (!F[lod]) continue; const g = F[lod](v * 7 + 3), parts = [[g.leaf, LM]]; if (g.wood) parts.push([g.wood, mats[g.bark]]); S[lod] = parts.map(([geo, mat]) => { const im = new THREE.InstancedMesh(geo, mat, L.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true; im.receiveShadow = lod === 'near'; im.count = 0; if (mat === LM) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.length * 3), 3); this.group.add(im); return im; }); } this.sets.push(S); } }
-    this.last = null; this.fr = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.sp = new THREE.Sphere();
+    this.last = null; this.fr = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.direction = new THREE.Vector3();
+    for (const s of this.sets) {
+      s.close = new InstanceBatch(s.near, s.mats4, s.tint);
+      if (s.far) s.distant = new InstanceBatch(s.far, s.mats4, s.tint);
+    }
   }
   // every plant inside the campus as its far version, for the one-off shadow pass
-  shadowMode(on) { if (!on) { this.last = null; return; } for (const S of this.sets) { const T = S.far || S.near; if (S.near) S.near.forEach(m => m.visible = S.near === T); T.forEach(m => m.visible = true); let k = 0; if (S.k !== 'tuft') for (let i = 0; i < S.L.length; i++) { const t = S.L[i]; if (t.x < -130 || t.x > 232 || t.y < -222 || t.y > 208) continue; for (const im of T) im.instanceMatrix.array.set(S.mats4.subarray(i * 16, i * 16 + 16), k * 16); k++; } for (const im of T) { im.count = k; im.visible = k > 0; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.needsUpdate = true; } } }
+  shadowMode(on) {
+    this.last = null;
+    if (!on) return;
+    for (const s of this.sets) {
+      s.close.candidates.length = 0;
+      if (s.distant) s.distant.candidates.length = 0;
+      const list = (s.distant || s.close).candidates;
+      if (s.k !== 'tuft') for (let i = 0; i < s.L.length; i++) {
+        const t = s.L[i];
+        if (t.x >= -130 && t.x <= 232 && t.y >= -222 && t.y <= 208) list.push(i);
+      }
+      s.close.update(null); s.distant?.update(null);
+    }
+  }
   // re-bucket by distance and view cone; margin keeps shadow casters just outside the view
   update(cam, force) {
-    const p = cam.position, d = cam.getWorldDirection(new THREE.Vector3()); if (!force && this.last && this.last.p.distanceToSquared(p) < 2.2 && this.last.d.dot(d) > .992) return; this.last = { p: p.clone(), d: d.clone() };
-    const wide = Math.cos(Math.min(3.1, cam.fov * Math.PI / 180 * cam.aspect * .5 + .42));
-    for (const S of this.sets) { let n = 0, f = 0; const M = S.mats4, R = S.range * this.q, R2 = R * R, small = S.k === 'tuft' || S.k === 'shrub' || S.k === 'hedgeY' || S.k === 'bougain', max = small ? (S.k === 'tuft' ? R : 170 * this.q) : 900, M2 = max * max; for (let i = 0; i < S.L.length; i++) { const o = i * 16, dx = M[o + 12] - p.x, dz = M[o + 14] - p.z, D = dx * dx + dz * dz; if (D > M2) continue; if (D > 484) { const l = Math.sqrt(D); if ((dx * d.x + dz * d.z) / l < wide * Math.hypot(d.x, d.z) - .02 && D > 900) continue; } const near = D < R2 || !S.far; const T = near ? S.near : S.far, k = near ? n++ : f++; for (const im of T) { im.instanceMatrix.array.set(M.subarray(o, o + 16), k * 16); if (im.instanceColor) im.instanceColor.array.set(S.tint.subarray(i * 3, i * 3 + 3), k * 3); } }
-      for (const [T, c] of [[S.near, n], [S.far, f]]) if (T) for (const im of T) { im.count = c; im.visible = c > 0; im.instanceMatrix.clearUpdateRanges(); im.instanceMatrix.addUpdateRange(0, c * 16); im.instanceMatrix.needsUpdate = true; if (im.instanceColor) { im.instanceColor.clearUpdateRanges(); im.instanceColor.addUpdateRange(0, c * 3); im.instanceColor.needsUpdate = true; } } }
+    const p = cam.position, d = cam.getWorldDirection(this.direction);
+    const rebuild = force || !this.last || this.last.p.distanceToSquared(p) >= 2.2 || this.last.d.dot(d) <= .992 || this.last.fov !== cam.fov;
+    if (rebuild) this.last = { p: p.clone(), d: d.clone(), fov: cam.fov };
+    const wide = Math.cos(Math.min(3.1, cam.fov * Math.PI / 180 * cam.aspect * .5 + .42)) * Math.hypot(d.x, d.z) - .02;
+    this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    for (const s of this.sets) {
+      if (rebuild) {
+        const M = s.mats4, R = s.range * this.q, R2 = R * R;
+        const small = s.k === 'shrub' || s.k === 'hedgeY' || s.k === 'bougain';
+        const max = s.k === 'tuft' ? R : small ? 170 * this.q : 900;
+        s.close.candidates.length = 0;
+        if (s.distant) s.distant.candidates.length = 0;
+        for (let i = 0; i < s.L.length; i++) {
+          const dx = M[i*16+12] - p.x, dz = M[i*16+14] - p.z, D = dx*dx + dz*dz;
+          if (D > max*max || (D > 900 && (dx*d.x + dz*d.z) / Math.sqrt(D) < wide)) continue;
+          (D < R2 || !s.distant ? s.close : s.distant).candidates.push(i);
+        }
+      }
+      // Test the current projection even between LOD updates (ADS, head bob, roll).
+      s.close.update(this.fr); s.distant?.update(this.fr);
+    }
+    return this.fr;
   }
 }

@@ -1,5 +1,6 @@
 // Vehicles and props as instanced meshes; +x forward, origin on the ground
 import * as THREE from 'three';
+import { InstanceBatch } from './instances.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Kit, lin } from './kit.js';
 import { assetURL } from './textures.js';
@@ -104,55 +105,40 @@ export function buildModels(M, inst, skip) {
   for (const k in by) { const parts = MODELS[k].make(), L = by[k]; for (const m in parts) { if (!parts[m]) continue; const g = parts[m], im = new THREE.InstancedMesh(g, M[m], L.length); L.forEach((t, i) => { q.setFromAxisAngle(Y, t.r * Math.PI / 180); if (t.nx) { const tq = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...t.nx)); q.premultiply(tq); } m4.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(1, 1, 1)); im.setMatrixAt(i, m4); if (m === 'gloss') im.setColorAt(i, c.set((k === 'bike' ? BIKECOL : CARCOL)[t.c || 0])); }); im.castShadow = m !== 'atlas'; im.receiveShadow = true; im.name = k + ':' + m; im.computeBoundingSphere(); G.add(im); } }
   return G;
 }
-// The college bus is a low-poly model authored in Blender (blender/college_bus.blend,
-// exported to assets/college_bus.glb). One clone per parked bus instance; collision
-// still comes from MODELS.bus dimensions. Falls back to the procedural bus on error.
-export function placeCollegeBus(M, inst, V) {
-  const L = inst.filter(t => t.k === 'bus'); if (!L.length) return;
-  const fallback = e => { console.warn('college_bus.glb unavailable, using procedural buses', e); buildModels(M, L).children.slice().forEach(c => V.add(c)); };
-  new GLTFLoader().load(assetURL('college_bus.glb'), gltf => {
-    const root = gltf.scene, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
-    root.traverse(o => {
-      if (!o.isMesh) return; const n = (o.name || '') + '|' + ((o.parent && o.parent.name) || '');
-      o.castShadow = !/Decal|Windshield|MirrorGlass/.test(n); o.receiveShadow = true;
-      if (o.material) { o.material.side = THREE.FrontSide; o.material.shadowSide = THREE.FrontSide; }
-    });
-    for (const t of L) {
-      const c = root.clone(true); q.setFromAxisAngle(Y, t.r * Math.PI / 180);
-      if (t.nx) { const tq = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...t.nx)); q.premultiply(tq); }
-      m4.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(1, 1, 1)); c.matrixAutoUpdate = false; c.matrix.copy(m4); c.matrixWorldNeedsUpdate = true;
-      c.name = 'collegeBus'; V.add(c);
-    }
-  }, undefined, fallback);
-}
-// Campus cars are low-poly models authored in Blender (blender/college_cars.blend, exported
-// to assets/car_<kind>.glb). Each kind loads once and is drawn as one InstancedMesh per
-// material part, with per-instance CARCOL paint multiplying the white CarPaint material;
-// collision and placement still come from MODELS[kind]. Falls back to procedural cars on error.
+// One draw per material part across all vehicles of the same kind. Preserve
+// the Blender node transforms, paint colours and shadow exclusions per part.
 export const CAR_KINDS = ['hatch', 'sedan', 'coupe', 'suv', 'mpv', 'jeep', 'van'];
-export function placeCollegeCars(M, inst, V) {
-  const place = new THREE.Matrix4(), base = new THREE.Matrix4(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
-  for (const k of CAR_KINDS) {
+export function placeVehicles(M, inst, V) {
+  const batches = V.children.map(mesh => new InstanceBatch([mesh]));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), c = new THREE.Color();
+  for (const k of ['bus', ...CAR_KINDS]) {
     const L = inst.filter(t => t.k === k); if (!L.length) continue;
-    const fallback = e => { console.warn(`car_${k}.glb unavailable, using procedural ${k} cars`, e); buildModels(M, L).children.slice().forEach(ch => V.add(ch)); };
-    new GLTFLoader().load(assetURL(`car_${k}.glb`), gltf => {
+    const bus = k === 'bus', file = bus ? 'college_bus.glb' : `car_${k}.glb`;
+    const fallback = e => { console.warn(`${file} unavailable, using procedural ${k}`, e); buildModels(M, L).children.slice().forEach(ch => V.add(ch)); };
+    new GLTFLoader().load(assetURL(file), gltf => {
+      const placements = L.map(t => {
+        q.setFromAxisAngle(Y, t.r * Math.PI / 180);
+        if (t.nx) q.premultiply(new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...t.nx)));
+        return new THREE.Matrix4().makeRotationFromQuaternion(q).setPosition(t.x, t.z, -t.y);
+      });
       gltf.scene.updateMatrixWorld(true);
       const parts = [];
       gltf.scene.traverse(o => { if (o.isMesh) parts.push(o); });
-      for (const o of parts) {
+      const meshes = parts.map(o => {
         const paint = /CarPaint/.test((o.material && o.material.name) || '');
         const mat = o.material; mat.side = THREE.FrontSide; mat.shadowSide = THREE.FrontSide;
         const im = new THREE.InstancedMesh(o.geometry, mat, L.length);
         L.forEach((t, i) => {
-          q.setFromAxisAngle(Y, t.r * Math.PI / 180);
-          if (t.nx) { const tq = new THREE.Quaternion().setFromUnitVectors(Y, new THREE.Vector3(...t.nx)); q.premultiply(tq); }
-          place.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(1, 1, 1));
-          im.setMatrixAt(i, m4.multiplyMatrices(place, o.matrixWorld));
+          im.setMatrixAt(i, m4.multiplyMatrices(placements[i], o.matrixWorld));
           if (paint) im.setColorAt(i, c.set(CARCOL[t.c || 0]));
         });
-        im.castShadow = true; im.receiveShadow = true; im.name = `collegeCar:${k}:${mat.name}`; im.computeBoundingSphere();
+        im.castShadow = !bus || !/Decal|Windshield|MirrorGlass/.test(o.name + '|' + o.parent?.name);
+        im.receiveShadow = true; im.name = bus ? `collegeBus:${mat.name}` : `collegeCar:${k}:${mat.name}`; im.computeBoundingSphere();
         V.add(im);
-      }
+        return im;
+      });
+      if (meshes.length) batches.push(new InstanceBatch(meshes));
     }, undefined, fallback);
   }
+  return frustum => { for (const batch of batches) batch.update(frustum); };
 }
