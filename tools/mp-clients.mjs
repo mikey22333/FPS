@@ -83,6 +83,9 @@ async function page(ask) {
   await ev(`G.I.mx=.5; G.opt.gfx='high'; G.quality(0)`);
   if (bench) await ev(`G.opt.mood=${JSON.stringify(mood)}; G.mood(G.opt.mood)`);
   if (bench && process.env.FPS_CAPTURE) {
+    // The held frame still contains random particles and a flash from warm().
+    // Let them expire before comparing the same view across builds.
+    await ev('G.fx.update(1,G.C,G.solid)');
     for (const i of [0,1,2,4]) {
       const png = await ev(`(()=>{const [p,,q]=G.shots[${i}]; G.C.position.set(p[0],p[2],-p[1]); G.C.lookAt(q[0],q[2],-q[1]);
         G.W.setClock(new Date(2020,0,1,12)); G.time2=1; G.draw(0); return G.R.domElement.toDataURL().split(',')[1]})()`);

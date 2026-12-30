@@ -32,6 +32,22 @@ Use the repository-root `render.yaml` Blueprint. It selects a single free Singap
 - On an otherwise empty local multiplayer server: `node tools/mp-sim.mjs 8090`, `node tools/mp-combat-e2e.cjs 8090`, then `node tools/mp-e2e.cjs 8090`. The last check intentionally terminates a browser; allow the slot reservation to expire before another empty-server check. The two browser suites use Chrome on Windows.
 - `npm run test:clients`: starts its own temporary server and ten full Chrome windows with High graphics, checks scene rendering, avatars, input and snapshot rates, ping, then restarts the server. Set `CHROME_PATH` for another Chrome location. A memory-limited partial run or any client averaging below 20 FPS fails the test.
 - `npm run test:clients -- local profile` measures one Chrome player at 1920×1080 High with nine idle WebSocket peers. The player walks for two seconds, then stands still while the camera continues panning. The test verifies High settings, active post-processing, the full roster and an average above 30 FPS. Set `FPS_MOOD` to `morning` (default), `evening` or `monsoon`, `FPS_SECONDS` to 10–120 (default 10), `FPS_FIRE=1` for rifle bursts, and optionally `FPS_CAPTURE` to an existing directory for four camera snapshots. Use the same hardware, weather, firing setting and duration for comparisons. Use the distributed test below to measure ten rendered clients.
+
+### 1080p High measurements
+
+Chrome used the Ryzen 5 5600H's integrated Radeon GPU with 4096-pixel shadows, full vegetation and painterly post-processing. Each run below measured 30 seconds with one renderer and nine idle peers. The two morning runs used the same local test back to back. Frame times are in milliseconds; at 30 FPS the budget is 33.3 ms per frame.
+
+| Build | Scene | Average FPS | 95th percentile frame | Slowest frame |
+| --- | --- | ---: | ---: | ---: |
+| `8b6cfac` | Morning, local | 32.4 | 35 | 83 |
+| `741a232` | Morning, local | 45.1 | 26 | 38 |
+| `741a232` | Monsoon, local, rifle bursts | 36.8 | 31 | 107 |
+| `741a232` | Evening, Render, rifle bursts | 42.3 | 28 | 101 |
+
+The morning scene went from 729 to 521 world draw calls. Across two captures of four fixed morning views, more than 99.75% of pixels in each view matched the original RGB values after the startup effects expired. Small differences were visible around bus windows when magnified. Frame rates vary with the view, hardware and other applications.
+
+### Ten rendered clients
+
 - To split the load across machines, run `npm run test:clients -- https://saintgits-fps.onrender.com 2 10` on one, then append the printed room code to that command on four other machines. Start within three minutes. Each machine measures its own two players. Check all five reports for ten distinct IDs, nine peers apiece, active post-processing and at least eight seconds (160 ticks) of overlap across all five tick ranges. Collect real network results separately from simulated delays; repeat on different networks while players strafe, shoot, disconnect and reconnect.
 
 ## Modes
