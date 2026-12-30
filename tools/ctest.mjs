@@ -1,0 +1,699 @@
+// Stage 4 tests: server-authoritative FFA combat. Covers weapon damage and balance, hit
+// detection (capsule/head zones, wall occlusion, falloff, pellets, penetration), validation
+// (weapon/aim/origin/fire-rate/mag/reload/seq/rate limits), lag-compensation bounds, damage
+// and kill rules (dead players, self, spawn protection), respawn timing, scoring, match end
+// and room isolation — plus live WebSocket combat sessions against the real server (two rooms
+// fighting simultaneously, and a ten-player room firing at once).
+// Run: node --test tools/ctest.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { WebSocket } from 'ws';
+import { FFA } from '../shared/config.js';
+import { MSG, encodeFire, decodeFire, decodeShot, encodeShot, decodeSnapshot } from '../shared/protocol.js';
+import { ARMS } from '../shared/arms.js';
+import { RoomManager } from '../server/rooms.js';
+import { createMpServer } from '../server/app.js';
+import { loadWorld } from '../server/world.js';
+
+const solid = await loadWorld();               // shared by every test in this file (~1 s once)
+const ORIGIN = { x: 121.7, y: -7.33, z: -18.1 };  // front lawn spawn
+const EYE = 1.0933;                           // standing eye height (1.64 * K)
+
+// Two directions from the front lawn: one where a real body-height shot flies at least 90 m
+// (clean hits at any test range) and one that slams into a wall after a few metres (the
+// occlusion test). Discovered from the live collision BVH so the tests do not hardcode campus
+// geometry — the "open" direction is checked with the same tilted ray the tests will fire.
+let DIRS = null;
+function dirs() {
+  if (DIRS) return DIRS;
+  const o = new THREE.Vector3(ORIGIN.x, ORIGIN.y + EYE, ORIGIN.z);
+  let far = null, wall = null;
+  for (let i = 0; i < 256 && (!far || !wall); i++) {
+    const a = i / 256 * Math.PI * 2, d = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+    const h = solid.ray(o, d, 90);
+    if (!h && !far) {
+      // also clear for a shot aimed at chest height 60 m downrange (terrain can rise)
+      const target = new THREE.Vector3(ORIGIN.x + d.x * 60, ORIGIN.y + .6, ORIGIN.z + d.z * 60);
+      const ray = target.clone().sub(o).normalize();
+      if (!solid.ray(o, ray, 90)) far = d.clone();
+    } else if (h && h.t > 4 && h.t < 14 && !wall) wall = { d: d.clone(), t: h.t };
+  }
+  if (!far || !wall) throw new Error('campus layout changed: need an open and a blocked direction');
+  return DIRS = { far, wall };
+}
+
+function fakeConn() {
+  const c = { player: null, room: null, sent: [], send(raw) { c.sent.push(typeof raw === 'string' ? JSON.parse(raw) : Buffer.from(raw)); } };
+  c.json = t => c.sent.filter(m => typeof m === 'object' && (!t || m.t === t));
+  c.bin = () => c.sent.filter(m => Buffer.isBuffer(m));
+  c.last = t => [...c.json()].reverse().find(m => m.t === t);
+  return c;
+}
+
+const headOf = p => ({ x: p.state.x, y: p.state.y + p.state.eye + (p.state.lift || 0) + (p.state.dip || 0), z: p.state.z });
+function dirTo(h, x, y, z) { const dx = x - h.x, dy = y - h.y, dz = z - h.z, l = Math.hypot(dx, dy, dz) || 1; return { dx: dx / l, dy: dy / l, dz: dz / l }; }
+const bodyAim = (sh, vt) => dirTo(headOf(sh), vt.state.x, vt.state.y + .6, vt.state.z);
+const headAim = (sh, vt) => dirTo(headOf(sh), vt.state.x, vt.state.y + vt.state.eye, vt.state.z);
+
+function place(p, dist) {
+  const { far } = dirs();
+  p.state.x = ORIGIN.x + far.x * dist; p.state.y = ORIGIN.y; p.state.z = ORIGIN.z + far.z * dist;
+  p.state.eye = EYE; p.state.flags = 1 /* F.ON */;
+  p.state.vx = p.state.vy = p.state.vz = 0; p.state.lift = p.state.dip = p.state.slide = 0;
+  p.protectUntil = 0;
+}
+
+async function match(n = 2) {
+  const clock = { t: 8_000_000 };
+  const mgr = new RoomManager({ now: () => clock.t });
+  const conns = [];
+  for (let i = 0; i < n; i++) {
+    const c = fakeConn();
+    if (!i) mgr.create(c, { name: `P${i}` }); else mgr.join(c, conns[0].room.code, { name: `P${i}` });
+    conns.push(c);
+  }
+  for (const c of conns.slice(1)) mgr.setReady(c, true);
+  mgr.start(conns[0]);
+  const room = conns[0].room;
+  room.combat.solid = await mgr.world;
+  place(conns[0].player, 0);
+  for (let i = 1; i < n; i++) place(conns[i].player, 5);
+  return { clock, mgr, room, conns };
+}
+
+let SEQ = 0;
+function frame(mgr, conn, over = {}) {
+  const h = headOf(conn.player);
+  return { tick: mgr.tick || 0, x: h.x, y: h.y, z: h.z, dx: 0, dy: 0, dz: -1, weapon: conn.player.weapon, ads: 1, heat: 0, seq: ++SEQ, ...over };
+}
+const shoot = (mgr, conn, over = {}) => mgr.fire(conn, frame(mgr, conn, over));
+
+// ---------------------------------------------------------------------------
+// weapon damage and balance (the four shared arms, headshots, falloff, pellets)
+// ---------------------------------------------------------------------------
+test('carbine body shot: 25 damage, ammo decremented, SHOT + DMG confirmed by the server', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(B.player.hp, FFA.health - 25);
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1);
+  assert.equal(B.last(MSG.DMG).d, 25);
+  const shot = decodeShot(A.bin()[0]);
+  assert.equal(shot.src, A.player.id);
+  assert.equal(shot.hits.length, 1);
+  assert.equal(shot.hits[0].dmg, 25);
+  assert.equal(shot.hits[0].hp, 75);
+});
+
+test('pistol body shot: 33 damage after a validated weapon switch', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  mgr.setWeapon(A, 3);
+  assert.equal(A.player.weapon, 3);
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(B.player.hp, FFA.health - 33);
+  assert.equal(A.player.ammo.pistol.m, ARMS.pistol.mag - 1);
+});
+
+test('shotgun at point blank: all 9 pellets land for 135 and a kill', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  place(B.player, 2);
+  mgr.setWeapon(A, 1);
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(B.player.hp, 0);
+  assert.ok(B.player.dead);
+  const kill = B.last(MSG.KILL);
+  assert.equal(kill.k, A.player.id);
+  assert.equal(kill.v, B.player.id);
+  assert.equal(kill.w, 1);
+  assert.equal(A.player.ammo.shotgun.m, ARMS.shotgun.mag - 1);
+});
+
+test('sniper body shot: 165 damage is lethal', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  mgr.setWeapon(A, 2);
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.ok(B.player.dead);
+  assert.equal(B.player.hp, 0);
+});
+
+test('headshot: carbine at eye line multiplies 25 by 1.5 (38) and flags the SHOT', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  shoot(mgr, A, headAim(A.player, B.player));
+  assert.equal(B.player.hp, FFA.health - 38);
+  assert.equal(B.last(MSG.DMG).d, 38);
+  const shot = decodeShot(A.bin()[0]);
+  assert.ok(shot.head, 'SHOT frame carries the headshot flag');
+  assert.equal(shot.hits[0].head, true);
+});
+
+test('falloff: carbine at 60 m deals 17 instead of 25 (fall window scaled by K: 25.3-66.7 m)', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  place(B.player, 60);
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  // k = lerp(1, .62, (60 - 38*K) / ((100 - 38)*K)) = .681 -> round(25 * .681) = 17,
+  // the identical formula src/weapons.js fire() uses against the same shared balance.
+  assert.equal(B.player.hp, FFA.health - 17);
+  assert.equal(B.last(MSG.DMG).d, 17);
+});
+
+test('shotgun tube reload: one shell per rl tick, never a full refill', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A] = conns;
+  mgr.setWeapon(A, 1);
+  shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });          // fires into the ground, m 7 -> 6
+  assert.equal(A.player.ammo.shotgun.m, 6);
+  mgr.reload(A, 1);
+  assert.ok(A.player.reload?.shell);
+  clock.t += 499; room.combat.tick();
+  assert.equal(A.player.ammo.shotgun.m, 6, 'no shell before rl elapses');
+  clock.t += 2; room.combat.tick();
+  assert.equal(A.player.ammo.shotgun.m, 7, 'exactly one shell loaded');
+  assert.equal(A.player.ammo.shotgun.r, ARMS.shotgun.res - 1);
+});
+
+test('pump between shells: firing during a tube reload is allowed and stops it', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A] = conns;
+  mgr.setWeapon(A, 1);
+  shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });
+  mgr.reload(A, 1);
+  clock.t += 900;                              // past both rl (500 ms) and rpm (833 ms)
+  shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });
+  assert.equal(A.player.ammo.shotgun.m, 5, 'second shot fired, magazine down again');
+  assert.equal(A.player.reload, null, 'pumping interrupted the tube reload');
+});
+
+// ---------------------------------------------------------------------------
+// server-side validation: nothing a client submits is trusted
+// ---------------------------------------------------------------------------
+test('fire-rate: a second shot inside the rpm cooldown is rejected and costs no ammo', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A, B] = conns;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  clock.t += 10;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(A.last(MSG.REJECT).why, 'rate');
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'only one round spent');
+  assert.equal(B.player.hp, FFA.health - 25, 'only one hit landed');
+});
+
+test('empty magazine: the server owns ammo and refuses the shot', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  A.player.ammo.carbine.m = 0;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(A.last(MSG.REJECT).why, 'ammo');
+  assert.equal(B.player.hp, FFA.health);
+});
+
+test('reload: blocked while the magazine reload runs, refilled only after w.rl seconds', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A, B] = conns;
+  shoot(mgr, A, bodyAim(A.player, B.player));      // m 30 -> 29
+  mgr.reload(A, 0);
+  assert.ok(A.player.reload);
+  clock.t += 100;                                  // past rpm, still inside the 2 s reload
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(A.last(MSG.REJECT).why, 'reload');
+  assert.equal(A.player.ammo.carbine.m, 29);
+  clock.t += 2000; room.combat.tick();
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag, 'magazine refilled after rl');
+  assert.equal(A.player.ammo.carbine.r, ARMS.carbine.res - 1);
+  assert.ok(A.last(MSG.AMMO), 'client told about the new magazine');
+  assert.equal(B.player.hp, FFA.health - 25, 'the blocked shot did not hit');
+});
+
+test('invalid weapon: unknown index, unselected weapon and bad switch are all rejected', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A] = conns;
+  shoot(mgr, A, { weapon: 9 });
+  assert.equal(A.last(MSG.REJECT).why, 'weapon');
+  clock.t += 200;
+  shoot(mgr, A, { weapon: 1 });                    // owned, but not selected
+  assert.equal(A.last(MSG.REJECT).why, 'weapon');
+  clock.t += 200;
+  mgr.setWeapon(A, 7);
+  assert.equal(A.player.weapon, 0, 'bad switch ignored');
+  assert.equal(A.last(MSG.REJECT).why, 'weapon');
+});
+
+test('dead players cannot fire', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  A.player.dead = true;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(A.last(MSG.REJECT).why, 'dead');
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag);
+});
+
+test('bad aim: a direction that is not a finite unit vector is rejected', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A, B] = conns;
+  shoot(mgr, A, { dx: 1, dy: 1, dz: 0 });          // length sqrt(2)
+  assert.equal(A.last(MSG.REJECT).why, 'aim');
+  clock.t += 200;
+  shoot(mgr, A, { dx: 0, dy: 0, dz: 0 });          // zero vector
+  assert.equal(A.last(MSG.REJECT).why, 'aim');
+  assert.equal(B.player.hp, FFA.health);
+});
+
+test('impossible origin: a shot origin far from the player state is rejected', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A, B] = conns;
+  const { far } = dirs();
+  const h = headOf(A.player);
+  shoot(mgr, A, { x: h.x + far.x * 4, y: h.y, z: h.z + far.z * 4 });
+  assert.equal(A.last(MSG.REJECT).why, 'origin');
+  clock.t += 200;
+  shoot(mgr, A, { y: headOf(A.player).y + 5 });    // 5 m above the head
+  assert.equal(A.last(MSG.REJECT).why, 'origin');
+  assert.equal(B.player.hp, FFA.health);
+});
+
+test('malformed frames: short, wrong-typed and NaN fire/shot buffers decode to null', () => {
+  assert.equal(decodeFire(new Uint8Array(10)), null);
+  assert.equal(decodeFire(new Uint8Array(40)), null);
+  const wrong = new Uint8Array(36); wrong[0] = 0x10;
+  assert.equal(decodeFire(wrong), null);
+  const nan = new ArrayBuffer(36), dv = new DataView(nan);
+  dv.setUint8(0, 0x30); dv.setFloat32(5, NaN, true);
+  assert.equal(decodeFire(new Uint8Array(nan)), null);
+  assert.equal(decodeShot(new Uint8Array(5)), null);
+  // valid round-trips
+  const f = encodeFire({ tick: 7, x: 1.5, y: -2, z: 3, dx: 0, dy: 0, dz: -1, weapon: 2, ads: 1, heat: .5, seq: 99 });
+  assert.equal(f.length, 36);
+  const d = decodeFire(f);
+  assert.equal(d.tick, 7); assert.equal(d.weapon, 2); assert.equal(d.seq, 99);
+  assert.ok(Math.abs(d.heat - .5) < .01);
+  const s = encodeShot({ src: 5, weapon: 0, dx: 0, dy: 0, dz: -1, head: false, hits: [{ id: 7, dmg: 25, hp: 75, head: false, dist: 10 }] });
+  assert.equal(s.length, 19);
+  const ds = decodeShot(s);
+  assert.equal(ds.src, 5); assert.equal(ds.hits[0].id, 7); assert.equal(ds.hits[0].hp, 75);
+});
+
+// ---------------------------------------------------------------------------
+// hit detection: wall occlusion, hit zones, lag compensation, duplicates
+// ---------------------------------------------------------------------------
+test('wall occlusion: a player behind campus geometry takes no damage', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  const { wall } = dirs();
+  const d = wall.t + 2;                           // two metres beyond the wall face
+  B.player.state.x = ORIGIN.x + wall.d.x * d; B.player.state.z = ORIGIN.z + wall.d.z * d;
+  B.player.state.y = ORIGIN.y;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(B.player.hp, FFA.health, 'the wall ate the bullet');
+  const shot = decodeShot(A.bin()[0]);
+  assert.equal(shot.hits.length, 0, 'confirmed shot with no hits is still broadcast');
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'the shot itself fired normally');
+});
+
+test('crouch hitbox: the head zone drops with the pose', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A, B] = conns;
+  B.player.state.eye = 0.65;                      // crouched eye height
+  B.player.state.flags |= 2;                      // F.CROUCH
+  shoot(mgr, A, { dx: dirs().far.x, dy: 0, dz: dirs().far.z });   // standing head height: miss
+  assert.equal(decodeShot(A.bin()[0]).hits.length, 0);
+  assert.equal(B.player.hp, FFA.health);
+  clock.t += 100;
+  shoot(mgr, A, headAim(A.player, B.player));     // crouched head height: headshot
+  assert.equal(B.player.hp, FFA.health - 38);
+});
+
+test('sniper penetration: one round passes through the first player into the second', async () => {
+  const { mgr, conns } = await match(3);
+  const [A, B, C] = conns;
+  place(C.player, 7);
+  mgr.setWeapon(A, 2);
+  shoot(mgr, A, { dx: dirs().far.x, dy: 0, dz: dirs().far.z });   // eye line hits both heads
+  assert.ok(B.player.dead && C.player.dead, 'both lined-up players die');
+  assert.equal(decodeShot(A.bin()[0]).hits.length, 2);
+  assert.equal(room_kills(A), 2);
+  function room_kills(c) { return c.json(MSG.KILL).length; }
+});
+
+test('lag compensation: only the echoed snapshot tick counts, clamped and bounded', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A, B] = conns;
+  mgr.tick = 500;
+  const aim = bodyAim(A.player, B.player);
+  shoot(mgr, A, { ...aim, tick: 490 });            // 500 ms old > 300 ms reject window
+  assert.equal(A.last(MSG.REJECT).why, 'lag');
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag, 'rejected shot costs nothing');
+  shoot(mgr, A, { ...aim, tick: 505 });            // 250 ms in the future
+  assert.equal(A.last(MSG.REJECT).why, 'lag');
+  shoot(mgr, A, { ...aim, tick: 0x7ffffff0 });     // absurd timestamp
+  assert.equal(A.last(MSG.REJECT).why, 'lag');
+  shoot(mgr, A, { ...aim, tick: 497 });            // 150 ms old: inside the window, accepted
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1);
+  assert.equal(B.player.hp, FFA.health - 25);
+  clock.t += 100;                                 // past the carbine's 87 ms cooldown
+  shoot(mgr, A, { ...aim, tick: 496 });            // 200 ms: clamped to the max rewind, accepted
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 2);
+  assert.equal(B.player.hp, FFA.health - 50);
+});
+
+test('duplicate shots: a replayed fire sequence is dropped silently', async () => {
+  const { mgr, conns } = await match();
+  const [A, B] = conns;
+  const f = frame(mgr, A, bodyAim(A.player, B.player));
+  mgr.fire(A, f);
+  mgr.fire(A, f);
+  mgr.fire(A, { ...f, seq: f.seq - 1 });           // out-of-order replay
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'one round spent');
+  assert.equal(B.player.hp, FFA.health - 25, 'one hit applied');
+  assert.equal(A.bin().length, 1, 'one confirmed SHOT frame');
+});
+
+test('fire flood: the per-player token bucket caps sustained fire', async () => {
+  const { mgr, conns } = await match();
+  const [A] = conns;
+  const s0 = SEQ;
+  for (let i = 0; i < 70; i++) shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });
+  assert.equal(A.player.fireTok, 0, 'burst of 60 drained, refill rate capped');
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'rate limit kept the gun on cooldown');
+  assert.equal(A.player.fireSeq, s0 + 70, 'every sequence was consumed for replay protection');
+});
+
+// ---------------------------------------------------------------------------
+// death rules, protection, respawn, scoring and match end
+// ---------------------------------------------------------------------------
+test('kill attribution: scores, kill feed fields and no damage to a corpse', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A, B] = conns;
+  mgr.setWeapon(A, 2);
+  shoot(mgr, A, bodyAim(A.player, B.player));      // 165: lethal
+  const kill = B.last(MSG.KILL);
+  assert.equal(kill.k, A.player.id);
+  assert.equal(kill.v, B.player.id);
+  assert.equal(kill.kn, 'P0');
+  assert.equal(kill.vn, 'P1');
+  assert.equal(kill.head, false);
+  assert.equal(roomScore(A).get(A.player.id).k, 1);
+  assert.equal(roomScore(A).get(B.player.id).d, 1);
+  assert.equal(B.last(MSG.DMG), undefined, 'a dead player gets no damage event');
+  // corpse: another round through the same body does nothing
+  clock.t += 1400;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(B.player.hp, 0);
+  assert.equal(B.json(MSG.KILL).length, 1, 'no duplicate kill');
+  assert.equal(decodeShot(A.bin()[1]).hits.length, 0);
+  function roomScore(c) { return c.room.combat.scores; }
+});
+
+test('respawn: nothing before respawnMs, then full health, ammo and a protected spawn', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A, B] = conns;
+  mgr.setWeapon(A, 2);
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.ok(B.player.dead);
+  B.player.ammo.carbine = { m: 3, r: 9 };          // corrupt the magazine to prove the reset
+  clock.t += 2999; room.combat.tick();
+  assert.ok(B.player.dead, 'no early respawn');
+  assert.equal(B.last(MSG.RESPAWN), undefined);
+  clock.t += 2; room.combat.tick();
+  assert.equal(B.player.dead, false);
+  const rs = B.last(MSG.RESPAWN);
+  assert.equal(rs.hp, FFA.health);
+  assert.equal(rs.id, B.player.id);
+  assert.equal(B.player.hp, FFA.health);
+  assert.equal(B.player.ammo.carbine.m, ARMS.carbine.mag, 'full magazine reset');
+  assert.equal(B.player.ammo.carbine.r, ARMS.carbine.res, 'full reserve reset');
+  assert.equal(B.player.protectUntil, clock.t + FFA.protectMs);
+  assert.ok(!(B.player.state.flags & 16), 'dead flag cleared');   // F.DEAD
+  const atSpawn = FFA.spawns.some(s => s.x === B.player.state.x && s.z === B.player.state.z);
+  assert.ok(atSpawn, 'respawn placed on a validated spawn point');
+});
+
+test('spawn protection: the protected take no damage and the protected deal none', async () => {
+  const { mgr, conns, clock } = await match();
+  const [A, B] = conns;
+  B.player.protectUntil = clock.t + 2000;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(B.player.hp, FFA.health, 'protected target untouched');
+  assert.equal(decodeShot(A.bin()[0]).hits.length, 0);
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'the shot still fired (tracer shows)');
+  clock.t += 200;
+  A.player.protectUntil = clock.t + 2000;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(A.last(MSG.REJECT).why, 'protect');
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'protected shooter spends nothing');
+  assert.equal(B.player.hp, FFA.health);
+});
+
+test('no self-damage: a shot into your own feet cannot kill you', async () => {
+  const { mgr, conns } = await match();
+  const [A] = conns;
+  shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });
+  assert.equal(A.player.hp, FFA.health);
+  assert.equal(decodeShot(A.bin()[0]).hits.length, 0);
+  assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'the shot still fired');
+});
+
+test('score limit: the 30th kill ends the match and returns the room to the lobby', async () => {
+  const { mgr, conns, room } = await match();
+  const [A, B] = conns;
+  room.combat.scores.get(A.player.id).k = FFA.killLimit - 1;
+  mgr.setWeapon(A, 2);
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  const m = A.last(MSG.MATCH);
+  assert.equal(m.over, 1);
+  assert.equal(m.winner, A.player.id);
+  assert.equal(room.state, 'lobby');
+  const top = m.scores[0];
+  assert.equal(top.k, FFA.killLimit);
+  assert.equal(top.id, A.player.id);
+});
+
+test('time limit: when the clock expires the standings decide, ties by deaths then join order', async () => {
+  const { mgr, conns, room, clock } = await match();
+  const [A, B] = conns;
+  room.combat.scores.get(A.player.id).k = 3;
+  room.combat.scores.get(B.player.id).k = 3;
+  room.combat.scores.get(B.player.id).d = 2;       // same kills, more deaths: A wins
+  clock.t = room.combat.endAt + 50;
+  room.combat.tick();
+  const m = A.last(MSG.MATCH);
+  assert.equal(m.over, 1);
+  assert.equal(m.winner, A.player.id);
+  assert.equal(room.state, 'lobby');
+});
+
+test('room isolation: shots, kills and scores never cross between two live rooms', async () => {
+  const clock = { t: 8_000_000 };
+  const mgr = new RoomManager({ now: () => clock.t });
+  const A = fakeConn(), B = fakeConn(), C = fakeConn(), D = fakeConn();
+  mgr.create(A, { name: 'A' }); mgr.join(B, A.room.code, { name: 'B' });
+  mgr.create(C, { name: 'C' }); mgr.join(D, C.room.code, { name: 'D' });
+  mgr.setReady(B, true); mgr.setReady(D, true);
+  mgr.start(A); mgr.start(C);
+  const r1 = A.room, r2 = C.room;
+  r1.combat.solid = r2.combat.solid = await mgr.world;
+  place(A.player, 0); place(B.player, 5);
+  place(C.player, 0); place(D.player, 5);          // identical coordinates on purpose
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(B.player.hp, FFA.health - 25, 'room 1 victim hit');
+  assert.equal(D.player.hp, FFA.health, 'the same coordinates in room 2 were untouched');
+  assert.equal(C.player.hp, FFA.health);
+  assert.equal(r2.combat.scores.size, 2);
+  assert.equal([...r2.combat.scores.values()].reduce((n, s) => n + s.k + s.d, 0), 0, 'no scores leaked');
+  assert.equal(r2.state, 'playing', 'room 2 still running');
+  shoot(mgr, C, bodyAim(C.player, D.player));      // room 2 fights back normally
+  assert.equal(D.player.hp, FFA.health - 25);
+  assert.equal(r1.combat.over, false);
+});
+
+// ---------------------------------------------------------------------------
+// live server sessions: the real wire path (JSON control + binary fire/shot)
+// ---------------------------------------------------------------------------
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function until(fn, ms = 4000) {
+  const t0 = Date.now();
+  for (;;) { const v = fn(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timeout waiting for message'); await wait(15); }
+}
+function wsOpen(port) {
+  return new Promise((res, rej) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+    const msgs = [];
+    ws.on('message', (d, bin) => msgs.push({ bin, d: bin ? Buffer.from(d) : JSON.parse(d.toString()) }));
+    ws.on('open', () => res({ ws, msgs }));
+    ws.on('error', rej);
+  });
+}
+const j = (c, t) => c.msgs.find(m => !m.bin && m.d.t === t);
+const send = (c, o) => c.ws.send(JSON.stringify(o));
+let LIVE_SEQ = 0;
+function liveFrame(player, over = {}) {
+  const h = headOf(player);
+  return { tick: 0, x: h.x, y: h.y, z: h.z, dx: 0, dy: 0, dz: -1, weapon: player.weapon, ads: 1, heat: 0, seq: ++LIVE_SEQ, ...over };
+}
+async function bootPair() {
+  const clock = { t: 9_000_000 };
+  const srv = createMpServer({ now: () => clock.t, serveStatic: false });
+  const { port } = await srv.listen(0, '127.0.0.1');
+  const A = await wsOpen(port), B = await wsOpen(port);
+  send(A, { t: 'create', name: 'Alice' });
+  const wa = await until(() => j(A, 'welcome'));
+  send(B, { t: 'join', code: wa.d.room.code, name: 'Bob' });
+  await until(() => j(B, 'welcome'));
+  send(B, { t: 'ready', ready: true });
+  send(A, { t: 'start' });
+  await until(() => j(A, 'start') && j(B, 'start'));
+  const room = [...srv.rooms.rooms.values()][0];
+  room.combat.solid = await srv.rooms.world;
+  const [pa, pb] = [...room.players.values()];
+  place(pa, 0); place(pb, 5);
+  return { clock, srv, A, B, pa, pb, room };
+}
+
+test('live combat: rifle hit, reload rejection, sniper kill and timed respawn over the wire', async () => {
+  const { clock, srv, A, B, pa, pb } = await bootPair();
+  try {
+    // rifle body shot: binary FIRE in, SHOT broadcast + DMG to the victim
+    A.ws.send(encodeFire(liveFrame(pa, bodyAim(pa, pb))));
+    const shot = await until(() => A.msgs.find(m => m.bin && m.d[0] === 0x31));
+    const ds = decodeShot(shot.d);
+    assert.equal(ds.hits.length, 1);
+    assert.equal(ds.hits[0].dmg, 25);
+    assert.equal(ds.hits[0].hp, 75);
+    const dmg = await until(() => j(B, 'dmg'));
+    assert.equal(dmg.d.d, 25);
+    assert.equal(dmg.d.from, pa.id);
+
+    // JSON reload starts, firing during it is rejected by the server
+    send(A, { t: 'reload', w: 0 });
+    await wait(30);
+    clock.t += 100;
+    A.ws.send(encodeFire(liveFrame(pa, bodyAim(pa, pb))));
+    const rj = await until(() => j(A, 'reject'));
+    assert.equal(rj.d.why, 'reload');
+
+    // switch to the sniper, let the reload finish on the server tick, then kill
+    send(A, { t: 'weapon', w: 2 });
+    clock.t += 3000;
+    await wait(120);                              // server tick completes the reload
+    A.ws.send(encodeFire(liveFrame(pa, bodyAim(pa, pb))));
+    const kill = await until(() => j(B, 'kill'));
+    assert.equal(kill.d.k, pa.id);
+    assert.equal(kill.d.v, pb.id);
+    assert.equal(kill.d.w, 2);
+    assert.ok(pb.dead);
+
+    // respawn after the configured delay, full ammo restored
+    clock.t += 3000;
+    const rs = await until(() => j(B, 'respawn'));
+    assert.equal(rs.d.hp, FFA.health);
+    assert.equal(pb.dead, false);
+    assert.equal(pb.hp, FFA.health);
+    assert.equal(pb.ammo.sniper.m, ARMS.sniper.mag);
+    const ammo = await until(() => j(B, 'ammo'));
+    assert.ok(ammo.d.list.length === 4);
+  } finally { await srv.close(); }
+});
+
+test('live isolation: two rooms fight at identical coordinates without crossing', async () => {
+  const clock = { t: 9_500_000 };
+  const srv = createMpServer({ now: () => clock.t, serveStatic: false });
+  try {
+    const { port } = await srv.listen(0, '127.0.0.1');
+    const A = await wsOpen(port), B = await wsOpen(port), C = await wsOpen(port), D = await wsOpen(port);
+    send(A, { t: 'create', name: 'A1' });
+    const code1 = (await until(() => j(A, 'welcome'))).d.room.code;
+    send(B, { t: 'join', code: code1, name: 'B1' });
+    send(C, { t: 'create', name: 'A2' });
+    const code2 = (await until(() => j(C, 'welcome'))).d.room.code;
+    send(D, { t: 'join', code: code2, name: 'B2' });
+    await until(() => j(B, 'welcome') && j(D, 'welcome'));
+    send(B, { t: 'ready', ready: true }); send(D, { t: 'ready', ready: true });
+    send(A, { t: 'start' }); send(C, { t: 'start' });
+    await until(() => j(A, 'start') && j(B, 'start') && j(C, 'start') && j(D, 'start'));
+    const [r1, r2] = [...srv.rooms.rooms.values()];
+    r1.combat.solid = r2.combat.solid = await srv.rooms.world;
+    const pa = [...r1.players.values()][0], pb = [...r1.players.values()][1];
+    const pc = [...r2.players.values()][0], pd = [...r2.players.values()][1];
+    place(pa, 0); place(pb, 5); place(pc, 0); place(pd, 5);   // same world coordinates
+    A.ws.send(encodeFire(liveFrame(pa, bodyAim(pa, pb))));
+    await until(() => j(B, 'dmg'));
+    await wait(150);
+    assert.equal(pb.hp, FFA.health - 25, 'room 1 took the hit');
+    assert.equal(pd.hp, FFA.health, 'room 2 occupant at the same spot untouched');
+    assert.equal(D.msgs.filter(m => m.bin && m.d[0] === 0x31).length, 0, 'no stray shot frames');
+    assert.equal(D.msgs.filter(m => !m.bin && (m.d.t === 'dmg' || m.d.t === 'kill')).length, 0);
+    assert.equal(r1.state, 'playing');
+    assert.equal(r2.state, 'playing');
+    // room 2 still fights normally
+    C.ws.send(encodeFire(liveFrame(pc, bodyAim(pc, pd))));
+    await until(() => j(D, 'dmg'));
+    assert.equal(pd.hp, FFA.health - 25);
+    for (const c of [A, B, C, D]) c.ws.close();
+  } finally { await srv.close(); }
+});
+
+test('live load: a ten-player room starts, all nine fire at once, one kill, snapshots for everyone', async () => {
+  const clock = { t: 9_700_000 };
+  const srv = createMpServer({ now: () => clock.t, serveStatic: false });
+  try {
+    const { port } = await srv.listen(0, '127.0.0.1');
+    const clients = [];
+    const first = await wsOpen(port); clients.push(first);
+    send(first, { t: 'create', name: 'P0' });
+    const code = (await until(() => j(first, 'welcome'))).d.room.code;
+    for (let i = 1; i < 10; i++) {
+      const c = await wsOpen(port); clients.push(c);
+      send(c, { t: 'join', code, name: `P${i}` });
+      await until(() => j(c, 'welcome'));
+      send(c, { t: 'ready', ready: true });
+    }
+    send(first, { t: 'start' });
+    await until(() => clients.every(c => j(c, 'start')), 6000);
+    const room = [...srv.rooms.rooms.values()][0];
+    assert.equal(room.players.size, 10, 'capacity 10 accepted');
+    room.combat.solid = await srv.rooms.world;
+    const players = [...room.players.values()];
+    const victim = players[0];
+    place(victim, 5);
+    // shooters stand on the line perpendicular to the fire direction through the origin, so
+    // nobody's ray passes through anybody else on the way to the victim.
+    const { far } = dirs(), perp = { x: -far.z, z: far.x };
+    const offsets = [0, .7, -.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8];
+    const shooters = players.slice(1);
+    shooters.forEach((p, i) => {
+      p.state.x = ORIGIN.x + perp.x * offsets[i]; p.state.y = ORIGIN.y; p.state.z = ORIGIN.z + perp.z * offsets[i];
+      p.state.eye = EYE; p.protectUntil = 0;
+      const h = headOf(p), chest = new THREE.Vector3(victim.state.x, victim.state.y + .6, victim.state.z);
+      assert.ok(solid.see(new THREE.Vector3(h.x, h.y, h.z), chest), `shooter ${i} has line of sight`);
+    });
+    victim.protectUntil = 0;
+    const byId = new Map(players.map((p, i) => [p.id, clients[i]]));
+    shooters.forEach(p => byId.get(p.id).ws.send(encodeFire(liveFrame(p, bodyAim(p, victim)))));
+    await until(() => victim.dead, 5000);
+    assert.equal(victim.hp, 0);
+    // snapshots run at 20 Hz; give every client a moment to receive one
+    await until(() => clients.every(c => c.msgs.some(m => m.bin && m.d[0] === 0x20)), 3000);
+    for (const c of clients) {
+      assert.ok(c.msgs.some(m => !m.bin && m.d.t === 'kill' && m.d.v === victim.id), 'everyone got the kill feed entry');
+      assert.ok(c.msgs.some(m => m.bin && m.d[0] === 0x31), 'everyone got confirmed shot frames');
+      assert.ok(c.msgs.some(m => m.bin && m.d[0] === 0x20), 'snapshots flowing');
+      const snap = c.msgs.find(m => m.bin && m.d[0] === 0x20);
+      assert.equal(decodeSnapshot(snap.d).players.length, 10, 'snapshot carries all ten players');
+    }
+    assert.equal(room.combat.scores.get(victim.id).d, 1, 'exactly one death recorded');
+    const killers = [...room.combat.scores.values()].reduce((n, s) => n + s.k, 0);
+    assert.equal(killers, 1, 'exactly one kill recorded');
+    const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+    assert.equal(health.players, 10);
+    assert.equal(health.ok, true);
+    // the victim respawns on the next window
+    clock.t += 3000;
+    await until(() => j(byId.get(victim.id), 'respawn'), 3000);
+    assert.equal(victim.dead, false);
+    for (const c of clients) c.ws.close();
+  } finally { await srv.close(); }
+});

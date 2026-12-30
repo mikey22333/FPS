@@ -51,7 +51,8 @@ const reach = (z, lift) => ANKLE_Y + lift + Math.sqrt(Math.max(.0001, LMAX * LMA
 // First-person weapon frames: identical to guns.js ARMS anchors (grip R, forend L, sight line,
 // muzzle) plus the moving parts swat_fp.glb's mount can hand to loadGunVisual. ads: how far
 // ahead of the eye the sight sits when aiming down sights.
-const GUNS = {
+// Exported so PlayerAvatar can mount the same per-weapon visuals on a remote player's body.
+export const GUNS = {
   carbine: { file: 'vandal.glb', R: [0, -.030, .062], L: [0, -.052, -.14], sight: [0, .0945, -.03], muzzle: [0, .024, -.565], movers: ['bolt', 'mag'], ads: .26 },
   shotgun: { file: 'shotgun.glb', R: [0, -.030, .150], L: [0, -.028, -.300], sight: [0, .0715, .028], muzzle: [0, .030, -.640], movers: ['pump', 'shell'], ads: .40 },
   sniper: { file: 'sniper.glb', R: [0, -.046, .108], L: [0, -.040, -.245], sight: [0, .090, 0], muzzle: [0, .022, -.84], movers: ['bolt'], ads: .20 },

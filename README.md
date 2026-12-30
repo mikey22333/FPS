@@ -10,7 +10,24 @@ npm run build     # writes public/ and the offline single file saintgits-fps.htm
 npm start         # serves public/ at http://localhost:8080
 ```
 
-Or just open `saintgits-fps.html` in a browser - it is the whole game inlined into one file and needs no server.
+Open `saintgits-fps.html` directly for offline single-player.
+
+### Multiplayer
+
+Use Node 24. Run `npm ci`, `npm run build`, then `npm run mp`. Open `http://localhost:8090` (or the server's address), select **Multiplayer**, create a room and share the four-character code. Guests join and mark themselves ready. The host starts the round. The same process serves the site and `/ws`; HTTPS pages automatically use WSS.
+
+Free-for-all supports up to ten players. First to 30 kills wins, or the highest score after ten minutes. A dropped connection reserves its slot for 20 seconds. Keep the game tab open for automatic recovery. The host role passes to another connected player. Leaving explicitly releases the slot; fresh players wait for the next lobby. A restart clears all rooms and returns active clients to the menu.
+
+### Render
+
+Use the repository-root `render.yaml` Blueprint. It selects a single free Singapore web service with manual deploys. The app binds to `0.0.0.0` on Render's `PORT`. Keep one instance because room state is in memory. Deploy between matches. A free service can sleep when idle, so allow for cold starts. `/health` returns 503 until campus collision is ready, then 200 with the active player/room counts and snapshot tick. Confirm HTTPS loads the campus and WSS joins a room on the same host.
+
+### Multiplayer checks
+
+- `npm test`: movement, AI, rooms, combat, collision, reconnects, restart and controlled WebSocket delay at 50/100/150/200 ms RTT.
+- On an otherwise empty local multiplayer server: `node tools/mp-sim.mjs 8090`, `node tools/mp-combat-e2e.cjs 8090`, then `node tools/mp-e2e.cjs 8090`. The last check intentionally terminates a browser; allow the slot reservation to expire before another empty-server check. The two browser suites use Chrome on Windows.
+- `npm run test:clients`: starts its own temporary server and ten full Chrome windows with High graphics, checks scene rendering, avatars, input and snapshot rates, ping, then restarts the server. Set `CHROME_PATH` for another Chrome location. A memory-limited partial run or any client averaging below 20 FPS fails the test.
+- To split the load across machines, run `npm run test:clients -- https://YOUR-SERVICE.onrender.com 2 10` on one, then append the printed room code to that command on four other machines. Start within three minutes. Each machine measures its own two players. Check all five reports for ten distinct IDs, nine peers apiece and active post-processing. Collect real network results separately from simulated delays; repeat on different networks while players strafe, shoot, disconnect and reconnect.
 
 ## Modes
 

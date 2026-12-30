@@ -7,11 +7,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
-import { charById, driveGait } from './character.js';
-import { loadGunVisual } from './vandal-visual.js';
+import { charById, driveGait, GUNS } from './character.js';
+import { loadGunVisual, loadPistolVisual } from './vandal-visual.js';
+import { ORDER } from './weapons.js';
 import { K } from './scale.js';
 
 const PARTS = /^P_(Hips|Torso|Head|Arm[LR]|Thigh[LR]|Shin[LR]|Foot[LR])$/;
+// The joint transforms are independent, but peers wearing the same rigid body can
+// share its immutable geometry, materials and textures.
+const bodies = new Map();
 // The rifle-ready pose was built around the carbine's weapon frame: the receiver sits at
 // (0.08, 1.37, -0.17) in body space with both hands on the guns.js R / L anchors. WPOS is
 // that origin relative to P_Torso (whose node origin sits at the hips, 0.95 up), and the
@@ -31,15 +35,17 @@ export class PlayerAvatar {
     this.G = G; this.root = new THREE.Group(); this.root.name = 'RemotePlayer';
     this.root.visible = false; G.S.add(this.root);
     this.ready = false; this.id = null; this.parts = {};
+    this.guns = {}; this.wkey = null;   // weapon mounts, currently visible weapon key
     this.st = { air: 0, slide: 0, steer: 0, L: { thigh: 0, shin: 0 }, R: { thigh: 0, shin: 0 }, fl: { z: 0, lift: 0, swing: 0 }, fr: { z: 0, lift: 0, swing: 0 } };
     this.load(charById(G.opt?.char).id);
   }
   load(id) {
     const c = charById(id); if (this.id === c.id) return; this.id = c.id; this.ready = false;
     const full = c.body.replace(/_body\.glb$/, '_full.glb');
-    new GLTFLoader().load(assetURL(full), gltf => {
+    if (!bodies.has(full)) bodies.set(full, new GLTFLoader().loadAsync(assetURL(full)));
+    bodies.get(full).then(gltf => {
       if (this.id !== c.id) return;
-      const root = gltf.scene, parts = {};
+      const root = gltf.scene.clone(true), parts = {};
       root.traverse(o => {
         if (!PARTS.test(o.name)) return;
         parts[o.name.slice(2)] = o;
@@ -47,26 +53,55 @@ export class PlayerAvatar {
       });
       for (const k of ['Hips', 'Torso', 'Head', 'ArmL', 'ArmR', 'ThighL', 'ShinL', 'FootL', 'ThighR', 'ShinR', 'FootR']) if (!parts[k]) { console.warn(full, 'is missing', k); return; }
       parts.Torso.userData.y0 = parts.Torso.position.y;
-      // the rifle rides the torso in the frame the hands were posed around; the empty child
-      // is what loadGunVisual hides in favour of the imported model
-      const wrap = new THREE.Group(); wrap.name = 'Weapon'; wrap.matrixAutoUpdate = false;
-      wrap.matrix.copy(weaponFrame()); wrap.add(new THREE.Object3D());
-      parts.Torso.add(wrap);
-      loadGunVisual({ o: wrap, mv: {}, R: new THREE.Vector3(...RGL), L: new THREE.Vector3(...LGL) }, 'vandal.glb');
+      // One weapon mount per gun, all riding the torso in the frame the hands were posed
+      // around; setWeapon() shows the one matching the peer's current weapon. The empty
+      // child is what loadGunVisual / loadPistolVisual hide in favour of the imported model.
+      this.guns = {}; this.wkey = null;
+      for (const k of ORDER) {
+        const def = GUNS[k], wrap = new THREE.Group();
+        wrap.name = 'Weapon_' + k; wrap.matrixAutoUpdate = false;
+        wrap.matrix.copy(weaponFrame());
+        wrap.add(new THREE.Object3D());                    // placeholder child (children[0])
+        const mv = {};
+        for (const n of def.movers || []) { const ph = new THREE.Object3D(); ph.visible = false; wrap.add(ph); mv[n] = ph; }
+        wrap.visible = false;
+        parts.Torso.add(wrap);
+        this.guns[k] = { wrap, mv, loaded: false };
+      }
+      this.setWeapon(ORDER[0]);
       root.scale.setScalar(K);   // rig is authored in metres; K keeps the avatar the same size relative to the enlarged world
       this.root.clear(); this.root.add(root); this.parts = parts; this.ready = true;
       this.G.R?.compileAsync?.(this.G.S, this.G.C)?.catch?.(() => { });
-    }, undefined, e => console.warn('Could not load avatar', e));
+    }).catch(e => { bodies.delete(full); this.id = null; console.warn('Could not load avatar', e); });
   }
-  // s: a Player-shaped remote state — p, yaw, pitch, roll, v, sp, ph, on, slide, dead, eye
+  // Show the mount for weapon key k (one of ORDER). The pose's hands were built around the
+  // carbine, so every gun seats on the same R / L anchors; the pistol is one-handed there,
+  // so the posed left arm is dropped out of sight while it is equipped.
+  setWeapon(k) {
+    if (!this.guns[k]) k = ORDER[0];
+    this.wkey = k;
+    const gun = this.guns[k];
+    if (!gun.loaded) {
+      gun.loaded = true;
+      const slot = { o: gun.wrap, mv: gun.mv, R: new THREE.Vector3(...RGL), L: new THREE.Vector3(...LGL) };
+      if (GUNS[k].pistol) loadPistolVisual(slot); else loadGunVisual(slot, GUNS[k].file);
+    }
+    for (const key in this.guns) this.guns[key].wrap.visible = key === k;
+    if (this.parts.ArmL) this.parts.ArmL.visible = k !== 'pistol';
+  }
+  // s: a Player-shaped remote state — p, yaw, pitch, roll, v, sp, ph, on, slide, dead, eye, weapon
   update(dt, s) {
     if (!this.ready) return;
     this.root.visible = true;
+    // dead players fall backwards onto the ground and stand back up on respawn
+    this.fall = (this.fall || 0) + ((s.dead ? 1 : 0) - (this.fall || 0)) * (1 - Math.exp(-dt * 9));
     this.root.position.set(s.p.x, s.p.y, s.p.z);
-    this.root.rotation.set(0, s.yaw, 0);
+    this.root.rotation.set(-this.fall * 1.45, s.yaw, 0, 'YXZ');
+    const wk = ORDER[s.weapon | 0] || ORDER[0];           // weapon index is discrete: no blending
+    if (wk !== this.wkey) this.setWeapon(wk);
     driveGait(dt, s, this.st, this.parts, true);
   }
-  hide() { this.root.visible = false; }
+  hide() { this.root.visible = false; this.fall = 0; }
 }
 
 // ?remote: a test player orbiting the spawn at walking pace, standing in for a future
