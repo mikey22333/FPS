@@ -66,12 +66,38 @@ export async function buildTerrain(aoArr, extra, field) {
       const float RP[8]=float[8](${REP.map(v => (1 / v).toFixed(4)).join(',')}); const vec3 TI[8]=vec3[8](vec3(.52,1.02,.62),vec3(1.10,1.0,.74),vec3(.92,.98,1.08),vec3(.72,.78,.95),vec3(1.04,1.0,.93),vec3(.70,1.06,.76),vec3(.64,1.0,.74),vec3(1.02,1.0,.95)); const float RF[8]=float[8](.95,.96,.93,.90,.86,.90,.97,.80);`)
       .replace('#include <map_fragment>', `
       { vec2 xy=vec2(vW.x,-vW.z); vec2 mu=(xy-vec2(${T.x0}.,${T.y0}.))/vec2(${T.w - 1}.,${T.h - 1}.); float n1=vn(xy*1.7),n2=vn(xy*.16+3.),n3=vn(xy*.045+9.),n4=vn(xy*6.3);
-        vec2 ju=mu+(vec2(n1,vn(xy*1.7+31.))-.5)*vec2(.0011,.001)+(vec2(n4,vn(xy*6.3+17.))-.5)*.0004; vec4 a=texture2D(mA,ju),b=texture2D(mB,ju); float w[8]; w[0]=a.r;w[1]=a.g;w[2]=a.b;w[3]=a.a;w[4]=b.r;w[5]=b.g;w[6]=b.b;w[7]=b.a;
-        vec2 fu=${fh ? `(xy-vec2(${fh[0]}.,${fh[1]}.))/vec2(${fh[2]}.,${fh[3]}.)` : 'vec2(-1.)'}; float fz=step(0.,fu.x)*step(fu.x,1.)*step(0.,fu.y)*step(fu.y,1.); float dirt=smoothstep(.62,.9,n2*.6+n1*.4); w[2]+=w[0]*dirt*.22; { float gp=smoothstep(.50,.66,vn(xy*.085+21.)*.55+n2*.25+n1*.20); gp*=1.-fz; w[0]+=w[1]*gp*.85; w[1]*=1.-gp*.62; } float sum=0.; for(int i=0;i<8;i++){w[i]=smoothstep(.12,.88,w[i]); sum+=w[i];}
-        vec2 dx=dFdx(xy),dy=dFdy(xy); vec3 col=vec3(0.); vec3 nm=vec3(0.); gR=0.; for(int i=0;i<8;i++){ float k=w[i]/max(sum,.001); if(k>.02){ float r=RP[i]; vec3 uv=vec3(xy*r,float(i)); col+=k*TI[i]*textureGrad(tA,uv,dx*r,dy*r).rgb; nm+=k*(textureGrad(tN,uv,dx*r,dy*r).rgb*2.-1.); gR+=k*RF[i]; } }
-        float hard=(w[3]+w[4]+w[7])/max(sum,.001); col*=mix(mix(.72,1.28,n3*.55+n2*.45),mix(.86,1.12,n2),hard); col=mix(col,col*vec3(1.22,1.02,.70),w[0]/max(sum,.001)*smoothstep(.45,.8,n3)*.6); col=mix(col,vec3(.30,.155,.09),hard*smoothstep(.58,.9,n2*.7+n1*.3)*.30);
-        float fk=fz*w[1]/max(sum,.001); if(fk>.01){ vec2 f=texture2D(tF,fu+vec2(n1-.5,vn(xy*1.7+31.)-.5)*vec2(.014,.007)).rg; float q=smoothstep(.22,.80,f.r+(n1-.5)*.38+(n4-.5)*.42), p=smoothstep(.18,.85,f.g+(n4-.5)*.45+(n2-.5)*.25)*(1.-q*.7); vec3 e=textureGrad(tA,vec3(xy*RP[2],2.),dx*RP[2],dy*RP[2]).rgb*vec3(.91,1.38,1.39), h=textureGrad(tA,vec3(xy*RP[1],1.),dx*RP[1],dy*RP[1]).rgb*vec3(.25,.54,.35); vec3 c=mix(e,h,q); float tx=dot(e,vec3(.333))/.25; c=mix(c,vec3(.53,.365,.315)*(.55+.45*tx),p*.85); c*=.90+.20*n2; col=mix(col,c,fk); }
-        float dk=w[1]/max(sum,.001)*(1.-fz); col=mix(col,vec3(.62,.50,.44),dk*smoothstep(.50,.80,vn(xy*vec2(.06,.10)+5.)*.6+n1*.4)*.60); col=mix(col,vec3(.33,.155,.095),dk*smoothstep(.60,.85,vn(xy*.12+40.)*.7+n1*.3)*.55); diffuseColor.rgb=col; gN=normalize(nm); gAO=${tg ? 'texture2D(tG,mu).r' : '1.'}; }`)
+        vec2 jitter=vec2(n1,vn(xy*1.7+31.))-.5;
+        vec2 ju=mu+jitter*vec2(.0011,.001)+(vec2(n4,vn(xy*6.3+17.))-.5)*.0004;
+        vec4 a=texture2D(mA,ju),b=texture2D(mB,ju);
+        vec2 fu=${fh ? `(xy-vec2(${fh[0]}.,${fh[1]}.))/vec2(${fh[2]}.,${fh[3]}.)` : 'vec2(-1.)'};
+        float fz=step(0.,fu.x)*step(fu.x,1.)*step(0.,fu.y)*step(fu.y,1.);
+        float dirt=smoothstep(.62,.9,n2*.6+n1*.4); a.b+=a.r*dirt*.22;
+        if(a.g>0. && fz==0.){
+          float gp=smoothstep(.50,.66,vn(xy*.085+21.)*.55+n2*.25+n1*.20);
+          a.r+=a.g*gp*.85; a.g*=1.-gp*.62;
+        }
+        a=smoothstep(.12,.88,a); b=smoothstep(.12,.88,b);
+        float sum=max(a.r+a.g+a.b+a.a+b.r+b.g+b.b+b.a,.001);
+        float w[8]=float[8](a.r,a.g,a.b,a.a,b.r,b.g,b.b,b.a);
+        vec2 dx=dFdx(xy),dy=dFdy(xy); vec3 col=vec3(0.); vec3 nm=vec3(0.); gR=0.;
+        // Keep layer indices constant so each inactive layer skips both anisotropic reads.
+        #pragma unroll_loop_start
+        for(int i=0;i<8;i++){
+          { float k=w[i]/sum;
+            if(k>.02){ float r=RP[i]; vec3 uv=vec3(xy*r,float(UNROLLED_LOOP_INDEX));
+              col+=k*TI[i]*textureGrad(tA,uv,dx*r,dy*r).rgb;
+              nm+=k*(textureGrad(tN,uv,dx*r,dy*r).rgb*2.-1.); gR+=k*RF[i]; }
+          }
+        }
+        #pragma unroll_loop_end
+        float hard=(a.a+b.r+b.a)/sum; col*=mix(mix(.72,1.28,n3*.55+n2*.45),mix(.86,1.12,n2),hard); col=mix(col,col*vec3(1.22,1.02,.70),a.r/sum*smoothstep(.45,.8,n3)*.6); col=mix(col,vec3(.30,.155,.09),hard*smoothstep(.58,.9,n2*.7+n1*.3)*.30);
+        float fk=fz*a.g/sum; if(fk>.01){ vec2 f=texture2D(tF,fu+jitter*vec2(.014,.007)).rg; float q=smoothstep(.22,.80,f.r+(n1-.5)*.38+(n4-.5)*.42), p=smoothstep(.18,.85,f.g+(n4-.5)*.45+(n2-.5)*.25)*(1.-q*.7); vec3 e=textureGrad(tA,vec3(xy*RP[2],2.),dx*RP[2],dy*RP[2]).rgb*vec3(.91,1.38,1.39), h=textureGrad(tA,vec3(xy*RP[1],1.),dx*RP[1],dy*RP[1]).rgb*vec3(.25,.54,.35); vec3 c=mix(e,h,q); float tx=dot(e,vec3(.333))/.25; c=mix(c,vec3(.53,.365,.315)*(.55+.45*tx),p*.85); c*=.90+.20*n2; col=mix(col,c,fk); }
+        if(a.g>0. && fz==0.){
+          float dk=a.g/sum;
+          col=mix(col,vec3(.62,.50,.44),dk*smoothstep(.50,.80,vn(xy*vec2(.06,.10)+5.)*.6+n1*.4)*.60);
+          col=mix(col,vec3(.33,.155,.095),dk*smoothstep(.60,.85,vn(xy*.12+40.)*.7+n1*.3)*.55);
+        }
+        diffuseColor.rgb=col; gN=normalize(nm); gAO=${tg ? 'texture2D(tG,mu).r' : '1.'}; }`)
       .replace('reflectedLight.indirectDiffuse*=vAo; reflectedLight.indirectSpecular*=vAo*vAo; reflectedLight.directDiffuse*=mix(.72,1.,vAo);', 'reflectedLight.indirectDiffuse*=gAO; reflectedLight.indirectSpecular*=gAO*gAO; reflectedLight.directDiffuse*=mix(.70,1.,gAO);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gR;')
       .replace('#include <normal_fragment_maps>', '{ vec3 tx=normalize((viewMatrix*vec4(1.,0.,0.,0.)).xyz), ty=normalize((viewMatrix*vec4(0.,0.,-1.,0.)).xyz); normal=normalize(normal*gN.z+tx*gN.x*.9+ty*gN.y*.9); }');

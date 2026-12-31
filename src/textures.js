@@ -70,7 +70,18 @@ export function buildCut() {
 export const U = { time: { value: 0 }, dirt: { value: 1 }, rim: { value: new THREE.Color('#ffcf9e') }, rimI: { value: .5 }, sunDir: { value: new THREE.Vector3(0, 1, 0) }, sunCol: { value: new THREE.Color('#ffcf9e') } };
 const LD = new THREE.TextureLoader();
 export function loadTex(n, o = {}) { return new Promise((ok, no) => LD.load(assetURL('tex/' + n + '.jpg'), t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; if (o.srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = o.an || 8; if (o.rep) t.repeat.set(1 / o.rep, 1 / o.rep); ok(t); }, undefined, no)); }
-const NOISE = `float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);} float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}`;
+// Each noise cell has only two distinct x and y inputs. Share their products
+// across the four corner hashes, then interpolate in the original order.
+export const VALUE_NOISE = `
+float vn(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  vec4 grid=fract(vec4(i,i+1.)*vec2(123.34,456.21).xyxy);
+  vec4 terms=grid*(grid+45.32);
+  vec4 d=terms.xzxz+terms.yyww;
+  vec4 h=fract((grid.xzxz+d)*(grid.yyww+d));
+  return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);
+}`;
+const NOISE = `float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}` + VALUE_NOISE;
 // vertex AO on the indirect term, plus rain streaks / patchy grime on painted walls
 export function patch(m, kind, finish = "soft") {
   const strength = finish === "rich" ? 1.55 : finish === "cinematic" ? .72 : 1;

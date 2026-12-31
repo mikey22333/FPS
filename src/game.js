@@ -75,8 +75,14 @@ function buildingDepth(world) {
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
   const depth = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }));
-  depth.renderOrder = -1;
-  world.S.add(depth);
+  // Three sorts groups before individual meshes. Fill in the shell depth
+  // with parked vehicles and foliage before shading the walls behind them.
+  const pass = new THREE.Group();
+  pass.renderOrder = -3;
+  pass.add(depth);
+  world.S.add(pass);
+  world.V.renderOrder = -2;
+  world.F.group.renderOrder = -1;
 }
 const lbar = $('#load i'), ltxt = $('#ltxt'), pause = () => new Promise(r => setTimeout(r, 0)), tick = async (f, t) => { lbar.style.width = f * 100 + '%'; if (t) ltxt.textContent = t; await pause(); };
 async function load() {
@@ -181,7 +187,12 @@ function step(dt) {
     if (!p.on && grip > .22) { p.tumble = -1.05 * grip; p.shake = Math.max(p.shake, grip * .8); }
     else if (grip > .45) p.shake = Math.max(p.shake, grip * .45); }
   const px = G.tornado.prox(p.p);
-  if (px > .4 && (G.twT = (G.twT || 0) - dt) < 0) { G.twT = 4; G.hud.say('🌪 Tornado', 'move away!', 3); } } G.rain.update(dt, C, G.fx); G.debris.update(dt, C, G.time); if ((G.thT = (G.thT ?? 4) - dt) < 0) { G.thT = 2.5 + Math.random() * 5.5; G.sky.strike(); if (Math.random() < .7) setTimeout(() => G.sky.strike(), 90 + Math.random() * 240); G.audio.thunder(); const R = Math.random() < .35 ? 26 : 80, ax = C.position.x + (Math.random() - .5) * R, az = C.position.z + (Math.random() - .5) * R, ay = 34 + Math.random() * 14, gy = G.solid.floor(ax, ay, az, 90).y; G.fx.lightning(V(ax, ay, az), V(ax + (Math.random() - .5) * 9, gy, az + (Math.random() - .5) * 9)); if (Math.random() < .3) { const bx = ax + rnd(14), bz = az + rnd(14); G.fx.lightning(V(bx, ay + 6, bz), V(bx, G.solid.floor(bx, ay, bz, 90).y, bz)); } } }
+  if (px > .4 && (G.twT = (G.twT || 0) - dt) < 0) { G.twT = 4; G.hud.say('🌪 Tornado', 'move away!', 3); } } G.rain.update(dt, C, G.fx); G.debris.update(dt, C, G.time); if ((G.thT = (G.thT ?? 4) - dt) < 0) { G.thT = 2.5 + Math.random() * 5.5; G.sky.strike(); if (Math.random() < .7) setTimeout(() => G.sky.strike(), 90 + Math.random() * 240); G.audio.thunder(); const R = Math.random() < .35 ? 26 : 80, ax = C.position.x + (Math.random() - .5) * R, az = C.position.z + (Math.random() - .5) * R, ay = 34 + Math.random() * 14, gy = G.solid.floor(ax, ay, az, 90).y; G.fx.lightning(V(ax, ay, az), V(ax + (Math.random() - .5) * 9, gy, az + (Math.random() - .5) * 9));
+    if (Math.random() < .3) {
+      const bx = ax + (Math.random() * 2 - 1) * 14, bz = az + (Math.random() * 2 - 1) * 14;
+      G.fx.lightning(V(bx, ay + 6, bz), V(bx, G.solid.floor(bx, ay, bz, 90).y, bz));
+    }
+  } }
   G.audio.listen(C, _r.set(1, 0, 0).applyQuaternion(C.quaternion)); G.audio.update(dt, { roof: G.roof, breeze: wind.strength.value }); drones(); if (!walk && p.hp < 30 && !p.dead) { if ((G.hb = (G.hb || 0) - dt) < 0) { G.hb = .95; G.snd('beat', { v: .6, j: 0 }); } }
   G.hud.update(dt); G.playT += dt; if (p.dead && G.mode.id !== 'ffa' && (G.deadT -= dt) <= 0) G.finish(false);
 }

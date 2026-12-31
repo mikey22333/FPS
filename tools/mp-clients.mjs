@@ -216,11 +216,27 @@ try {
         return old.call(this,c,s,g,m,o,...rest);
       };
       try { G.draw(0); } finally { r.renderBufferDirect=old; }
-      return {gpu:dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL),groups,calls:G.calls,triangles:G.tris,shadow:G.sky.res,level:G.post.lv,plants:G.W.F.q,mood:G.sky.name};
+      // Check every LOD, including batches outside this frame's frustum.
+      const flora=G.W.F, variants=new Set();
+      for(const set of flora.sets) for(const lod of ['near','mid','far']) {
+        if(lod==='mid' && set.k==='tuft') continue;
+        const leaf=set[lod][0], cutout=lod==='far'||set.k==='tuft';
+        if(leaf.material.alphaTest!==(cutout ? .36 : 0) || leaf.material.map!==flora.map || !leaf.instanceColor ||
+           !leaf.castShadow || leaf.receiveShadow!==(lod!=='far')) throw Error('Invalid foliage: '+set.k+' '+lod);
+        variants.add(leaf.material.customProgramCacheKey());
+      }
+      const shadow=G.sky.sun.shadow.map, {rt,rtB,mF}=G.post;
+      const hdr=rt?.texture.type===G.THREE.HalfFloatType && rt.width===1920 && rt.height===1080;
+      const bloom=rtB?.length===2 && rtB.every(b=>b.width===480 && b.height===270) && mF.uniforms.tB.value===rtB[0].texture;
+      const effects=bloom && ['uPaint','uPoster','uInk','uCA','uBloom','uAO','uFogK','uVig'].every(k=>mF.uniforms[k].value>0);
+      return {gpu:dbg&&gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL),groups,calls:G.calls,triangles:G.tris,
+        shadow:[shadow.width,shadow.height],level:G.post.lv,plants:flora.q,variants:variants.size,hdr,effects,mood:G.sky.name};
     })()`);
     console.log(scene);
     assert.equal(scene.mood, mood);
-    assert.ok(scene.level === 0 && scene.shadow === 4096 && scene.plants === 1.25, 'Expected High graphics');
+    assert.deepEqual(scene.shadow, [4096, 4096]);
+    assert.equal(scene.variants, 2, 'Expected separate opaque and cutout foliage shaders');
+    assert.ok(scene.level === 0 && scene.hdr && scene.effects && scene.plants === 1.25, 'Expected High graphics');
   }
   const rows = await all(measure); console.table(rows);
   if (fire) assert.ok(rows[0].shots > 0, 'Expected multiplayer gunfire');

@@ -16,7 +16,7 @@ vec3 tex(vec2 u){ return texture2D(tC, clamp(u, vec2(0.), vec2(1.))).rgb; }
 float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
 vec3 curve(vec3 c){ c *= uExp; return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14), 0., 1.); }
 vec3 enc(vec3 c){ vec3 lo = c*12.92, hi = 1.055*pow(max(c, vec3(1e-5)), vec3(1./2.4))-.055; return mix(lo, hi, step(vec3(.0031308), c)); }
-float lz(vec2 u){ float d = texture2D(tD, u).r; return nf.x*nf.y/max(nf.y-d*(nf.y-nf.x), .0001); }
+float lz(vec2 u){ float d = textureLod(tD, u, 0.).r; return nf.x*nf.y/max(nf.y-d*(nf.y-nf.x), .0001); }
 vec3 vpos(vec2 u, float z){ return vec3(((u*2.-1.)*pj.xy+pj.zw)*z, -z); }
 vec3 wpos(vec2 u, float z){ vec3 v = vpos(u, z); return uCamPos + uCamR*v.x + uCamU*v.y + uCamB*v.z; }
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -71,21 +71,28 @@ void main(){
     vec3 tv = normalize(cross(nn, abs(nn.y) > .9 ? vec3(1.,0.,0.) : vec3(0.,1.,0.)));
     vec3 bv = cross(nn, tv);
     float rad = clamp(z*.04, .03, .45), occ = 0.;
-    for(int i = 0; i < 6; i++){ float tt = (float(i)+.5)/6.; float aa = float(i)*2.39996; float hh = sqrt(max(0., 1.-tt*tt));
-      vec3 dir = tv*cos(aa)*hh + bv*sin(aa)*hh + nn*tt;
-      vec3 sp = pv + dir*rad*(.35+.65*tt);
-      if(sp.z > -.01) continue;
-      vec2 su = (sp.xy/max(-sp.z,.001) - pj.zw)/pj.xy*.5+.5;
-      if(su.x != su.x || su.y != su.y || su.x < 0. || su.x > 1. || su.y < 0. || su.y > 1.) continue;
-      float q = lz(su), dd2 = -sp.z;
-      // Compare actual nearby surface positions. A depth-only comparison
-      // incorrectly shades grazing surfaces such as the road as the view moves.
-      vec3 delta = vpos(su, q)-pv;
-      float dist = length(delta), height = dot(delta, nn);
-      if(q > .001 && q < dd2 && dist < rad) {
-        occ += (1.-smoothstep(rad*.5, rad, dist))*smoothstep(.012+z*.0005, .035+z*.0005, height);
+    // Fixed sample angles: let the shader compiler fold the trigonometry
+    // and issue the six independent depth reads without a dynamic loop.
+    #pragma unroll_loop_start
+    for(int i = 0; i < 6; i++){
+      {
+        const float tt = (float(UNROLLED_LOOP_INDEX)+.5)/6.;
+        const float aa = float(UNROLLED_LOOP_INDEX)*2.39996;
+        const float hh = sqrt(1.-tt*tt);
+        vec3 dir = tv*cos(aa)*hh + bv*sin(aa)*hh + nn*tt;
+        vec3 sp = pv + dir*rad*(.35+.65*tt);
+        vec2 su = (sp.xy/max(-sp.z,.001) - pj.zw)/pj.xy*.5+.5;
+        float q = lz(su);
+        // Compare surface positions, retaining the grazing-angle correction.
+        vec3 delta = vpos(su, q)-pv;
+        float dist = length(delta), height = dot(delta, nn);
+        bool valid = sp.z <= -.01 && all(greaterThanEqual(su,vec2(0.))) && all(lessThanEqual(su,vec2(1.)));
+        if(valid && q > .001 && q < -sp.z && dist < rad) {
+          occ += (1.-smoothstep(rad*.5, rad, dist))*smoothstep(.012+z*.0005, .035+z*.0005, height);
+        }
       }
     }
+    #pragma unroll_loop_end
     aoF = clamp(1. - (occ/6.)*uAO*mix(1., .3, smoothstep(25., 140., z)), .55, 1.);
   }
   if(!own && uFogK > 0.){ // volumetric height fog: six steps along the view ray, density falls with height, sun forward-scatter (Mie)

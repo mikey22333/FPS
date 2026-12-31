@@ -53,8 +53,8 @@ function leafAtlas() {
 }
 export const uv = n => { const [a, b, w, h] = CE[n]; const e = .004; return [a / 4 + e, 1 - (b + h) / 4 + e, (a + w) / 4 - e, 1 - b / 4 - e]; };
 
-function leafMat(map) {
-  const m = new THREE.MeshLambertMaterial({ map, alphaTest: .36, side: THREE.DoubleSide, vertexColors: true });
+function leafMat(map, cutout) {
+  const m = new THREE.MeshLambertMaterial({ map, alphaTest: cutout ? .36 : 0, side: THREE.DoubleSide, vertexColors: true });
   m.onBeforeCompile = s => { s.uniforms.uT = wind.time; s.uniforms.windStrength = wind.strength; s.uniforms.uStorm = wind.storm; s.uniforms.uRimC = U.rim; s.uniforms.uRimI = U.rimI; s.uniforms.uSunDir = U.sunDir; s.uniforms.uSunCol = U.sunCol;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float sway; attribute float ao; varying float vAo; varying vec3 vW; varying vec3 vWN; uniform float uT; uniform float windStrength; uniform bool uStorm;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -85,7 +85,6 @@ function leafMat(map) {
       }`)
       .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n{ vec3 wn=objectNormal;\n#ifdef USE_INSTANCING\nwn=mat3(instanceMatrix)*wn;\n#endif\nvWN=mat3(modelMatrix)*wn; }').replace('#include <project_vertex>', '{ vec4 wp4=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwp4=instanceMatrix*wp4;\n#endif\nvW=(modelMatrix*wp4).xyz; }\n#include <project_vertex>');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAo; varying vec3 vW; varying vec3 vWN; uniform vec3 uRimC; uniform float uRimI; uniform vec3 uSunDir, uSunCol;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\n { vec2 tx=vMapUv*1024.; float lod=max(0.,.5*log2(max(dot(dFdx(tx),dFdx(tx)),dot(dFdy(tx),dFdy(tx))))); diffuseColor.a*=1.+lod*.32; }')
       .replace('#include <color_fragment>', `#include <color_fragment>
       { vec3 lc = diffuseColor.rgb; float ll = dot(lc, vec3(.333)); diffuseColor.rgb = mix(vec3(ll), lc, .88);
         float patchTone = .5 + .25*sin(dot(vW.xz,vec2(.47,.29))) + .25*sin(dot(vW.xz,vec2(-.19,.31))+vW.y*.8);
@@ -98,8 +97,14 @@ function leafMat(map) {
       { vec3 Vw=normalize(cameraPosition-vW); float thru=pow(clamp(dot(Vw,-uSunDir),0.,1.),2.5); float f2=clamp(abs(dot(normalize(vWN),uSunDir))*.6+.4,0.,1.); totalEmissiveRadiance += diffuseColor.rgb * uSunCol * thru * f2 * 1.5; } }`)
       .replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', 'float faceDirection = 1.0;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse*=vAo; reflectedLight.directDiffuse*=mix(.35,1.,vAo);');
+    // Modelled leaves have opaque UVs. Only the grass and distant cards need
+    // mip coverage compensation and discard, before the pigment and lighting.
+    if (cutout) s.fragmentShader = s.fragmentShader.replace('#include <alphatest_fragment>', '')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { vec2 tx=vMapUv*1024.; float lod=max(0.,.5*log2(max(dot(dFdx(tx),dFdx(tx)),dot(dFdy(tx),dFdy(tx))))); diffuseColor.a*=1.+lod*.32; }
+        #include <alphatest_fragment>`);
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal; float faceDirection=1.;').replace('#include <lights_lambert_pars_fragment>', THREE.ShaderChunk.lights_lambert_pars_fragment.replace('saturate( dot( geometryNormal, directLight.direction ) )', 'saturate( dot( geometryNormal, directLight.direction )*.62+.38 )')); };
-  m.customProgramCacheKey = () => 'sg-leaf'; return m;
+  m.customProgramCacheKey = () => cutout ? 'sg-leaf-cutout' : 'sg-leaf'; return m;
 }
 class G { // geometry accumulator
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.s = []; this.a = []; this.i = []; }
@@ -387,7 +392,9 @@ const NEAR = { broad: 19, tall: 19, coco: 22, shrub: 12, royal: 22, young: 16, t
 
 export class Flora {
   constructor(mats, items) { // items: {k,x,y,z,r,s}
-    const map = new THREE.DataTexture(leafAtlas(), 1024, 1024, THREE.RGBAFormat); map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter; map.generateMipmaps = true; map.needsUpdate = true; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; this.map = map; const LM = leafMat(map); this.LM = LM; this.group = new THREE.Group(); this.sets = []; this.items = items; this.q = 1; const by = {}; items.forEach(t => (by[t.k] = by[t.k] || []).push(t)); const m4 = new THREE.Matrix4(), e = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+    const map = new THREE.DataTexture(leafAtlas(), 1024, 1024, THREE.RGBAFormat); map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter; map.generateMipmaps = true; map.needsUpdate = true; map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; this.map = map;
+    const modeled = leafMat(map, false), cards = leafMat(map, true);
+    this.LM = cards; this.group = new THREE.Group(); this.sets = []; this.items = items; this.q = 1; const by = {}; items.forEach(t => (by[t.k] = by[t.k] || []).push(t)); const m4 = new THREE.Matrix4(), e = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
     for (const k in by) {
       const F = FLORA[k], vs = ['broad', 'tall', 'coco', 'tuft'].includes(k) ? 3 : 1;
       for (let v = 0; v < vs; v++) {
@@ -404,13 +411,13 @@ export class Flora {
         const S = { k, L, mats4, tint, range: RANGE[k] };
         for (const lod of ['near', 'mid', 'far']) {
           if (!F[lod]) continue;
-          const g = F[lod](v * 7 + 3), parts = [[g.leaf, LM]];
+          const g = F[lod](v * 7 + 3), parts = [[g.leaf, k === 'tuft' || lod === 'far' ? cards : modeled]];
           if (g.wood) parts.push([g.wood, mats[g.bark]]);
           S[lod] = parts.map(([geo, mat]) => {
             const im = new THREE.InstancedMesh(geo, mat, L.length);
             im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             im.frustumCulled = false; im.castShadow = true; im.receiveShadow = lod !== 'far'; im.count = 0;
-            if (mat === LM) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.length * 3), 3);
+            if (geo === g.leaf) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.length * 3), 3);
             this.group.add(im); return im;
           });
         }

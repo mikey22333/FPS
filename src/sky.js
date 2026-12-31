@@ -2,7 +2,7 @@
 // with halo rings, clouds quantised into flat lit/shadow shapes, teal-violet ambient against a warm key light.
 // The sun's shadow map is rendered once per mood: the campus is static.
 import * as THREE from 'three';
-import { U } from './textures.js';
+import { U, VALUE_NOISE } from './textures.js';
 import { wind } from './wind.js';
 export const MOODS = {
   morning: { name: 'Morning', az: 116, el: 37, sun: '#ffd9a0', si: 3.6, top: '#28556e', mid: '#70a9aa', hor: '#e9c99c', ground: '#5f6d4a', hemiS: '#a2c9d4', hemiG: '#777560', hi: 1.0, env: .62, fog: '#d9b58d', fd: .0028, cover: .32, cl: '#ffe9c4', cd: '#7d84c0', exp: 1.0, rim: '#ffcf9e', rimI: .45, sat: 1.06, vig: .85, bloom: .55 },
@@ -11,14 +11,18 @@ export const MOODS = {
 };
 const VS = `varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.); gl_Position=p.xyww; }`;
 const FS = `varying vec3 vD; uniform vec3 top,mid,hor,ground,sun,sd,cl,cd; uniform float cover,uT,env,flash;
-float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);} float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-float fbm(vec2 p){float a=.5,s=0.;mat2 m=mat2(1.6,1.2,-1.2,1.6);for(int i=0;i<6;i++){s+=a*n(p);p=m*p+7.3;a*=.5;}return s;}
+${VALUE_NOISE}
+float fbm(vec2 p){float a=.5,s=0.;mat2 m=mat2(1.6,1.2,-1.2,1.6);for(int i=0;i<6;i++){s+=a*vn(p);p=m*p+7.3;a*=.5;}return s;}
 void main(){ vec3 d=normalize(vD); float y=max(d.y,0.); vec3 c=mix(hor,mid,smoothstep(0.,.20,y)); c=mix(c,top,smoothstep(.12,.75,y));
  float yb=floor(y*8.+.5)/8.; vec3 cb=mix(hor,mid,smoothstep(0.,.20,yb)); cb=mix(cb,top,smoothstep(.12,.75,yb)); c=mix(c,cb,.22); // painted sky bands
  float s=max(dot(d,sd),0.);
  c+=sun*(pow(s,6.)*.10+pow(s,48.)*.22+smoothstep(.78,.84,s)*.05+smoothstep(.92,.96,s)*.09); // stepped halo rings round the sun
  if(env<.5) c+=sun*smoothstep(.99955,.9998,s)*5.*(1.-cover*cover);
- if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*(.004+cover*.011),uT*(.0016+cover*.004)); p.x+=uT*(.010+cover*.020); float w=fbm(p*.9+fbm(p*2.1)*.35); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98-.035,1.-cover*.98+.20,wq+.12); k*=mix(.74,1.,smoothstep(.25,.75,w)); float w2=fbm(p*.9+vec2(sd.x,sd.z)*.11+fbm(p*2.1)*.35); float lit0=clamp(.16+(w-.42)*3.4+(w-w2)*1.4,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
+ if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*(.004+cover*.011),uT*(.0016+cover*.004)); p.x+=uT*(.010+cover*.020);
+   float warp=fbm(p*2.1)*.35;
+   float w=fbm(p*.9+warp); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98-.035,1.-cover*.98+.20,wq+.12); k*=mix(.74,1.,smoothstep(.25,.75,w));
+   if(k>0.){ float w2=fbm(p*.9+sd.xz*.11+warp); float lit0=clamp(.16+(w-.42)*3.4+(w-w2)*1.4,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
+ }
  c+=vec3(1.05,1.18,1.4)*flash*(.3+.7*max(d.y,0.)); c+=vec3(.34,.38,.48)*flash*(1.-smoothstep(.04,.5,d.y)); c=mix(c,ground,smoothstep(0.,-.10,d.y)); gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
