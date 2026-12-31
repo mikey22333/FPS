@@ -364,20 +364,20 @@ function species(build, collision, shape, distant) {
   const far = { ...shape, ...distant, far: true };
   return { ...collision, near: s => build(s, shape), mid: s => build(s, shape, true), far: s => build(s, far) };
 }
-// r = collision radius (0 = walk-through), h = collision height, both scaled by instance size
+// Only tree trunks have a nonzero collision radius. The separate shape.r sizes the canopy.
 export const FLORA = {
   broad: species(broad, { r: .34 }, { h: 10.5, r: 4.7, ry: 3.3, tr: .3, n: 86, cs: 1.45, cell: 'broad' }, { r: 4.9, ry: 3.4, n: 15, cs: 2.6, cell: 'mass' }),
   tall: species(broad, { r: .3 }, { h: 14, r: 3.7, ry: 4.6, tr: .27, n: 88, cs: 1.42, cell: 'dark', cy: 9.2 }, { r: 3.9, ry: 4.7, n: 15, cs: 2.5, cell: 'mass', tint: [.8, .9, .8] }),
   coco: species(palm, { r: .2 }, { h: 11, r0: .17, lean: 1.6, n: 20, l: 4.6, w: .85, cell: 'coco', droop: 1.7 }, { n: 13, w: 1 }),
-  shrub: species(broad, { r: .95, h: 1.7 }, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 26, cs: .75, cell: 'bush', trunk: false, inner: 6 }, { n: 7, cs: 1.25, cell: 'mass' }),
+  shrub: species(broad, { r: 0 }, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 26, cs: .75, cell: 'bush', trunk: false, inner: 6 }, { n: 7, cs: 1.25, cell: 'mass' }),
   royal: species(palm, { r: .24 }, { h: 6.4, r0: .23, n: 15, l: 3.3, w: .62, cell: 'royal', droop: 1.55, royal: 1 }, { n: 11, w: .75 }),
   young: species(broad, { r: .13 }, { h: 9, cy: 5.4, r: 1.85, ry: 3.5, tr: .11, n: 60, cs: .78, cell: 'light', br: 6 }, { r: 1.9, n: 14, cs: 1.4 }),
-  topiary: species(broad, { r: .5, h: 1.05 }, { h: 1.1, cy: .55, r: .62, ry: .6, n: 26, cs: .34, cell: 'croton', trunk: false }, { n: 8, cs: .55, tint: [.95, 1.05, .8] }),
-  hedgeY: species(broad, { r: .75, h: 1.3 }, { h: 1.3, cy: .5, r: .95, ry: .75, n: 24, cs: .5, cell: 'yellow', trunk: false }, { n: 7, cs: .85 }),
-  bougain: species(broad, { r: .85, h: 1.55 }, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 26, cs: .55, cell: 'pink', trunk: false }, { n: 7, cs: .9 }),
+  topiary: species(broad, { r: 0 }, { h: 1.1, cy: .55, r: .62, ry: .6, n: 26, cs: .34, cell: 'croton', trunk: false }, { n: 8, cs: .55, tint: [.95, 1.05, .8] }),
+  hedgeY: species(broad, { r: 0 }, { h: 1.3, cy: .5, r: .95, ry: .75, n: 24, cs: .5, cell: 'yellow', trunk: false }, { n: 7, cs: .85 }),
+  bougain: species(broad, { r: 0 }, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 26, cs: .55, cell: 'pink', trunk: false }, { n: 7, cs: .9 }),
   creeper: species(broad, { r: 0 }, { h: 1.4, cy: .35, r: 1.45, ry: .75, n: 42, cs: .55, cell: 'creeper', trunk: false }, { n: 10, cs: .95 }),
-  areca: species(palm, { r: .3, h: 2 }, { h: .5, r0: .06, n: 13, l: 1.7, w: .32, cell: 'royal', droop: 1.3 }, { n: 8, w: .4 }),
-  banana: species(palm, { r: .22, h: 2.4 }, { h: 1.7, r0: .13, n: 9, l: 2.3, w: .42, cell: 'banana', droop: 1.5 }, { n: 6, w: .5 }),
+  areca: species(palm, { r: 0 }, { h: .5, r0: .06, n: 13, l: 1.7, w: .32, cell: 'royal', droop: 1.3 }, { n: 8, w: .4 }),
+  banana: species(palm, { r: 0 }, { h: 1.7, r0: .13, n: 9, l: 2.3, w: .42, cell: 'banana', droop: 1.5 }, { n: 6, w: .5 }),
   tuft: { r: 0, near: s => ({ leaf: tuftGeo(s, 0), wood: null }), far: s => ({ leaf: tuftGeo(s, 1), wood: null }) },
 };
 const RANGE = { broad: 62, tall: 62, coco: 58, shrub: 34, royal: 60, young: 60, topiary: 40, hedgeY: 34, bougain: 34, creeper: 45, areca: 30, banana: 40, tuft: 46 };

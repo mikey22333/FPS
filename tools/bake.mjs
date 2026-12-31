@@ -25,7 +25,8 @@ if (job === 'nav') {
   const dl = new Uint8Array(nk * 2); let pz = 0; for (let a = 0; a < nk; a++) { const d = (zo[a] - pz) & 65535; pz = zo[a]; dl[a] = d & 255; dl[a + nk] = d >> 8; }
   const hd = Buffer.alloc(24); hd.writeFloatLE(x0, 0); hd.writeFloatLE(y0, 4); hd.writeFloatLE(C, 8); hd.writeInt32LE(w, 12); hd.writeInt32LE(h, 16); hd.writeInt32LE(nk, 20); const gz_ = zlib.gzipSync(Buffer.concat([hd, Buffer.from(co), Buffer.from(dl), Buffer.from(mk)]), { level: 9 }); fs.writeFileSync(A + 'nav.bin.gz', gz_); say('nav.bin.gz', gz_.length);
   // picture: top layer and lowest layer
-  const pic = Buffer.alloc(w * h * 3); o = 0; for (let c = 0; c < w * h; c++) { const k = co[c], p = ((h - 1 - (c / w | 0)) * w + c % w) * 3; if (k) { const g = gz(x0 + (c % w + .5) * C, y0 + ((c / w | 0) + .5) * C), hi = zo[o + k - 1] / 100, above = hi - g; pic[p] = above > .8 ? 255 : 60; pic[p + 1] = above > .8 ? 90 + Math.min(160, above * 9) : 150; pic[p + 2] = k > 1 ? 255 : 70; } o += k; } fs.writeFileSync('/tmp/nav.ppm', Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), pic]));
+  const pic = Buffer.alloc(w * h * 3); o = 0; for (let c = 0; c < w * h; c++) { const k = co[c], p = ((h - 1 - (c / w | 0)) * w + c % w) * 3; if (k) { const g = gz(x0 + (c % w + .5) * C, y0 + ((c / w | 0) + .5) * C), hi = zo[o + k - 1] / 100, above = hi - g; pic[p] = above > .8 ? 255 : 60; pic[p + 1] = above > .8 ? 90 + Math.min(160, above * 9) : 150; pic[p + 2] = k > 1 ? 255 : 70; } o += k; }
+  fs.writeFileSync(path.join(os.tmpdir(), 'nav.ppm'), Buffer.concat([Buffer.from(`P6 ${w} ${h} 255\n`), pic]));
 }
 const HAL = (n) => Array.from({ length: n }, (_, i) => { const u = (i + .5) / n, a = i * 2.399963, r = Math.sqrt(u); return [r * Math.cos(a), r * Math.sin(a), Math.sqrt(1 - u)]; });
 function occl(B, px, py, pz, nx, ny, nz, H, rot, max, ray) { // three.js space; returns 0..1 openness, near hits count more

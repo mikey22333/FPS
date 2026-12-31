@@ -3,8 +3,11 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { FLORA, uv } from '../src/flora.js';
 import { InstanceBatch } from '../src/instances.js';
+import { HT, RAD, STEP } from '../src/player.js';
 import { MOODS, Sky } from '../src/sky.js';
+import { Solid } from '../src/solid.js';
 import { wind } from '../src/wind.js';
+import { collisionSoup } from '../src/world.js';
 
 const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()); // [-1,1] on each axis
 
@@ -80,6 +83,22 @@ test('the breeze follows the sky clock, pauses and gives way to the Monsoon stor
     const paused = wind.drift.value;
     sky.tick(t);
     assert.equal(wind.drift.value, paused);
+  }
+});
+
+test('only tree trunks block player movement and rays through vegetation', () => {
+  const trees = new Set(['broad', 'tall', 'young', 'coco', 'royal']);
+  const row = Object.keys(FLORA).map((k, i) => ({ k, x: 0, y: i * 5, z: 0, r: 0, s: 1.25 }));
+  const solid = new Solid(collisionSoup({ cp: [], ci: [], ct: [] }, row));
+  const feet = new THREE.Vector3(), push = new THREE.Vector3(), east = new THREE.Vector3(1, 0, 0);
+  for (const { k, y } of row) {
+    feet.set(-2, STEP, -y);
+    for (let i = 0; i < 80; i++) {
+      feet.x += .05;
+      solid.capsule(feet, RAD, HT - STEP, push);
+    }
+    assert.ok(trees.has(k) ? feet.x < 0 : feet.x > 1.99, `${k}: stopped at x=${feet.x}`);
+    assert.equal(solid.bvhHit(new THREE.Vector3(-2, .8, -y), east, 4), trees.has(k), k);
   }
 });
 
