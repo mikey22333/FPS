@@ -11,14 +11,13 @@
 import * as THREE from 'three';
 import { FFA, STAND_EYE } from '../shared/config.js';
 import { MSG, F, encodeShot } from '../shared/protocol.js';
-import { ARMS, ORDER } from '../shared/arms.js';
+import { ARMS, ORDER, damageAt, shotRange } from '../shared/arms.js';
 import { K } from '../src/scale.js';
 import { RAD, HT, HC } from '../src/player.js';
 
 const D = Math.PI / 180;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
-const RANGE = 420 * K;              // same reach the client's fire() traces (420 * K metres)
 const HEAD_R = .14 * K;             // head sphere radius: centre sits exactly at eye height
 const ORIGIN_H = 1.5;               // fire origin may not sit farther than this from the state
 const ORIGIN_V = 2.5;               // (vertical allowance covers fast falls between packets)
@@ -258,7 +257,7 @@ export class Combat {
     const tally = new Map();
     if (!targets.length && !this.solid) return tally;
     const solid = this.solid;
-    const n = w.pel || 1;
+    const n = w.pel || 1, range = shotRange(w);
     let shownHits = 0;
     for (let i = 0; i < n; i++) {
       // per-pellet cone (the client's first pellet is a tight centre shot)
@@ -271,8 +270,8 @@ export class Combat {
       let dz = fz + (rz * Math.cos(a) + uz * Math.sin(a)) * q;
       const dl = Math.hypot(dx, dy, dz) || 1; dx /= dl; dy /= dl; dz /= dl;
       // wall occlusion against the shared collision BVH — mandatory before any hit counts
-      let lim = RANGE;
-      if (solid) { _ov.set(ox, oy, oz); _dv.set(dx, dy, dz); const h = solid.ray(_ov, _dv, RANGE); if (h) lim = h.t; }
+      let lim = range;
+      if (solid) { _ov.set(ox, oy, oz); _dv.set(dx, dy, dz); const h = solid.ray(_ov, _dv, range); if (h) lim = Math.min(range, h.t); }
       let left = w.pen || 1, prevT = -1;
       const skip = new Set();
       while (left-- > 0) {
@@ -281,8 +280,7 @@ export class Combat {
         skip.add(hit.target.id);
         if (hit.t <= prevT) break;                         // penetration never doubles back
         prevT = hit.t;
-        const k = hit.t < w.fall[0] * K ? 1 : lerp(1, w.fall[2], clamp((hit.t - w.fall[0] * K) / ((w.fall[1] - w.fall[0]) * K), 0, 1));
-        const dmg = w.dmg * k * (hit.head ? FFA.hsMult : 1);
+        const dmg = damageAt(w, hit.t) * (hit.head ? FFA.hsMult : 1);
         const acc = tally.get(hit.target) || { dmg: 0, head: false, dist: hit.t };
         acc.dmg += dmg; acc.head ||= hit.head; acc.dist = Math.min(acc.dist, hit.t);
         tally.set(hit.target, acc);

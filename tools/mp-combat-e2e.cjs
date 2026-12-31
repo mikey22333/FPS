@@ -5,8 +5,8 @@
 //
 //   Phase 1  two browsers (Alpha, Bravo) play an FFA match. Checks: combat HUD (health, ammo,
 //            objective clock/K-D), a miss leaves no hit marker, a body hit only after the
-//            server's SHOT frame (25 dmg, HUD 75, ammo 29), a rapid triple-fire that the
-//            server trims to one round and resyncs the magazine, a headshot kill (38 dmg),
+//            server's SHOT frame (28 dmg, HUD 72, ammo 28), a rapid triple-fire that the
+//            server trims to one round and resyncs the magazine, a headshot kill (42 dmg),
 //            kill feed on both screens, death UI + respawn countdown, 3 s respawn with full
 //            health/ammo at a valid spawn, spawn protection refusing a shot (ammo resynced),
 //            the dead client sending no FIRE frame, then the reverse kill on the other
@@ -346,7 +346,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     const s1 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),m:G.arms.am.carbine.m,gun:G.hud.e.gun.querySelector('.m').textContent,rej:window.__rej.slice(),tx:window.__tx.fire})`));
     const b1 = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,taken:G.taken,hurtT:+G.hud.hurtT.toFixed(2),hits:window.__hits.length})`));
     check('body hit: hit marker shown only after the server SHOT frame', s1.hits.length === 1 && s1.hits[0] === 0 && s1.hm[0] === '' && dot1 > 0.9999, `dot=${dot1} hits=${JSON.stringify(s1.hits)}`);
-    check('body hit: server dealt 25 (Bravo hp 100 -> 75, HUD 75, G.taken 25)', b1.hp === 75 && b1.hpTxt === '75' && b1.taken === 25 && b1.hits === 0, JSON.stringify(b1));
+    check('body hit: server dealt 28 (Bravo hp 100 -> 72, HUD 72, G.taken 28)', b1.hp === 72 && b1.hpTxt === '72' && b1.taken === 28 && b1.hits === 0, JSON.stringify(b1));
     check('body hit: magazine 29 -> 28 on the HUD (miss + hit = two rounds)', s1.m === 28 && s1.gun === '28150' && s1.tx === 2, `m=${s1.m} gun=${s1.gun}`);
 
     // ---------- rapid triple fire: the server accepts one round, rejects two, resyncs ammo ----------
@@ -358,18 +358,18 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     const b2 = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent})`));
     check('rapid triple fire: server accepted 1 round, rejected the rest as rate', s2.tx === 5 && s2.rej.filter(x => x === 'rate').length >= 1 && s2.hits.length === 2, `tx=${s2.tx} rej=${JSON.stringify(s2.rej)} hits=${JSON.stringify(s2.hits)}`);
     check('rapid triple fire: ammo resynced from the server (28 -> 27, not 26)', s2.m === 27 && s2.gun === '27150', `m=${s2.m} gun=${s2.gun}`);
-    check('rapid triple fire: only one extra hit landed (Bravo 75 -> 50)', b2.hp === 50 && b2.hpTxt === '50', JSON.stringify(b2));
+    check('rapid triple fire: only one extra hit landed (Bravo 72 -> 44)', b2.hp === 44 && b2.hpTxt === '44', JSON.stringify(b2));
     check('rejected shots do not produce remote flashes', await B.ev(`__flashes.length === 3`));
 
-    // ---------- shot 3: body hit (50 -> 25) ----------
+    // ---------- shot 3: body hit (44 -> 16) ----------
     await sleep(450);
     const dot3 = await fireAt(A, chest);
     await A.until(`window.__hits.length >= 3`, 2000, 35);
     await sleep(200);
     const b3 = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,taken:G.taken})`));
-    check('third body hit: Bravo 50 -> 25, G.taken 75', b3.hp === 25 && b3.hpTxt === '25' && b3.taken === 75 && dot3 > 0.9999, JSON.stringify(b3));
+    check('third body hit: Bravo 44 -> 16, G.taken 84', b3.hp === 16 && b3.hpTxt === '16' && b3.taken === 84 && dot3 > 0.9999, JSON.stringify(b3));
 
-    // ---------- shot 4: headshot kill (25 - 38 -> 0) ----------
+    // ---------- shot 4: headshot kill (16 - 42 -> 0) ----------
     await sleep(1300);   // let heat / recoil fully decay so the cone fits inside the head sphere
     const dot4 = await fireAt(A, head);
     await A.until(`window.__hits.length >= 4`, 2000, 35);
@@ -435,7 +435,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
       await sleep(180);
       hpAfter.push(JSON.parse(await A.ev(`JSON.stringify({hp:G.pl.hp,txt:G.hud.e.hp.children[0].textContent,taken:G.taken})`)));
     }
-    check('Bravo damages Alpha: server hp 75 -> 50 -> 25 and Alpha HUD follows', hpAfter[0].hp === 75 && hpAfter[0].txt === '75' && hpAfter[1].hp === 50 && hpAfter[1].txt === '50' && hpAfter[2].hp === 25 && hpAfter[2].txt === '25' && hpAfter[2].taken === 75, hpAfter.map(h => h.hp + '/' + h.txt + '/t' + h.taken).join(' '));
+    check('Bravo damages Alpha: server hp 72 -> 44 -> 16 and Alpha HUD follows', [72,44,16].every((hp,i) => hpAfter[i].hp === hp && hpAfter[i].txt === String(hp)) && hpAfter[2].taken === 84, hpAfter.map(h => h.hp + '/' + h.txt + '/t' + h.taken).join(' '));
     check('Alpha sees three incoming rounds from Bravo', await A.ev(`__flashes.length === 3 && __paths.length === 3 && __paths.every(p=>p.to < .8)`));
     await sleep(1300);
     await fireAt(B, aHead);

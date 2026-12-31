@@ -199,8 +199,8 @@ async function main() {
     until(() => c.of(MSG.KILL, m => m.k === c.id && m.v === d.id)[0], 9000, 'room2 kill'),
   ]);
   const dmgB = b.of(MSG.DMG), dmgD = d.of(MSG.DMG);
-  check('room 1: A killed B with 4 server-confirmed carbine hits', ka.w === 0 && dmgB.length === 3 && dmgB.every(m => m.d === 25) && dmgB.map(m => m.hp).join(',') === '75,50,25', 'dmg=' + dmgB.map(m => m.d + '->' + m.hp).join(' '));
-  check('room 2: C killed D independently', kc.w === 0 && dmgD.length === 3 && dmgD.every(m => m.d === 25), 'dmg=' + dmgD.map(m => m.d + '->' + m.hp).join(' '));
+  check('room 1: A killed B with 4 server-confirmed carbine hits', ka.w === 0 && dmgB.length === 3 && dmgB.every(m => m.d === 28) && dmgB.map(m => m.hp).join(',') === '72,44,16', 'dmg=' + dmgB.map(m => m.d + '->' + m.hp).join(' '));
+  check('room 2: C killed D independently', kc.w === 0 && dmgD.length === 3 && dmgD.every(m => m.d === 28), 'dmg=' + dmgD.map(m => m.d + '->' + m.hp).join(' '));
   // isolation: nobody in either room ever saw the other room's combat traffic
   const ids1 = new Set([a.id, b.id]), ids2 = new Set([c.id, d.id]);
   const leak = [];

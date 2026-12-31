@@ -6,15 +6,32 @@ import { SCALE, K } from './scale.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const STEP = .46, RAD = .33 * K, HT = 1.78 * K, HC = 1.12 * K, BOUND = [-108, 212, -202, 202]; // x0 x1 (map) y0 y1; STEP stays in world metres so fixed stair risers stay climbable
 const _o = V(), _t = V(), RING = [[0, 0], [.2 * K, 0], [-.2 * K, 0], [0, .2 * K], [0, -.2 * K]];
+const RECOVERY = 16; // critically damped spring, peak at 1/16 s
 export class Player {
   constructor(solid) { this.S = solid; this.p = V(); this.v = V(); this.yaw = 0; this.pitch = 0; this.h = HT; this.eye = 1.64 * K; this.on = true; this.lift = 0; this.crouch = false; this.sprint = false; this.slide = 0; this.sdir = V(); this.air = 0; this.dip = 0; this.dipv = 0; this.ph = 0; this.sp = 0; this.code = 7; this.fallY = 0; this.reset(); }
   reset() { this.hp = 100; this.armor = 0; this.dead = false; this.hurtT = 9; this.shake = 0; this.rec = V(); this.recv = V(); this.v.set(0, 0, 0); this.slide = 0; this.crouch = false; this.h = HT; this.roll = 0; this.tumble = 0; this.coy = 0; this.jb = 0; }
-  put(x, y, z, yaw) { this.p.set(x, y, z); const f = this.floor(x, y + .3 * K, z, 4 * K); this.p.y = f.y; this.v.set(0, 0, 0); if (yaw !== undefined) this.yaw = yaw; this.pitch = 0; this.on = true; this.lift = 0; this.fallY = this.p.y; }
+  put(x, y, z, yaw) { this.p.set(x, y, z); const f = this.floor(x, y + .3 * K, z, 4 * K); this.p.y = f.y; this.v.set(0, 0, 0); if (yaw !== undefined) this.yaw = yaw; this.pitch = 0; this.rec.setScalar(0); this.recv.setScalar(0); this.on = true; this.lift = 0; this.fallY = this.p.y; }
+  kick(up, side, climb) {
+    // Convert peak angles to spring velocities. Only climb changes the underlying aim.
+    this.recv.x += up * RECOVERY * Math.E;
+    this.recv.y += side * RECOVERY * Math.E;
+    this.pitch = clamp(this.pitch + climb, -1.5, 1.5);
+  }
+  recover(dt) {
+    const r = this.rec, v = this.recv;
+    if (!r.x && !r.y && !v.x && !v.y) return;
+    // Exact step of x(t) = (x0 + (v0 + k*x0)*t) * exp(-k*t), independent of FPS.
+    const decay = Math.exp(-RECOVERY * dt);
+    const x = (v.x + RECOVERY * r.x) * dt, y = (v.y + RECOVERY * r.y) * dt;
+    r.x = (r.x + x) * decay; r.y = (r.y + y) * decay;
+    v.x = (v.x - RECOVERY * x) * decay; v.y = (v.y - RECOVERY * y) * decay;
+    if (r.lengthSq() + v.lengthSq() < 1e-12) { r.setScalar(0); v.setScalar(0); }
+  }
   floor(x, y, z, down) { let b = null; for (const [a, c] of RING) { const f = this.S.floor(x + a, y, z + c, down); if (!b || f.y > b.y + (a || c ? .012 * K : 0)) b = f; } return b; }
   // i: {f, s (move axes -1..1), jump, crouch, sprint, ads, slow}
   update(dt, i) {
     const n = Math.max(1, Math.ceil(dt / .0125)); for (let k = 0; k < n; k++) this.sub(dt / n, i); const c = this; c.lift += (0 - c.lift) * (1 - Math.exp(-dt * 13)); if (Math.abs(c.lift) < .001 * K) c.lift = 0;
-    c.dipv += (-c.dip * 190 - c.dipv * 21) * dt; c.dip += c.dipv * dt; const eh = (c.dead ? .35 * K : c.h - .14 * K); c.eye += (eh - c.eye) * (1 - Math.exp(-dt * (c.dead ? 4 : 13))); c.shake = Math.max(0, c.shake - dt * 2.4 * (c.shake + .15)); const s = c.recv; s.x += (-c.rec.x * 160 - s.x * 21) * dt; s.y += (-c.rec.y * 160 - s.y * 21) * dt; c.rec.x += s.x * dt; c.rec.y += s.y * dt; c.hurtT += dt;
+    c.dipv += (-c.dip * 190 - c.dipv * 21) * dt; c.dip += c.dipv * dt; const eh = (c.dead ? .35 * K : c.h - .14 * K); c.eye += (eh - c.eye) * (1 - Math.exp(-dt * (c.dead ? 4 : 13))); c.shake = Math.max(0, c.shake - dt * 2.4 * (c.shake + .15)); c.recover(dt); c.hurtT += dt;
     const lat = (c.v.x * Math.cos(c.yaw) - c.v.z * Math.sin(c.yaw)) * SCALE; c.tumble = (c.tumble || 0) * Math.exp(-dt * .9); c.roll += (clamp(-lat * .0022, -.016, .016) + (c.slide > 0 ? -.05 : 0) + (c.dead ? .5 : 0) + (c.tumble || 0) - c.roll) * (1 - Math.exp(-dt * 7));
   }
   sub(dt, i) {

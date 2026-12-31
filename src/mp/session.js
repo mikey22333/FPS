@@ -341,6 +341,7 @@ export class MpSession {
     const G = this.G, p = G.pl, A = G.arms;
     this.dead = false; this.respawnAt = 0;
     if (p) { p.dead = false; p.hp = m.hp; p.armor = 0; p.hurtT = 9; p.shake = 0; p.put(m.x, m.y + .1, m.z, m.yaw); }
+    if (A) A.heat = A.kr = A.kz = 0;
     if (A && A.st === 'reload') { A.st = 'idle'; A.t = 0; A.rest(); }
     G.hud?.say('Respawned', 'spawn protection active', 1.6);
   }

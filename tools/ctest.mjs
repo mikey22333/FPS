@@ -92,31 +92,31 @@ const shoot = (mgr, conn, over = {}) => mgr.fire(conn, frame(mgr, conn, over));
 // ---------------------------------------------------------------------------
 // weapon damage and balance (the four shared arms, headshots, falloff, pellets)
 // ---------------------------------------------------------------------------
-test('carbine body shot: 25 damage, ammo decremented, SHOT + DMG confirmed by the server', async () => {
+test('carbine body shot: 28 damage, ammo decremented, SHOT + DMG confirmed by the server', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
   shoot(mgr, A, bodyAim(A.player, B.player));
-  assert.equal(B.player.hp, FFA.health - 25);
+  assert.equal(B.player.hp, FFA.health - 28);
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1);
-  assert.equal(B.last(MSG.DMG).d, 25);
+  assert.equal(B.last(MSG.DMG).d, 28);
   const shot = decodeShot(A.bin()[0]);
   assert.equal(shot.src, A.player.id);
   assert.equal(shot.hits.length, 1);
-  assert.equal(shot.hits[0].dmg, 25);
-  assert.equal(shot.hits[0].hp, 75);
+  assert.equal(shot.hits[0].dmg, 28);
+  assert.equal(shot.hits[0].hp, 72);
 });
 
-test('pistol body shot: 33 damage after a validated weapon switch', async () => {
+test('pistol body shot: 36 damage after a validated weapon switch', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
   mgr.setWeapon(A, 3);
   assert.equal(A.player.weapon, 3);
   shoot(mgr, A, bodyAim(A.player, B.player));
-  assert.equal(B.player.hp, FFA.health - 33);
+  assert.equal(B.player.hp, FFA.health - 36);
   assert.equal(A.player.ammo.pistol.m, ARMS.pistol.mag - 1);
 });
 
-test('shotgun at point blank: all 9 pellets land for 135 and a kill', async () => {
+test('shotgun at point blank: all 9 pellets land for 144 and a kill', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
   place(B.player, 2);
@@ -128,38 +128,39 @@ test('shotgun at point blank: all 9 pellets land for 135 and a kill', async () =
   assert.equal(kill.k, A.player.id);
   assert.equal(kill.v, B.player.id);
   assert.equal(kill.w, 1);
+  assert.equal(decodeShot(A.bin()[0]).hits[0].dmg, 144);
   assert.equal(A.player.ammo.shotgun.m, ARMS.shotgun.mag - 1);
 });
 
-test('sniper body shot: 165 damage is lethal', async () => {
+test('sniper body shot: 150 damage is lethal', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
   mgr.setWeapon(A, 2);
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.ok(B.player.dead);
   assert.equal(B.player.hp, 0);
+  assert.equal(decodeShot(A.bin()[0]).hits[0].dmg, 150);
 });
 
-test('headshot: carbine at eye line multiplies 25 by 1.5 (38) and flags the SHOT', async () => {
+test('headshot: carbine at eye line multiplies 28 by 1.5 (42) and flags the SHOT', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
   shoot(mgr, A, headAim(A.player, B.player));
-  assert.equal(B.player.hp, FFA.health - 38);
-  assert.equal(B.last(MSG.DMG).d, 38);
+  assert.equal(B.player.hp, FFA.health - 42);
+  assert.equal(B.last(MSG.DMG).d, 42);
   const shot = decodeShot(A.bin()[0]);
   assert.ok(shot.head, 'SHOT frame carries the headshot flag');
   assert.equal(shot.hits[0].head, true);
 });
 
-test('falloff: carbine at 60 m deals 17 instead of 25 (fall window scaled by K: 25.3-66.7 m)', async () => {
+test('falloff: a carbine shot at a target 60 world units away deals 21 damage', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
   place(B.player, 60);
   shoot(mgr, A, bodyAim(A.player, B.player));
-  // k = lerp(1, .62, (60 - 38*K) / ((100 - 38)*K)) = .681 -> round(25 * .681) = 17,
-  // the identical formula src/weapons.js fire() uses against the same shared balance.
-  assert.equal(B.player.hp, FFA.health - 17);
-  assert.equal(B.last(MSG.DMG).d, 17);
+  // The capsule begins just short of 90 player metres, so 28 - (89.7 - 40) * .15 rounds to 21.
+  assert.equal(B.player.hp, FFA.health - 21);
+  assert.equal(B.last(MSG.DMG).d, 21);
 });
 
 test('shotgun tube reload: one shell per rl tick, never a full refill', async () => {
@@ -200,7 +201,7 @@ test('fire-rate: a second shot inside the rpm cooldown is rejected and costs no 
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.equal(A.last(MSG.REJECT).why, 'rate');
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'only one round spent');
-  assert.equal(B.player.hp, FFA.health - 25, 'only one hit landed');
+  assert.equal(B.player.hp, FFA.health - 28, 'only one hit landed');
 });
 
 test('empty magazine: the server owns ammo and refuses the shot', async () => {
@@ -226,7 +227,7 @@ test('reload: blocked while the magazine reload runs, refilled only after w.rl s
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag, 'magazine refilled after rl');
   assert.equal(A.player.ammo.carbine.r, ARMS.carbine.res - 1);
   assert.ok(A.last(MSG.AMMO), 'client told about the new magazine');
-  assert.equal(B.player.hp, FFA.health - 25, 'the blocked shot did not hit');
+  assert.equal(B.player.hp, FFA.health - 28, 'the blocked shot did not hit');
 });
 
 test('invalid weapon: unknown index, unselected weapon and bad switch are all rejected', async () => {
@@ -344,17 +345,19 @@ test('crouch hitbox: the head zone drops with the pose', async () => {
   assert.equal(B.player.hp, FFA.health);
   clock.t += 100;
   shoot(mgr, A, headAim(A.player, B.player));     // crouched head height: headshot
-  assert.equal(B.player.hp, FFA.health - 38);
+  assert.equal(B.player.hp, FFA.health - 42);
 });
 
-test('sniper penetration: one round passes through the first player into the second', async () => {
-  const { mgr, conns } = await match(3);
-  const [A, B, C] = conns;
-  place(C.player, 7);
+test('sniper penetration: one round hits two heads and stops before the third', async () => {
+  const { mgr, conns } = await match(4);
+  const [A, B, C, D] = conns;
+  place(C.player, 7); place(D.player, 10);
   mgr.setWeapon(A, 2);
   shoot(mgr, A, { dx: dirs().far.x, dy: 0, dz: dirs().far.z });   // eye line hits both heads
   assert.ok(B.player.dead && C.player.dead, 'both lined-up players die');
-  assert.equal(decodeShot(A.bin()[0]).hits.length, 2);
+  assert.deepEqual(decodeShot(A.bin()[0]).hits.map(h => [h.id, h.dmg, h.head]),
+    [[B.player.id, 225, true], [C.player.id, 225, true]]);
+  assert.equal(D.player.hp, FFA.health);
   assert.equal(room_kills(A), 2);
   function room_kills(c) { return c.json(MSG.KILL).length; }
 });
@@ -373,11 +376,11 @@ test('lag compensation: only the echoed snapshot tick counts, clamped and bounde
   assert.equal(A.last(MSG.REJECT).why, 'lag');
   shoot(mgr, A, { ...aim, tick: 497 });            // 150 ms old: inside the window, accepted
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1);
-  assert.equal(B.player.hp, FFA.health - 25);
+  assert.equal(B.player.hp, FFA.health - 28);
   clock.t += 100;                                 // past the carbine's 87 ms cooldown
   shoot(mgr, A, { ...aim, tick: 496 });            // 200 ms: clamped to the max rewind, accepted
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 2);
-  assert.equal(B.player.hp, FFA.health - 50);
+  assert.equal(B.player.hp, FFA.health - 56);
 });
 
 test('duplicate shots: a replayed fire sequence is dropped silently', async () => {
@@ -388,7 +391,7 @@ test('duplicate shots: a replayed fire sequence is dropped silently', async () =
   mgr.fire(A, f);
   mgr.fire(A, { ...f, seq: f.seq - 1 });           // out-of-order replay
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1, 'one round spent');
-  assert.equal(B.player.hp, FFA.health - 25, 'one hit applied');
+  assert.equal(B.player.hp, FFA.health - 28, 'one hit applied');
   assert.equal(A.bin().length, 1, 'one confirmed SHOT frame');
 });
 
@@ -409,7 +412,7 @@ test('kill attribution: scores, kill feed fields and no damage to a corpse', asy
   const { mgr, conns, clock } = await match();
   const [A, B] = conns;
   mgr.setWeapon(A, 2);
-  shoot(mgr, A, bodyAim(A.player, B.player));      // 165: lethal
+  shoot(mgr, A, bodyAim(A.player, B.player));      // 150: lethal
   const kill = B.last(MSG.KILL);
   assert.equal(kill.k, A.player.id);
   assert.equal(kill.v, B.player.id);
@@ -519,14 +522,14 @@ test('room isolation: shots, kills and scores never cross between two live rooms
   place(A.player, 0); place(B.player, 5);
   place(C.player, 0); place(D.player, 5);          // identical coordinates on purpose
   shoot(mgr, A, bodyAim(A.player, B.player));
-  assert.equal(B.player.hp, FFA.health - 25, 'room 1 victim hit');
+  assert.equal(B.player.hp, FFA.health - 28, 'room 1 victim hit');
   assert.equal(D.player.hp, FFA.health, 'the same coordinates in room 2 were untouched');
   assert.equal(C.player.hp, FFA.health);
   assert.equal(r2.combat.scores.size, 2);
   assert.equal([...r2.combat.scores.values()].reduce((n, s) => n + s.k + s.d, 0), 0, 'no scores leaked');
   assert.equal(r2.state, 'playing', 'room 2 still running');
   shoot(mgr, C, bodyAim(C.player, D.player));      // room 2 fights back normally
-  assert.equal(D.player.hp, FFA.health - 25);
+  assert.equal(D.player.hp, FFA.health - 28);
   assert.equal(r1.combat.over, false);
 });
 
@@ -581,10 +584,10 @@ test('live combat: rifle hit, reload rejection, sniper kill and timed respawn ov
     const shot = await until(() => A.msgs.find(m => m.bin && m.d[0] === 0x31));
     const ds = decodeShot(shot.d);
     assert.equal(ds.hits.length, 1);
-    assert.equal(ds.hits[0].dmg, 25);
-    assert.equal(ds.hits[0].hp, 75);
+    assert.equal(ds.hits[0].dmg, 28);
+    assert.equal(ds.hits[0].hp, 72);
     const dmg = await until(() => j(B, 'dmg'));
-    assert.equal(dmg.d.d, 25);
+    assert.equal(dmg.d.d, 28);
     assert.equal(dmg.d.from, pa.id);
 
     // JSON reload starts, firing during it is rejected by the server
@@ -642,7 +645,7 @@ test('live isolation: two rooms fight at identical coordinates without crossing'
     A.ws.send(encodeFire(liveFrame(pa, bodyAim(pa, pb))));
     await until(() => j(B, 'dmg'));
     await wait(150);
-    assert.equal(pb.hp, FFA.health - 25, 'room 1 took the hit');
+    assert.equal(pb.hp, FFA.health - 28, 'room 1 took the hit');
     assert.equal(pd.hp, FFA.health, 'room 2 occupant at the same spot untouched');
     assert.equal(D.msgs.filter(m => m.bin && m.d[0] === 0x31).length, 0, 'no stray shot frames');
     assert.equal(D.msgs.filter(m => !m.bin && (m.d.t === 'dmg' || m.d.t === 'kill')).length, 0);
@@ -651,7 +654,7 @@ test('live isolation: two rooms fight at identical coordinates without crossing'
     // room 2 still fights normally
     C.ws.send(encodeFire(liveFrame(pc, bodyAim(pc, pd))));
     await until(() => j(D, 'dmg'));
-    assert.equal(pd.hp, FFA.health - 25);
+    assert.equal(pd.hp, FFA.health - 28);
     for (const c of [A, B, C, D]) c.ws.close();
   } finally { await srv.close(); }
 });

@@ -8,7 +8,7 @@
     "dev": "node tools/build-dev.mjs",
     "start": "node tools/serve.mjs",
     "mp": "node server/index.js",
-    "test": "node tools/ptest.mjs && node tools/aitest.mjs && node --test tools/instances.test.mjs tools/mptest.mjs && node --test tools/ctest.mjs && node --test tools/reliability.mjs && node --test tools/avatar.test.mjs",
+    "test": "node tools/ptest.mjs && node tools/aitest.mjs && node --test tools/instances.test.mjs tools/mptest.mjs tools/weapons.test.mjs && node --test tools/ctest.mjs && node --test tools/reliability.mjs && node --test tools/avatar.test.mjs",
     "test:clients": "node tools/mp-clients.mjs",
     "test:online": "node tools/mp-online.mjs",
     "test:sim": "node tools/mp-sim.mjs",

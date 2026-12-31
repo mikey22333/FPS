@@ -6,6 +6,7 @@ import { PlayerAvatar } from '../avatar.js';
 import { MP, FFA, STAND_EYE } from '../../shared/config.js';
 import { F } from '../../shared/protocol.js';
 import { ARMS, ORDER } from '../weapons.js';
+import { shotRange } from '../../shared/arms.js';
 import { K } from '../scale.js';
 
 const BASE_MS = 38, MAX_MS = 82, LEAD_MS = 32;
@@ -117,8 +118,9 @@ export class Remotes {
     if (!solid.see(eye, start)) start.copy(eye);
     fx.remoteFlash(start, dir, ARMS[key].flash);
     // Older servers send only a direction and a coarse hit distance.
+    const range = shotRange(ARMS[key]);
     const ends = s.ends?.length ? s.ends : [eye.clone().addScaledVector(dir,
-      s.hits.length ? Math.max(...s.hits.map(h => h.dist)) : 420 * K)];
+      s.hits.length ? Math.min(range, Math.max(...s.hits.map(h => h.dist))) : range)];
     for (const end of ends) {
       const path = new THREE.Vector3().subVectors(end, start), distance = path.length();
       if (distance < .02 || path.dot(dir) <= 0) continue;

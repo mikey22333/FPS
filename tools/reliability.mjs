@@ -184,7 +184,7 @@ async function lane(port, mgr, rtt) {
     await wait(640);
     const moving = await fire(0);
     assert.equal(moving.hits[0]?.id, first.id, `moving target at ${rtt} ms`);
-    assert.equal(first.hp, 75);
+    assert.equal(first.hp, 72);
   } finally { clearInterval(motion); }
   const setup = async (near, far) => {
     reset(first, near); reset(second, far); a.messages.length = 0; remotes.buf.length = 0;
@@ -193,12 +193,12 @@ async function lane(port, mgr, rtt) {
   for (let i = 0; i < 3; i++) {
     await setup(2, 8);
     const shot = await fire(1);
-    assert.deepEqual(shot.hits.map(h => [h.id, h.dmg, h.hp]), [[first.id,135,0]]);
+    assert.deepEqual(shot.hits.map(h => [h.id, h.dmg, h.hp]), [[first.id,144,0]]);
     assert.equal(second.hp, 100); await wait(850);
   }
   await setup(6, 9);
   const sniper = await fire(2);
-  assert.deepEqual(sniper.hits.map(h => [h.id,h.dmg,h.hp]), [[first.id,165,0],[second.id,165,0]]);
+  assert.deepEqual(sniper.hits.map(h => [h.id,h.dmg,h.hp]), [[first.id,150,0],[second.id,150,0]]);
   await wait(1350); await setup(6, 9); await wait(200);
   assert.equal((await fire(2, true)).why, 'lag'); assert.equal(first.hp, 100);
   assert.equal(shooter.ammo.sniper.m, 4); assert.equal(shooter.ammo.shotgun.m, 4);

@@ -127,15 +127,17 @@ try {
   try {
     await wait(1100);
     for (let i=0; i<3; i++) {
-      const hits = await fire(0,moving); assert.equal(hits[0]?.id, moving.id); assert.equal(hits[0].dmg,25); await wait(350);
+      const hits = await fire(0,moving); assert.equal(hits[0]?.id, moving.id); assert.equal(hits[0].dmg,28); await wait(350);
     }
   } finally { clearInterval(strafe); moving.vx = 0; }
+  const pistol = await fire(3,peers[6]);
+  assert.deepEqual(pistol.map(h=>[h.id,h.dmg,h.hp]), [[peers[6].id,36,64]]); await wait(350);
   for (const p of peers.slice(1,4)) {
     p.retired=true; const hits = await fire(1,p);
-    assert.deepEqual(hits.map(h=>[h.id,h.dmg]), [[p.id,135]]); await wait(900);
+    assert.deepEqual(hits.map(h=>[h.id,h.dmg]), [[p.id,144]]); await wait(900);
   }
   const hits = await fire(2,peers[4]);
-  assert.deepEqual(hits.map(h=>[h.id,h.dmg]), peers.slice(4,6).map(p=>[p.id,165]));
+  assert.deepEqual(hits.map(h=>[h.id,h.dmg]), peers.slice(4,6).map(p=>[p.id,150]));
   // Move the last peer towards a stationary player, then try to cross it in a single step.
   const [blocker, runner] = peers.slice(-2);
   runner.target.z = blocker.target.z - 0.6;

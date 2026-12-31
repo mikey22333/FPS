@@ -4,17 +4,17 @@ import * as GN from './guns.js';
 import { loadVandalVisual, loadSniperVisual, loadPistolVisual, loadShotgunVisual, loadArinArms } from './vandal-visual.js';
 import { partMaterial } from './geo.js';
 import { SCALE, K } from './scale.js';
-import { ARMS as BALANCE, ORDER } from '../shared/arms.js';
+import { ARMS as BALANCE, ORDER, damageAt, shotRange } from '../shared/arms.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), D = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, t) => { t = clamp((t - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }, bump = (a, b, c, t) => ss(a, b, t) * (1 - ss(b, c, t)), rnd = (a = 1) => (Math.random() - .5) * 2 * a;
 // Gameplay balance (damage, rpm, mags, spread, falloff) lives in shared/arms.js so the
 // multiplayer server validates shots against the exact same numbers; this table only adds
 // the client-only halves: view-model geometry, sounds, recoil, zoom and ADS timing.
-// spread in degrees (half angle), rec = [pitch, yaw, climb], fall = [start, end, factor]
+// Recoil in degrees: peak upward kick, maximum lateral kick and lasting climb per shot.
 export const ARMS = {
-  carbine: { ...BALANCE.carbine, make: GN.carbine, rec: [.0088, .0034, .0032], kz: .020, zoom: .72, at: .17, snd: ['carbine', 'carbine2'], v: .52, flash: 1, hp: [.088, -.122, -.30], case: 1 },
-  shotgun: { ...BALANCE.shotgun, make: GN.shotgun, rec: [.040, .009, .010], kz: .062, zoom: .82, at: .20, snd: ['shotgun'], v: .8, flash: 1.7, hp: [.090, -.118, -.33], az: -.17 },
-  sniper: { ...BALANCE.sniper, make: GN.sniper, rec: [.050, .010, .008], kz: .075, zoom: .20, at: .26, snd: ['sniper'], v: .85, flash: 1.6, hp: [.070, -.108, -.44] },
-  pistol: { ...BALANCE.pistol, make: GN.pistol, rec: [.014, .004, .003], kz: .030, zoom: .80, at: .13, snd: ['pistol'], v: .5, flash: .75, hp: [.056, -.064, -.47], az: -.46, hs: .86, case: 1 },
+  carbine: { ...BALANCE.carbine, make: GN.carbine, rec: { up: .55, side: .18, climb: .15 }, kz: .020, zoom: .72, at: .17, snd: ['carbine', 'carbine2'], v: .52, flash: 1, hp: [.088, -.122, -.30], case: 1 },
+  shotgun: { ...BALANCE.shotgun, make: GN.shotgun, rec: { up: 2.5, side: .52, climb: .68 }, kz: .062, zoom: .82, at: .20, snd: ['shotgun'], v: .8, flash: 1.7, hp: [.090, -.118, -.33], az: -.17 },
+  sniper: { ...BALANCE.sniper, make: GN.sniper, rec: { up: 3.05, side: .44, climb: .52 }, kz: .075, zoom: .20, at: .26, snd: ['sniper'], v: .85, flash: 1.6, hp: [.070, -.108, -.44] },
+  pistol: { ...BALANCE.pistol, make: GN.pistol, rec: { up: .95, side: .23, climb: .18 }, kz: .030, zoom: .80, at: .13, snd: ['pistol'], v: .5, flash: .75, hp: [.056, -.064, -.47], az: -.46, hs: .86, case: 1 },
 };
 export { ORDER };
 export class Arsenal {
@@ -39,7 +39,7 @@ export class Arsenal {
   env(sky, scene) { this.S.environment = scene.environment; this.S.environmentIntensity = scene.environmentIntensity; this.sun.color.copy(sky.sun.color); this.si = sky.sun.intensity; this.hemi.color.copy(sky.hemi.color); this.hemi.groundColor.copy(sky.hemi.groundColor); this.hemi.intensity = sky.hemi.intensity; this.sd = sky.dir; }
   useArms(src) { if (!this.G.fpBody) loadArinArms(this, src); }
   get w() { return ARMS[this.cur]; }
-  pick(k, now) { if (!this.own.has(k) || k === this.cur && this.st !== 'lower') return; const prev = this.cur; if (now || !this.cur) { if (this.cur) this.m[this.cur].o.visible = false; if (this.cur) this.last = this.cur; this.cur = k; this.m[k].o.visible = true; this.st = 'raise'; this.t = 0; this.want = null; this.rest(); } else { this.want = k; if (this.st !== 'lower') { this.st = 'lower'; this.t = 0; this.G.snd('swap', { v: .35 }); } } this.G.hud?.weapon(this); if (this.cur !== prev) this.G.mp?.onWeapon?.(ORDER.indexOf(this.cur)); }
+  pick(k, now) { if (!this.own.has(k) || k === this.cur && this.st !== 'lower') return; const prev = this.cur; if (now || !this.cur) { if (this.cur) this.m[this.cur].o.visible = false; if (this.cur) this.last = this.cur; this.cur = k; this.heat = this.kr = this.kz = 0; this.m[k].o.visible = true; this.st = 'raise'; this.t = 0; this.want = null; this.rest(); } else { this.want = k; if (this.st !== 'lower') { this.st = 'lower'; this.t = 0; this.G.snd('swap', { v: .35 }); } } this.G.hud?.weapon(this); if (this.cur !== prev) this.G.mp?.onWeapon?.(ORDER.indexOf(this.cur)); }
   rest() { const m = this.m[this.cur], hs = this.w.hs || 1; for (const n in m.mv) { m.mv[n].position.copy(m.mv[n].userData.p); m.mv[n].rotation.set(0, 0, 0); m.mv[n].visible = n !== 'shell'; } m.l.position.copy(m.L); m.r.position.copy(m.R); m.l.rotation.set(0, 0, 0); m.r.rotation.set(0, 0, 0); m.l.scale.setScalar(hs); m.r.scale.setScalar(hs); m.l.visible = true; }
   reload() { const w = this.w, a = this.am[this.cur]; if (this.st !== 'idle' && this.st !== 'fire' || a.m >= w.mag || a.r <= 0 || this.tN > 0) return; this.st = 'reload'; this.t = 0; this.ev = 0; this.rp = [0, 0, 0, 0, 0, 0]; this.G.hud?.weapon(this); this.G.mp?.onReload?.(ORDER.indexOf(this.cur)); }
   give(f = 1) { let any = false; for (const k of ORDER) { const w = ARMS[k], a = this.am[k], n = Math.min(w.max, a.r + Math.ceil(w.mag * f * (k === 'sniper' ? 1.6 : k === 'shotgun' ? 1.7 : 2))); if (n > a.r) any = true; a.r = n; } this.G.hud?.weapon(this); return any; }
@@ -48,17 +48,68 @@ export class Arsenal {
   fire() {
     const G = this.G, w = this.w, a = this.am[this.cur], p = G.pl, c = G.C; if (a.m <= 0) { G.snd('dry', { v: .5 }); this.cd = .25; if (a.r > 0) this.reload(); return; } a.m--; this.shots++; this.cd = 60 / w.rpm; this.st = 'fire'; this.t = 0; this.ev = 0; const sp = this.spread(), o = c.position.clone(), d = V(), f = V(0, 0, -1).applyQuaternion(c.quaternion), r = V(1, 0, 0).applyQuaternion(c.quaternion), u = V(0, 1, 0).applyQuaternion(c.quaternion), mz = o.clone().addScaledVector(f, K).addScaledVector(r, .15 * (1 - this.a) * K).addScaledVector(u, (-.13 * (1 - this.a) - .035 * this.a) * K); let any = 0, crit = 0, dead = 0; const tally = new Map();
     G.mp?.onFire?.(o, f, this.a, this.heat);
-    for (let i = 0; i < (w.pel || 1); i++) { this.dir(d, i ? sp : w.pel ? sp * .3 : sp); let left = w.pen || 1, s = 0, pt = o.clone(), max = 420 * K, skip = new Set(), end = null; const h = G.solid.ray(o, d, max); const lim = h ? h.t : max; while (left-- > 0) { const e = G.army.hitscan(o, d, lim, skip); if (!e) break; skip.add(e.e); const t = e.t, k = t < w.fall[0] * K ? 1 : lerp(1, w.fall[2], clamp((t - w.fall[0] * K) / ((w.fall[1] - w.fall[0]) * K), 0, 1)), at = o.clone().addScaledVector(d, t), q = tally.get(e.e) || { dmg: 0, crit: false, at, part: e.name, n: 0 }; q.dmg += w.dmg * k * e.f; q.crit ||= e.f > 1.5; q.n++; tally.set(e.e, q); any++; if (i < 5) G.fx.sparks(at, d.clone().negate(), e.f > 1.5 ? 10 : 6, e.name === 'core' ? [.5, .85, 1] : undefined); end = at; if (left > 0) end = null; } if (!end) { if (h) { end = o.clone().addScaledVector(d, h.t); G.fx.impact(end, h.n, h.code, G.soil(end)); if (i < 2) { const c = h.code; G.snd(c === 1 ? 'imetal' : c === 5 ? 'iglass' : c === 7 || c === 4 ? 'iearth' : 'iplaster', { v: .8, p: end, max: 70 }); if (c === 7 && i === 0) { const s = G.soil(end); G.fx.grass(end, h.n, 5); } } } else end = o.clone().addScaledVector(d, 260 * K); } if (!w.pel || i % 3 === 0) G.fx.tracer(mz, end, [1, .84, .55], (w.scope ? .035 : .018) * K, (w.scope ? 16 : 8) * K, (w.scope ? 520 : 330) * K); }
+    const range = shotRange(w);
+    for (let i = 0; i < (w.pel || 1); i++) {
+      this.dir(d, !i && w.pel ? sp * .3 : sp);
+      const skip = new Set(), h = G.solid.ray(o, d, range), lim = h ? Math.min(range, h.t) : range;
+      let left = w.pen || 1, end = null;
+      while (left-- > 0) {
+        const e = G.army.hitscan(o, d, lim, skip);
+        if (!e || e.t >= lim) break;
+        skip.add(e.e);
+        const at = o.clone().addScaledVector(d, e.t);
+        const q = tally.get(e.e) || { dmg: 0, crit: false, at, part: e.name };
+        q.dmg += damageAt(w, e.t) * e.f;
+        q.crit ||= e.f > 1.5;
+        tally.set(e.e, q); any++;
+        if (i < 5) G.fx.sparks(at, d.clone().negate(), e.f > 1.5 ? 10 : 6, e.name === 'core' ? [.5, .85, 1] : undefined);
+        if (!left) end = at;
+      }
+      if (!end) {
+        end = o.clone().addScaledVector(d, lim);
+        if (h && h.t < range) {
+          G.fx.impact(end, h.n, h.code, G.soil(end));
+          if (i < 2) {
+            const c = h.code;
+            G.snd(c === 1 ? 'imetal' : c === 5 ? 'iglass' : c === 7 || c === 4 ? 'iearth' : 'iplaster', { v: .8, p: end, max: 70 });
+            if (c === 7 && i === 0) G.fx.grass(end, h.n, 5);
+          }
+        }
+      }
+      if (!w.pel || i % 3 === 0) G.fx.tracer(mz, end, [1, .84, .55], (w.scope ? .035 : .018) * K, (w.scope ? 16 : 8) * K, (w.scope ? 520 : 330) * K);
+    }
     for (const [e, q] of tally) { this.hits++; if (q.crit) { crit = 1; this.heads++; } if (G.army.damage(e, q.dmg, { d, at: q.at, crit: q.crit, part: q.part, w: this.cur, push: (w.pel ? 5 : w.scope ? 6 : 2.2) * K })) dead = 1; } if (any) { G.hud.hit(dead ? 2 : crit ? 1 : 0); G.snd(dead ? 'kill' : crit ? 'crit' : 'hit', { v: dead ? .5 : .42, j: 0 }); }
     // feel: sound, flash, recoil, casing
-    G.snd(w.snd[this.shots % w.snd.length], { v: w.v, rev: w.scope || w.pel ? .55 : .3 }); const kk = lerp(1, .72, this.a) * (p.crouch ? .8 : 1); p.recv.x += w.rec[0] * 24 * kk; p.recv.y += rnd(w.rec[1]) * 24 * kk; p.pitch = clamp(p.pitch + w.rec[2] * kk, -1.5, 1.5); this.kz = Math.min(.12, this.kz + w.kz); this.kr += w.rec[0] * 2.2; this.heat = Math.min(2.4, this.heat + w.bloom); p.shake = Math.min(1, p.shake + (w.pel || w.scope ? .28 : .07)); const m = this.m[this.cur], F = m.g.muzzle; this.mf.position.set(F[0], F[1], F[2] - .035); this.mf.rotation.z = rnd(3); this.mf.scale.setScalar(.17 * w.flash * (.8 + Math.random() * .5)); this.mf.visible = true; this.mt = .038; this.fl.position.copy(this.root.position).add(V(F[0], F[1] + .03, F[2])); this.fl.intensity = 1.1 * w.flash; G.fx.flash(mz, 30 * w.flash, .07); if (!G.fpBody) G.fx.muzzle(mz, f, w.flash, true); // first-person: the view-model sprite already draws the flash G.fx.add(mz.clone().addScaledVector(f, .5 * K), f.clone().multiplyScalar(1.4 * K).add(V(rnd(.2 * K), .4 * K, rnd(.2 * K))), { l: .6, s0: .06 * K, s1: .36 * w.flash * K, k: 'smoke', c: [.85, .85, .85], a: .10, d: 2 }); if (w.case) this.eject(); G.rumble?.(w.pel || w.scope ? .7 : .25); G.hud.weapon(this); G.army.noise?.(p.p);
+    G.snd(w.snd[this.shots % w.snd.length], { v: w.v, rev: w.scope || w.pel ? .55 : .3 });
+    // Resolve this shot before adding kick. Rapid follow-ups see both climb and residual sway.
+    const scale = D * lerp(1, .72, this.a) * (p.crouch ? .8 : 1), burst = ss(.12, .68, this.heat);
+    const up = w.rec.up * (1 + .3 * burst);
+    p.kick(up * scale, rnd(w.rec.side) * scale * (1 + .75 * burst), w.rec.climb * scale * (1 + burst));
+    this.kz = Math.min(.12, this.kz + w.kz); this.kr += up * D * 2.2;
+    this.heat = Math.min(2.4, this.heat + w.bloom);
+    p.shake = Math.min(1, p.shake + (w.pel || w.scope ? .28 : .07));
+    const F = this.m[this.cur].g.muzzle;
+    this.mf.position.set(F[0], F[1], F[2] - .035); this.mf.rotation.z = rnd(3);
+    this.mf.scale.setScalar(.17 * w.flash * (.8 + Math.random() * .5)); this.mf.visible = true; this.mt = .038;
+    this.fl.position.copy(this.root.position).add(V(F[0], F[1] + .03, F[2])); this.fl.intensity = 1.1 * w.flash;
+    G.fx.flash(mz, 30 * w.flash, .07);
+    // In first person the view-model sprite already draws the flash.
+    if (!G.fpBody) G.fx.muzzle(mz, f, w.flash, true);
+    G.fx.add(mz.clone().addScaledVector(f, .5 * K), f.clone().multiplyScalar(1.4 * K).add(V(rnd(.2 * K), .4 * K, rnd(.2 * K))), { l: .6, s0: .06 * K, s1: .36 * w.flash * K, k: 'smoke', c: [.85, .85, .85], a: .10, d: 2 });
+    if (w.case) this.eject();
+    G.rumble?.(w.pel || w.scope ? .7 : .25);
+    G.hud.weapon(this);
+    G.army.noise?.(p.p);
   }
   eject(red) { const G = this.G, c = G.C, r = V(1, 0, 0).applyQuaternion(c.quaternion), u = V(0, 1, 0).applyQuaternion(c.quaternion), f = V(0, 0, -1).applyQuaternion(c.quaternion), q = c.position.clone().addScaledVector(f, .42 * K).addScaledVector(r, (.10 * (1 - this.a) + .03) * K).addScaledVector(u, -.10 * K); G.fx.casing(q, r.multiplyScalar((1.7 + Math.random()) * K).addScaledVector(u, (1.3 + Math.random() * .7) * K).addScaledVector(f, rnd(.4) * K).add(G.pl.v), red); }
   throwN() { if (this.tN > 0 || this.st === 'lower' || this.st === 'raise') return; if (this.nades <= 0) { this.G.snd('dry', { v: .4 }); return; } if (this.st === 'reload') { this.st = 'idle'; this.rest(); } this.tN = .001; this.G.snd('pin', { v: .5 }); this.thrown = false; }
   melee() { if (this.tM > 0 || this.tN > 0 || this.st === 'lower' || this.st === 'raise') return; if (this.st === 'reload') { this.st = 'idle'; this.rest(); } this.tM = .001; this.mh = false; this.G.snd('swing', { v: .6 }); }
   // i: {fire, press, ads, reload, slot, wheel, last, nade, melee, dx, dy, noads}
   update(dt, i) {
-    const G = this.G, p = G.pl, w = this.w, m = this.m[this.cur], am = this.am[this.cur]; this.t += dt; this.cd -= dt; this.heat = Math.max(0, this.heat - dt * (2.6 + this.heat * 2)); const busy = this.tN > 0 || this.tM > 0;
+    const G = this.G, p = G.pl, w = this.w, m = this.m[this.cur], am = this.am[this.cur]; this.t += dt; this.cd -= dt;
+    // Exact cooling for d(heat)/dt = -2*heat - .6. A short pause restores first-shot accuracy.
+    if (this.heat > 0) this.heat = Math.max(0, (this.heat + .3) * Math.exp(-2 * dt) - .3);
+    const busy = this.tN > 0 || this.tM > 0;
     if (i.slot !== undefined && ORDER[i.slot] && ORDER[i.slot] !== this.cur) this.pick(ORDER[i.slot]); if (i.wheel) { const L = ORDER.filter(k => this.own.has(k)); this.pick(L[(L.indexOf(this.want || this.cur) + i.wheel + L.length) % L.length]); } if (i.last) this.pick(this.last); if (i.reload) this.reload(); if (i.nade) this.throwN(); if (i.melee) this.melee();
     const sprint = p.sprint && !i.fire && this.st !== 'reload', canAds = i.ads && this.st !== 'lower' && this.st !== 'raise' && !(this.st === 'reload' && !w.shell) && !busy && !(w.scope && this.st === 'fire' && this.t > .16 && this.t < 1.0); this.a = clamp(this.a + (canAds ? 1 : -1) * dt / w.at, 0, 1); const A = this.a * this.a * (3 - 2 * this.a);
     if (this.st === 'raise' && this.t > .34) { this.st = 'idle'; this.t = 0; } if (this.st === 'lower' && this.t > .20) { this.pick(this.want, true); return this.update(0, {}); }

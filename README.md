@@ -16,6 +16,19 @@ Open `saintgits-fps.html` directly for offline single-player. Select **Campaign*
 
 **Options → Motion blur on fast turns** softens the edges of the view during quick mouse or touch turns. The weapon and crosshair stay sharp, and the effect stops when you slow down or aim down sights. It defaults to off if your device requests reduced motion. The game saves your choice on this device.
 
+### Weapons
+
+Single-player and multiplayer use the same base damage and ranges. Damage drops linearly between the two listed distances, then stays at the minimum until the shot reaches its range limit. Hit zones can change the damage. Multiplayer headshots deal 1.5× damage.
+
+| Slot | Weapon | Full damage | Minimum damage | Range limit |
+| --- | --- | ---: | ---: | ---: |
+| 1 | Vandal | 28 through 40 m | 16 at 120 m | 200 m |
+| 2 | ME-12 Pump | 16 × 9 pellets through 9 m | 3 × 9 pellets at 32 m | 45 m |
+| 3 | CE-7 Longshot | 150 through 180 m | 90 at 400 m | 420 m |
+| 4 | CS-9 Sidearm | 36 through 20 m | 14 at 65 m | 90 m |
+
+The Vandal climbs during sustained fire. Fire in short bursts to let the sights settle. Aiming down sights reduces recoil by 28%, and crouching reduces it by another 20%. The ME-12 deals damage for each pellet that connects. The Longshot kicks hardest and can hit two targets in a line.
+
 ### Multiplayer
 
 [Play on Render](https://saintgits-fps.onrender.com/). The first load after inactivity can take a minute while the free server starts.
@@ -35,7 +48,7 @@ Use the repository-root `render.yaml` Blueprint. It selects a single free Singap
 ### Multiplayer checks
 
 - `npm test`: movement, AI, rooms, combat, collision, reconnects, restart and controlled WebSocket delay at 50/100/150/200 ms RTT.
-- `npm run test:online -- https://saintgits-fps.onrender.com` starts a private room with ten WebSocket clients. It checks moving rifle hits, three shotgun volleys, sniper penetration, collision, host migration, late joins and reconnects. Append a number such as `80` to add 80 ms of round-trip delay to the shooter. The reported RTT includes that delay. These clients do not render graphics.
+- `npm run test:online -- https://saintgits-fps.onrender.com` starts a private room with ten WebSocket clients. It checks moving rifle hits, pistol damage, three shotgun volleys, sniper penetration, collision, host migration, late joins and reconnects. Append a number such as `80` to add 80 ms of round-trip delay to the shooter. The reported RTT includes that delay. These clients do not render graphics.
 - The two Chrome suites also accept the deployment URL in place of the port. Run the combat suite on a quiet server because it compares player and room counts before and after the test.
 - On an otherwise empty local multiplayer server: `node tools/mp-sim.mjs 8090`, `node tools/mp-combat-e2e.cjs 8090`, then `node tools/mp-e2e.cjs 8090`. The last check intentionally terminates a browser; allow the slot reservation to expire before another empty-server check. The two browser suites use Chrome on Windows.
 - `npm run test:clients`: starts its own temporary server and ten full Chrome windows with High graphics, checks scene rendering, avatars, input and snapshot rates, ping, then restarts the server. Set `CHROME_PATH` for another Chrome location. A memory-limited partial run or any client averaging below 20 FPS fails the test.
