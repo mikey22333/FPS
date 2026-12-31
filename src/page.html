@@ -78,9 +78,13 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 #hm{left:50%;top:50%;width:0;height:0;opacity:0}
 #hm i{position:absolute;width:11px;height:2px;background:#fff;left:-5.5px;top:-1px;box-shadow:0 0 0 1px #0006}
 #hm.k i{background:var(--red)}#hm.c i{background:var(--bus)}
-#scope{inset:0;display:none;background:radial-gradient(circle at 50% 50%,transparent 0 41.6vh,#050505 42vh 100%)}
-#scope::before,#scope::after{content:"";position:absolute;background:#0b0b0bd9}
-#scope::before{left:50%;top:8vh;bottom:8vh;width:1.5px;margin-left:-.75px}#scope::after{top:50%;left:calc(50% - 42vh);width:84vh;height:1.5px;margin-top:-.75px}
+#scope{inset:0;display:none;--radius:42vh}
+/* Blur only the scene outside the lens. Draw the rim and reticle above it. */
+#scope::before{content:"";position:absolute;inset:0;background:#0b0b0b10;
+  --blur:blur(clamp(2px,.35vh,5px));--outside:radial-gradient(circle,transparent var(--radius),#000 calc(var(--radius) + 1px));
+  -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);-webkit-mask-image:var(--outside);mask-image:var(--outside)}
+#scope::after{content:"";position:absolute;inset:calc(50% - var(--radius));border-radius:50%;box-shadow:0 0 0 2px #0b0b0bd9;
+  --line:linear-gradient(#0b0b0bd9,#0b0b0bd9);background:var(--line) center/1.5px 100% no-repeat,var(--line) center/100% 1.5px no-repeat}
 #scope b{position:absolute;left:50%;height:1.5px;background:#0b0b0bd9;transform:translateX(-50%)}
 #hurt{inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 42%,#8c0f0acc 112%)}
 #low{inset:0;opacity:0;box-shadow:inset 0 0 22vh 3vh #7a0c08}
