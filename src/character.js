@@ -12,7 +12,7 @@ import { partMaterial } from './geo.js';
 import { K } from './scale.js';
 
 export const CHARS = [
-  { id: 'swat', name: 'SWAT', tag: 'Tactical · Digital camo', card: 'char_swat.jpg', body: 'swat_body.glb', fp: 'swat_fp.glb', arms: 'swat_arms.glb' },
+  { id: 'swat', name: 'SWAT', tag: 'Tactical · Digital camo', card: 'char_swat.jpg', body: 'swat_body.glb', remote: 'swat_rig.glb', fp: 'swat_fp.glb', arms: 'swat_arms.glb' },
 ];
 export const charById = id => CHARS.find(c => c.id === id) || CHARS[0];
 export const cardURL = c => assetURL(c.card);
@@ -244,7 +244,7 @@ export function driveGait(dt, p, st, d, av, fp) {
   st.air += ((p.on ? 0 : 1) - st.air) * k(10);
   st.slide += ((p.slide > 0 ? clamp(p.slide / .55, 0, 1) : 0) - st.slide) * k(16);
   // the eye drops with crouch, slide, landing dip and camera bob; the hips follow most of it
-  const dropG = av ? clamp((REST_EYE - eyeY) * (fp ? 1 : .72), 0, fp ? .70 : .52) : clamp((REST_EYE - eyeY) * .72, 0, .52);
+  const dropG = av ? clamp((REST_EYE - eyeY) * (fp ? 1 : .62), 0, fp ? .70 : .43) : clamp((REST_EYE - eyeY) * .72, 0, .52);
   // The camera has a longer bob cycle than the avatar's footfalls. Derive both
   // legs from the same transmitted phase so they stay in time across clients.
   const phase = av ? p.ph * 1.5 : p.ph;
@@ -257,7 +257,7 @@ export function driveGait(dt, p, st, d, av, fp) {
   // stay on target. Backpedalling reverses the direction of foot travel.
   const heading = av ? Math.atan2(back ? vr : -vr, Math.max(.25, Math.abs(vf))) : back ? 0 : Math.atan2(vr, Math.max(vf, .25));
   st.steer += (clamp(heading, -.8, .8) * gk - st.steer) * k(12);
-  const S = av ? .34 * gk + .16 * (gait - gk) : .25 * gait;
+  const S = av ? .38 * gk + .25 * (gait - gk) : .25 * gait;
   const h = (.07 + .07 * clamp(sp / 7.1, 0, 1)) * gk, u = ((phase / 2) % 1 + 1) % 1;
   const ul = back && !av ? 1 - u : u, ur = (ul + .5) % 1;
   const fl = footPath(ul, S, h, st.fl), fr = footPath(ur, S, h, st.fr);
@@ -276,6 +276,14 @@ export function driveGait(dt, p, st, d, av, fp) {
     fl.swing *= gk; fr.swing *= gk;
   }
   let zl = lerp(fl.z, -.34, sl), zr = lerp(fr.z, -.15, sl), ll = lerp(fl.lift, 0, sl), lr = lerp(fr.lift, 0, sl), swl = fl.swing * (1 - sl), swr = fr.swing * (1 - sl);
+  if (av && !fp) {
+    // A settled crouch plants one boot ahead of the hips and the other behind,
+    // lowering the rear knee. Walking blends back to alternating steps.
+    const settled = (1 - clamp(gait * 2.7, 0, 1)) * (1 - sl) * (1 - ai) * (p.dead ? 0 : 1);
+    const crouch = clamp((REST_EYE - p.eye / K) / .66, 0, 1);
+    zl = lerp(zl, lerp(-.055, -.32, crouch), settled);
+    zr = lerp(zr, lerp(.045, .30, crouch), settled);
+  }
   zl = lerp(zl, -.12, ai); zr = lerp(zr, .05, ai); ll = lerp(ll, .07, ai); lr = lerp(lr, .11, ai);
   // the hips sit as low as the lower foot needs, so both shoes stay on the ground
   const hipY = lerp(Math.min(HIP_Y - dropG, reach(zl, ll), reach(zr, lr)), HIP_Y - .05, ai), drop = HIP_Y - hipY;
@@ -285,7 +293,7 @@ export function driveGait(dt, p, st, d, av, fp) {
   d.Hips.position.set(0, HIPS_Y - drop, .005); d.Hips.rotation.set(0, st.steer - cg * .07, (p.roll || 0) - cg * .028);
   // slide the torso down with the eye so the collar keeps its standing clearance under the camera;
   // counter the hip steer so the vest stays square to the view while strafing
-  d.Torso.position.y = d.Torso.userData.y0 - clamp(REST_EYE - eyeY - drop, 0, av ? .18 : TORSO_SLIDE);
+  d.Torso.position.y = d.Torso.userData.y0 - clamp(REST_EYE - eyeY - drop, 0, av ? (fp ? .18 : .08) : TORSO_SLIDE);
   d.Torso.rotation.y = -(st.steer - cg * .07);
   if (d.Head) d.Head.rotation.x = p.pitch || 0;
   solveLeg(hipY, ANKLE_Y + ll, ANKLE_Z + zl, st.L); solveLeg(hipY, ANKLE_Y + lr, ANKLE_Z + zr, st.R);

@@ -161,6 +161,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
   const health0 = await health();
   check('server /health up (ffa, 10 players)', !!health0 && health0.ok === true && health0.game === 'ffa' && health0.maxPlayers === 10, JSON.stringify(health0));
   if (!health0 || !health0.ok) throw new Error('server not ready at ' + root);
+  if (health0.rooms || health0.players || health0.connections) throw new Error('combat suite requires an empty server');
 
   const { MSG, F, encodeInput, decodeSnapshot } = await import('../shared/protocol.js');
   const { FFA, STAND_EYE } = await import('../shared/config.js');
@@ -271,13 +272,18 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
   const A = await launch(9341), B = await launch(9342);
   try {
     // ================= boot =================
-    await Promise.all([A.until('window.ready === true', 60000), B.until('window.ready === true', 60000)]);
+    // Chrome starts both heavy Three.js pages together; poll them in sequence to
+    // avoid CDP request pileups on memory-limited CI and integrated GPUs.
+    await A.until('window.ready === true', 90000);
+    await B.until('window.ready === true', 90000);
     await sleep(4500);   // character / weapon GLBs
     await A.ev(`G.I.mx = 0.5`); await B.ev(`G.I.mx = 0.5`);   // park the virtual cursor mid-screen
     check('both browsers booted', true);
 
     // ================= Phase 1: two-browser duel =================
     console.log('\n-- phase 1: two browsers, server-confirmed combat --');
+    const baseline = await health();
+    if (baseline.rooms || baseline.players || baseline.connections) throw new Error('combat suite requires an empty server');
     await A.ev(`document.getElementById('mpopen').click()`);
     await A.until(`G.mp.net && G.mp.net.open`, 12000);
     await A.ev(`G.mp.e.name.value = 'Alpha'; G.mp.create()`);
@@ -450,7 +456,9 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     await A.ev(`G.toMenu()`); await B.ev(`G.toMenu()`);
     await Promise.all([A.until(`G.state === 'menu' && G.mp.room === null && G.mp.net === null`, 8000), B.until(`G.state === 'menu' && G.mp.room === null && G.mp.net === null`, 8000)]);
     const h1 = await health();
-    check('both browsers left: sessions reset, counts back to baseline', h1.rooms === health0.rooms && h1.players === health0.players, `rooms=${h1.rooms} players=${h1.players}`);
+    const clean1 = h1.rooms === health0.rooms && h1.players === health0.players && h1.connections === health0.connections;
+    check('both browsers left: sessions reset, counts back to baseline', clean1, `rooms=${h1.rooms} players=${h1.players} connections=${h1.connections}`);
+    if (!clean1) throw new Error('phase 1 failed to return the server to its initial counts');
 
     // ================= Phase 2: browser wins a 10-player match to 30 kills =================
     console.log('\n-- phase 2: Bravo browser + 9 raw-WS victims to the 30-kill limit --');
@@ -532,7 +540,9 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     for (const b of bots) b.close();
     await sleep(800);
     const h2 = await health();
-    check('after the match counts return to baseline', h2.rooms === health0.rooms && h2.players === health0.players, `rooms=${h2.rooms} players=${h2.players}`);
+    const clean2 = h2.rooms === health0.rooms && h2.players === health0.players && h2.connections === health0.connections;
+    check('after the match counts return to baseline', clean2, `rooms=${h2.rooms} players=${h2.players} connections=${h2.connections}`);
+    if (!clean2) throw new Error('phase 2 failed to return the server to its initial counts');
 
     // ================= Phase 3: single-player still works after multiplayer =================
     console.log('\n-- phase 3: single-player regression in the same browser --');

@@ -60,7 +60,7 @@ function bakeNode(node) {
 export function loadGunVisual(slot, file) {
   const original = slot.o.children[0];
   const moving = Object.values(slot.mv);
-  gunModel(file).then(model => {
+  return gunModel(file).then(model => {
     const an = {};
     model.traverse(o => { if (ANCH.includes(o.name) || MOVERS.some(m => m[0] === o.name)) an[o.name] = o; });
     if (!an.grip) { console.warn(file, 'is missing anchor empties'); return; }
@@ -103,7 +103,7 @@ export function loadGunVisual(slot, file) {
 export function loadPistolVisual(slot) {
   const original = slot.o.children[0];
   const moving = Object.values(slot.mv);
-  gunModel('pistol.glb').then(model => {
+  return gunModel('pistol.glb').then(model => {
     const an = {}, part = {};
     model.traverse(o => {
       if (ANCH.includes(o.name)) an[o.name] = o;
