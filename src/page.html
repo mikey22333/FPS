@@ -159,13 +159,13 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 
 /* Main menu: the flyover stays in the game canvas. Only the lettering side
    and the bottom of the screen need a scrim as the camera crosses the sky. */
-#menu,.board[data-sheet]{--signal:#ff514c;--paper:#f3f5f5;--edge:max(10.2vw,env(safe-area-inset-left));color:var(--paper)}
+#menu,.board[data-sheet],#pause,#end{--signal:#ff514c;--paper:#f3f5f5;--edge:max(10.2vw,env(safe-area-inset-left));color:var(--paper)}
 #menu{position:fixed;inset:0;z-index:20;overflow-y:auto;touch-action:pan-y;
   background:linear-gradient(90deg,rgba(4,7,17,.93),rgba(6,9,19,.81) 17%,rgba(6,9,19,.53) 30%,rgba(6,9,19,.12) 44%,transparent 55%),
              linear-gradient(0deg,#05070cf5 0%,#080a11b8 12%,transparent 33%)}
 .menu-frame{position:relative;height:100%;min-height:480px;font-family:var(--c);text-transform:uppercase;text-shadow:0 1px 4px #000b}
 .menu-title{position:absolute;top:max(6.6%,env(safe-area-inset-top));left:var(--edge)}
-.menu-title span,.board[data-sheet] h2::before{display:block;color:var(--signal);font:600 clamp(15px,2.1vh,28px)/1 var(--c);letter-spacing:.045em;margin-bottom:.13em}
+.menu-title span,.board[data-sheet] h2::before,#pause h2::before,#end h2::before{display:block;color:var(--signal);font:600 clamp(15px,2.1vh,28px)/1 var(--c);letter-spacing:.045em;margin-bottom:.13em}
 .menu-title h1{font-size:clamp(34px,5.2vh,80px);letter-spacing:-.015em;line-height:.94;text-shadow:1px 0 #e64b48,-1px 1px #4bafbf,0 2px 7px #060910}
 #load{position:absolute;left:var(--edge);top:40%;width:min(305px,76vw);font-size:19px}
 #load .bar{height:3px;margin-bottom:12px}#load i{background:var(--signal)}
@@ -194,15 +194,25 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 .menu-base .bld{font-size:1em;opacity:1}
 
 /* All routes off the main list share the same typography and red focus colour. */
-.board[data-sheet]{--bus:var(--signal);--chalk:var(--paper);width:100%;background:linear-gradient(90deg,#070a12f7,#090c15ec min(540px,96vw),transparent min(940px,145vw));scrollbar-color:#ffffff55 transparent}
-.board[data-sheet]::before{display:none}
-.board[data-sheet] .in{flex:none;width:min(100%,500px);margin-left:min(8vw,max(0px,100vw - 500px));padding:clamp(24px,6vh,80px) 26px 32px;gap:clamp(14px,2.5vh,32px)}
-.board[data-sheet] h2{text-transform:uppercase;font-size:clamp(36px,5.2vh,60px);margin-bottom:.18em}
-.board[data-sheet] h2::before{content:'Saintgits FPS';font-size:.42em}
-.board[data-sheet] :focus-visible,#menu .identity:focus-visible{outline:2px solid var(--paper);outline-offset:3px}
-.board[data-sheet] .go,.board[data-sheet] .pri{background:var(--signal);color:#100b10;text-transform:uppercase;box-shadow:none;font-weight:700}
-.board[data-sheet] .go:hover,.board[data-sheet] .pri:hover{background:#ff7e73}
-.board[data-sheet] .go:disabled{color:#ffffff87;background:#ffffff20}
+.board[data-sheet],#pause,#end{--bus:var(--signal);--chalk:var(--paper);width:100%;background:linear-gradient(90deg,#070a12f7,#090c15ec min(540px,96vw),transparent min(940px,145vw));scrollbar-color:#ffffff55 transparent}
+.board[data-sheet]::before,#pause::before,#end::before{display:none}
+.board[data-sheet] .in,#pause .in,#end .in{flex:none;width:min(100%,500px);margin-left:min(8vw,max(0px,100vw - 500px));padding:clamp(24px,6vh,80px) 26px 32px;gap:clamp(14px,2.5vh,32px)}
+.board[data-sheet] h2,#pause h2,#end h2{text-transform:uppercase;font-size:clamp(36px,5.2vh,60px);margin-bottom:.18em}
+.board[data-sheet] h2::before,#pause h2::before,#end h2::before{content:'Saintgits FPS';font-size:.42em}
+.board[data-sheet] :focus-visible,#pause :focus-visible,#end :focus-visible,#menu .identity:focus-visible{outline:2px solid var(--paper);outline-offset:3px}
+.board[data-sheet] .go,.board[data-sheet] .pri,#pause .go,#end .go{background:var(--signal);color:#100b10;text-transform:uppercase;box-shadow:none;font-weight:700}
+.board[data-sheet] .go:hover,.board[data-sheet] .pri:hover,#pause .go:hover,#end .go:hover{background:#ff7e73}
+.board[data-sheet] .go:disabled,#pause .go:disabled,#end .go:disabled{color:#ffffff87;background:#ffffff20}
+/* Pause and results reuse the menu lettering: red signal, paper-white routes, black build bar. */
+#pause{display:flex;flex-direction:column}
+#pause .in,#end .in{flex:1 0 auto;min-height:0}
+#pause .menu-base{position:static;flex:none;min-height:0;padding:10px max(2vw,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(2vw,env(safe-area-inset-left));font-size:clamp(12px,1.5vh,20px)}
+#pause .links,#end .links{display:flex;flex-direction:column;gap:0;border-top:1px solid #ffffff2e}
+#pause .links button,#end .links button{display:flex;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:clamp(9px,1.5vh,15px) 0;border-bottom:1px solid #ffffff2e;font:500 clamp(19px,2.4vh,27px)/1 var(--c);text-transform:uppercase;color:#e4e7e9;text-shadow:0 1px 4px #000c;transition:color .15s,padding-left .15s}
+#pause .links button::after,#end .links button::after{content:'›';color:var(--signal);font-size:1.2em;line-height:.8;opacity:.85}
+#pause .links button:hover,#end .links button:hover,#pause .links button:focus-visible,#end .links button:focus-visible{color:var(--signal);padding-left:.35em;border-color:var(--signal);background:none}
+#ptip{max-width:34ch;color:#f3f5f5cc}
+#end table{margin:.2em 0}#end td:last-child{color:var(--paper)}#end tbody tr:first-child td:last-child{color:var(--signal)}
 .board[data-sheet] [data-close]{background:none;color:var(--paper);border-top:1px solid #ffffff40;text-align:left;padding:14px 0;font-size:21px;width:100%;margin-top:auto}
 .board[data-sheet] [data-close]::before{content:'‹';margin-right:.55em;color:var(--signal)}
 .board[data-sheet] [data-close]:hover{color:var(--signal);background:none}
@@ -218,7 +228,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 @media (max-width:700px){
   #menu{--edge:max(7vw,env(safe-area-inset-left));background:linear-gradient(90deg,#060914e6,#0609149c 45%,transparent 95%),linear-gradient(0deg,#040610eb,transparent 35%)}
   #main button{min-width:9em}.menu-info{right:var(--edge)}.prompts{display:none}.menu-title h1{font-size:clamp(34px,5.2vh,50px)}
-  .board[data-sheet]{background:#070b14ed}.board[data-sheet] .in{padding-inline:clamp(16px,5vw,26px)}
+  .board[data-sheet],#pause,#end{background:#070b14ed}.board[data-sheet] .in,#pause .in,#end .in{padding-inline:clamp(16px,5vw,26px)}
   .set{grid-template-columns:90px minmax(0,1fr) 42px;gap:14px 7px}.pair{grid-template-columns:72px minmax(0,1fr);column-gap:6px}.seg button{font-size:16px}
 }
 @media (max-height:590px){
@@ -315,11 +325,14 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 
 <section class="board" id="pause" hidden><div class="in">
   <h2>Paused</h2>
+  <p class="lede" id="ptip"></p>
   <button class="go" id="resume">Resume</button>
   <div class="links"><button data-open="keys">Controls</button><button data-open="opts">Options</button><button id="again">Restart</button><button id="quit">Quit to menu</button></div>
-  <p class="bld">Build /*BUILD*/</p>
-  <p class="lede" id="ptip"></p>
-</div></section>
+</div>
+<footer class="menu-base">
+  <strong><svg viewBox="0 0 54 28" aria-hidden="true"><path d="M8 2h23l-4 6H10l-1 3h12l4 5-7 10H0l4-6h12l2-3H5l-4-5zM34 2h20l-4 6H37l-2 3h12l-4 6H31l-6 9h-5z"/></svg>Saintgits FPS</strong>
+  <span class="bld">Build /*BUILD*/</span>
+</footer></section>
 
 <section class="board" id="end" hidden><div class="in">
   <h2 id="etitle"></h2><p class="lede" id="etext"></p>

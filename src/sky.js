@@ -17,7 +17,7 @@ void main(){ vec3 d=normalize(vD); float y=max(d.y,0.); vec3 c=mix(hor,mid,smoot
  float s=max(dot(d,sd),0.);
  c+=sun*(pow(s,6.)*.10+pow(s,48.)*.22+smoothstep(.78,.84,s)*.05+smoothstep(.92,.96,s)*.09); // stepped halo rings round the sun
  if(env<.5) c+=sun*smoothstep(.99955,.9998,s)*5.*(1.-cover*cover);
- if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*(.004+cover*.011),uT*(.0016+cover*.004)); float w=fbm(p*.9+fbm(p*2.1)*.35); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98-.035,1.-cover*.98+.20,wq+.12); k*=mix(.74,1.,smoothstep(.25,.75,w)); float w2=fbm(p*.9+vec2(sd.x,sd.z)*.11+fbm(p*2.1)*.35); float lit0=clamp(.16+(w-.42)*3.4+(w-w2)*1.4,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
+ if(d.y>.015){ vec2 p=d.xz/(d.y+.12)*1.7+vec2(uT*(.004+cover*.011),uT*(.0016+cover*.004)); p.x+=uT*(.010+cover*.020); float w=fbm(p*.9+fbm(p*2.1)*.35); float wq=mix(w,floor(w*4.999)/4.999+.08,.45); float k=smoothstep(1.-cover*.98-.035,1.-cover*.98+.20,wq+.12); k*=mix(.74,1.,smoothstep(.25,.75,w)); float w2=fbm(p*.9+vec2(sd.x,sd.z)*.11+fbm(p*2.1)*.35); float lit0=clamp(.16+(w-.42)*3.4+(w-w2)*1.4,0.,1.); float lit=clamp(mix(lit0,floor(lit0*3.99)/3.+.17,.45),0.,1.); vec3 cc=mix(cd,cl,lit)+sun*pow(s,10.)*.35*(1.-k*.6); c=mix(c,cc,k*smoothstep(.015,.14,d.y)*.93); }
  c+=vec3(1.05,1.18,1.4)*flash*(.3+.7*max(d.y,0.)); c+=vec3(.34,.38,.48)*flash*(1.-smoothstep(.04,.5,d.y)); c=mix(c,ground,smoothstep(0.,-.10,d.y)); gl_FragColor=vec4(c,1.);
  #include <tonemapping_fragment>
  #include <colorspace_fragment>
