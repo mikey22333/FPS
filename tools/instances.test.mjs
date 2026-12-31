@@ -71,12 +71,12 @@ test('the breeze follows the sky clock, pauses and gives way to the Monsoon stor
         assert.equal(force, 2.4);
         assert.equal(wind.drift.value, 0);
       } else {
-        assert.ok(force > 0 && force <= 1);
+        assert.ok(force >= .43 && force <= 1.2);
         assert.ok(Math.abs(wind.drift.value - before - force * .04) < 1e-9);
         low = Math.min(low, force); high = Math.max(high, force);
       }
     }
-    if (mood !== 'monsoon') assert.ok(high - low > .3);
+    if (mood !== 'monsoon') assert.ok(high > 1 && high - low > .3);
     const paused = wind.drift.value;
     sky.tick(t);
     assert.equal(wind.drift.value, paused);
