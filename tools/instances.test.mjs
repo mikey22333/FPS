@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import { FLORA } from '../src/flora.js';
 import { InstanceBatch } from '../src/instances.js';
 
 const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()); // [-1,1] on each axis
@@ -49,4 +50,27 @@ test('wind-blown foliage stays visible; changing LOD candidates replaces even eq
   batch.update(view);
   assert.equal(leaves.visible, true);
   assert.ok(leaves.instanceMatrix.array[12] > 0);
+});
+
+test('grass stays rooted and walkable at both detail levels', () => {
+  const grass = FLORA.tuft;
+  assert.equal(grass.r, 0);
+  for (const seed of [3, 10, 17]) {
+    const near = grass.near(seed).leaf, far = grass.far(seed).leaf;
+    assert.ok(far.index.count < near.index.count);
+    for (const geo of [near, far]) {
+      const { position, normal, sway, ao } = geo.attributes;
+      geo.computeBoundingBox();
+      const root = geo.boundingBox.min.y;
+      assert.ok(root <= 0 && geo.boundingBox.max.y > 0);
+      for (let i = 0; i < position.count; i++) {
+        const n = new THREE.Vector3().fromBufferAttribute(normal, i);
+        assert.ok(n.y > 0 && Math.abs(n.length() - 1) < 1e-5);
+        if (position.getY(i) === root) {
+          assert.equal(sway.getX(i), 0);
+          assert.ok(ao.getX(i) < 1);
+        } else assert.ok(sway.getX(i) > 0);
+      }
+    }
+  }
 });

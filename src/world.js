@@ -70,9 +70,16 @@ export async function buildWorld(o = {}) {
   const V = buildModels(M, K.inst, new Set(['bus', ...CAR_KINDS]));
   const updateVehicles = placeVehicles(M, K.inst, V); S.add(V);
   await tick(.88, 'Growing palms'); const farH = (x, y) => { const u = (x + 1600) / 50, v = (y + 1600) / 50, a = u | 0, b = v | 0, s = u - a, t = v - b, z = (i, j) => far[j * 65 + i] / 100; return (z(a, b) * (1 - s) + z(a + 1, b) * s) * (1 - t) + (z(a, b + 1) * (1 - s) + z(a + 1, b + 1) * s) * t; };
-  { // painted grass tufts scattered over lawns, dry patches and rough ground (mask kinds 0,1,5,6)
+  { // painted grass tufts scattered over lawns, dry patches and grassy slopes (mask kinds 0,1,5)
     const rn = rng(23); let tries = 0, n = 0;
-    while (n < 1500 && tries++ < 16000) { const x = -130 + rn() * 360, y = -215 + rn() * 425, k = Tr.mask.at(x, y); if (k !== 0 && k !== 1 && k !== 5 && k !== 6) continue; const ri = (x + 112) * 2 | 0, rj = (y + 206) * 2 | 0; if (roof && ri >= 0 && ri < 656 && rj >= 0 && rj < 824 && roof[rj * 656 + ri] > 2) continue; K.inst.push({ k: 'tuft', x, y, z: gz(x, y), r: rn() * 180, s: .55 + rn() * .85 }); n++; }
+    while (n < 5200 && tries++ < 70000) {
+      const x = -130 + rn() * 360, y = -215 + rn() * 425, k = Tr.mask.at(x, y);
+      if (k !== 0 && k !== 1 && k !== 5) continue;
+      const ri = (x + 112) * 2 | 0, rj = (y + 206) * 2 | 0;
+      if (roof && ri >= 0 && ri < 656 && rj >= 0 && rj < 824 && roof[rj * 656 + ri] > 2) continue;
+      K.inst.push({ k: 'tuft', x, y, z: gz(x, y), r: rn() * 180, s: (.58 + rn() * .88) * (k === 1 ? .8 : 1), sy: .82 + rn() * .36 });
+      n++;
+    }
   }
   const items = K.inst.filter(t => FLORA[t.k]).filter(t => { if (t.z === null) t.z = farH(t.x, t.y) - 6; if (t.scatter) { const k = Tr.mask.at(t.x, t.y); return (k === 1 || k === 6) && !(t.x > 154 && t.x < 200 && t.y > -72 && t.y < 18); } return true; }); const F = new Flora(M, items); S.add(F.group);
   if (K.wires) { const p = []; for (const [a, b] of K.wires) for (let i = 0; i < 8; i++) for (const t of [i / 8, (i + 1) / 8]) p.push(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t - 1.1 * 4 * t * (1 - t), -(a[1] + (b[1] - a[1]) * t)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); S.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2a2a2a' }))); }
