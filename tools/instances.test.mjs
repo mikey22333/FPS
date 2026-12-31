@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
+import { turnBlur } from '../src/arcane.js';
 import { FLORA, uv } from '../src/flora.js';
 import { InstanceBatch } from '../src/instances.js';
 import { HT, RAD, STEP } from '../src/player.js';
@@ -10,6 +11,30 @@ import { wind } from '../src/wind.js';
 import { collisionSoup } from '../src/world.js';
 
 const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()); // [-1,1] on each axis
+
+test('turn blur ramps with angular speed and clears immediately on slow or suspended frames', () => {
+  const out = new THREE.Vector3(), dt = 1 / 60;
+  const look = degrees => new THREE.Vector2(THREE.MathUtils.degToRad(degrees) * dt, 0);
+  for (const [turn, time] of [[look(0), dt], [look(90), dt], [look(360), 0], [null, dt]]) {
+    turnBlur(out, look(180), dt, 1920, 1080);
+    assert.ok(out.z > 0 && out.z < .68);
+    turnBlur(out, turn, time, 1920, 1080);
+    assert.deepEqual(out.toArray(), [0, 0, 0]);
+  }
+});
+
+test('turn blur follows diagonal input in pixels, independent of frame rate, with a capped radius', () => {
+  const out = new THREE.Vector3(), direction = new THREE.Vector2(-.8, .6);
+  for (const fps of [30, 60, 120]) {
+    turnBlur(out, direction.clone().multiplyScalar(Math.PI / fps), 1 / fps, 1920, 1080);
+    assert.ok(Math.abs(out.x * 1920 + 2) < 1e-6);
+    assert.ok(Math.abs(out.y * 1080 - 1.5) < 1e-6);
+    assert.ok(Math.abs(out.z - .34) < 1e-6);
+  }
+  turnBlur(out, direction, 1 / 60, 3840, 2160);
+  assert.ok(Math.hypot(out.x * 3840, out.y * 2160) <= 4);
+  assert.equal(out.z, .68);
+});
 
 function part(xs) {
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), xs.length);

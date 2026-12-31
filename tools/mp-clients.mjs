@@ -17,6 +17,7 @@ const bench = requested === 'profile', count = bench ? 1 : Number(requested);
 const mood = process.env.FPS_MOOD || 'morning';
 const fire = bench && process.env.FPS_FIRE === '1';
 const incoming = bench && process.env.FPS_INCOMING === '1';
+const turns = bench && process.env.FPS_TURNS === '1';
 let shooter;
 const duration = bench ? Number(process.env.FPS_SECONDS || 10) : 10;
 assert.ok(Number.isInteger(duration) && duration >= 10 && duration <= 120);
@@ -137,7 +138,8 @@ const all = expr => Promise.all(clients.map(ev => ev(expr)));
 const measure = `new Promise(resolve => {
   const mp=G.mp, r=G.R, start=performance.now(), seq=mp.seq, ws=mp.net.ws, after=G.S.onAfterRender;
   let snaps=0, frames=0, worst=0, last=start, walking=true, firstTick, lastTick, complete=true;
-  let received=0;
+  let received=0, blurFrames=0;
+  if (${turns}) G.opt.motionBlur=true;
   if (${incoming}) {
     const path=G.fx.incoming.bind(G.fx);
     G.fx.incoming=(...args)=>{ received++; path(...args); };
@@ -152,7 +154,12 @@ const measure = `new Promise(resolve => {
   const sample=()=>{
     const now=performance.now(), seconds=(now-start)/1000;
     intervals.push(now-last); worst=Math.max(worst,now-last); last=now;
-    if(${bench}) G.pl.yaw=yaw+.65*Math.sin(seconds*Math.PI*.4);
+    if (${turns}) {
+      // Drive the normal look path. Each sweep slows to a stop before reversing.
+      if (G.post.mF.uniforms.uTurn.value.z>0) blurFrames++;
+      const target=yaw+.93*Math.sin(seconds*6);
+      G.I.dx=(G.pl.yaw-target)/(.0021*G.opt.sens);
+    } else if (${bench}) G.pl.yaw=yaw+.65*Math.sin(seconds*Math.PI*.4);
     if(${fire}) {
       G.pl.pitch = 0; // compensate for recoil to keep the same campus view
       G.I.fire = seconds % 2 < 1.2;
@@ -164,7 +171,7 @@ const measure = `new Promise(resolve => {
     resolve({id:mp.id, peers:[...mp.remotes.avatars.values()].filter(a=>a.ready&&a.root.visible).length,
       live:mp.playing&&G.state==='play'&&mp.net?.ws===ws&&mp.net.open&&!document.hidden&&!r.getContext().isContextLost(),
       frames, fps:+(frames/seconds).toFixed(1), p95Ms:Math.round(intervals.sort((a,b)=>a-b)[Math.floor(intervals.length*.95)]), worstMs:Math.round(worst),
-       moved:+G.pl.p.distanceTo(startPos).toFixed(2), shots:mp.fireSeq, received,
+       moved:+G.pl.p.distanceTo(startPos).toFixed(2), shots:mp.fireSeq, received, blurFrames,
       snapshots:+(snaps/seconds).toFixed(1), inputs:+((mp.seq-seq)/seconds).toFixed(1), ping:Math.round(mp.net?.rtt),
       post:G.post.on, width:r.domElement.width, height:r.domElement.height, firstTick, lastTick, complete});
   };
@@ -239,6 +246,8 @@ try {
     assert.ok(scene.level === 0 && scene.hdr && scene.effects && scene.plants === 1.25, 'Expected High graphics');
   }
   const rows = await all(measure); console.table(rows);
+  if (turns) assert.ok(rows[0].blurFrames > rows[0].frames * .5 && rows[0].blurFrames < rows[0].frames * .95,
+    'Expected blur during fast turns and sharp frames near the ends of each sweep');
   if (fire) assert.ok(rows[0].shots > 0, 'Expected multiplayer gunfire');
   if (incoming) assert.ok(rows[0].received >= duration*2, 'Expected sustained incoming tracers');
   assert.equal(new Set(rows.map(r => r.id)).size, n);

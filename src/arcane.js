@@ -11,8 +11,13 @@ uniform sampler2D tC, tD, tB;
 uniform vec2 px, nf;
 uniform float uPaint, uPoster, uInk, uCA, uBloom, uExp, uSat, uTime, uVig, uFogK, uAO;
 uniform vec3 uFogCol, uSunDirW, uSunColW, uCamPos, uCamR, uCamU, uCamB, uTintA, uTintB;
+uniform vec3 uTurn; // xy: directional offset in UV space, z: strength
 uniform vec4 pj;
 vec3 tex(vec2 u){ return texture2D(tC, clamp(u, vec2(0.), vec2(1.))).rgb; }
+vec3 turnTap(vec2 u, vec3 centre){
+  // Reject taps on the view model so it cannot streak into the background.
+  return textureLod(tD, u, 0.).r < .041 ? centre : textureLod(tC, u, 0.).rgb;
+}
 float lum(vec3 c){ return dot(c, vec3(.2126,.7152,.0722)); }
 vec3 curve(vec3 c){ c *= uExp; return clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14), 0., 1.); }
 vec3 enc(vec3 c){ vec3 lo = c*12.92, hi = 1.055*pow(max(c, vec3(1e-5)), vec3(1./2.4))-.055; return mix(lo, hi, step(vec3(.0031308), c)); }
@@ -44,7 +49,8 @@ void main(){
   vec3 raw = tex(uv);
   vec3 right = tex(uv+vec2(px.x,0.)), up = tex(uv+vec2(0.,px.y));
   vec3 c = mix(raw, kuw(uv,raw,right,up), uPaint*(own ? .12 : 1.));
-  if(uBloom > 0. && !own) c += texture2D(tB, uv).rgb * uBloom; // quarter-res bright-pass bloom: lamps, sun disc and lightning bleed into the dark
+  vec3 glow = uBloom > 0. && !own ? texture2D(tB, uv).rgb * uBloom : vec3(0.);
+  c += glow;
   float z = d < .9999 ? nf.x*nf.y/max(nf.y-d*(nf.y-nf.x), .0001) : 4000.;
   vec3 disp = enc(curve(c));
   // Chromatic fringe grows toward the corners, like the show's lensing (taps the raw frame, so it runs before AO/fog).
@@ -55,6 +61,17 @@ void main(){
     vec3 ra = tex(uv+off) + (uBloom > 0. ? texture2D(tB, uv+off).rgb*uBloom : vec3(0.)), rb = tex(uv-off) + (uBloom > 0. ? texture2D(tB, uv-off).rgb*uBloom : vec3(0.));
     vec3 cr = enc(curve(ra)), cb = enc(curve(rb)); // bloom included: sampling the raw frame alone would erase the halo's R/B and leave a green fringe
     disp = mix(disp, vec3(cr.r, disp.g, cb.b), .18+.5*uPaint);
+  }
+  // Only sample this frame, along the turn. Leave the reticle area and weapon sharp.
+  if(uTurn.z > 0. && !own){
+    vec2 r = uv-.5;
+    float weight = uTurn.z * smoothstep(.0144, .21, dot(r,r));
+    if(weight > 0.){
+      vec2 o = uTurn.xy;
+      vec3 trail = (turnTap(uv+o*.4, raw) + turnTap(uv-o*.4, raw))*.31
+                 + (turnTap(uv+o, raw) + turnTap(uv-o, raw))*.19;
+      disp = mix(disp, enc(curve(trail + glow)), weight);
+    }
   }
   float aoF = 1., fogMix = 0.; vec3 fogLin = vec3(0.);
   // The ink and AO passes use the same right and upper depth samples.
@@ -153,6 +170,16 @@ const LV = [
   { fog: 0 }, { fog: 0 }, { fog: 0 },
 ];
 
+// The same angular speed gives the same blur at 30 or 120 fps. Ramp from
+// 90 to 270 degrees/sec and cap the reach of the four filtered samples.
+export function turnBlur(out, turn, dt, width, height) {
+  const angle = turn?.length() || 0;
+  if (dt <= 0 || angle <= dt * Math.PI / 2) return out.set(0, 0, 0);
+  const k = THREE.MathUtils.smoothstep(angle / dt, Math.PI / 2, 1.5 * Math.PI);
+  const radius = Math.min(4, (1.5 + 2 * k) * height / 1080);
+  return out.set(turn.x / angle * radius / width, turn.y / angle * radius / height, .68 * k);
+}
+
 export class Arcane {
   constructor(R) {
     this.R = R;
@@ -166,6 +193,7 @@ export class Arcane {
     this.mF = new THREE.ShaderMaterial({
       vertexShader: VS, fragmentShader: FS, depthTest: false, depthWrite: false, toneMapped: false,
       uniforms: Object.assign(
+        u('uTurn', new THREE.Vector3()),
         { tC: { value: null }, tD: { value: null }, tB: { value: null }, px: { value: new THREE.Vector2() }, nf: { value: new THREE.Vector2(.08, 4200) }, uFogCol: { value: new THREE.Color('#d9a06b') }, uSunDirW: { value: new THREE.Vector3(0, 1, 0) }, uSunColW: { value: new THREE.Color(0) }, uCamPos: { value: new THREE.Vector3() }, uCamR: { value: new THREE.Vector3(1, 0, 0) }, uCamU: { value: new THREE.Vector3(0, 1, 0) }, uCamB: { value: new THREE.Vector3(0, 0, 1) }, uTintA: { value: new THREE.Vector3(.90, 1.03, 1.24) }, uTintB: { value: new THREE.Vector3(1.09, 1.0, .85) }, pj: { value: new THREE.Vector4(1, 1, 0, 0) } },
         u('uPaint', .92), u('uPoster', .66), u('uInk', .9), u('uCA', .8), u('uBloom', .9), u('uExp', 1.15), u('uSat', 1.28), u('uTime', 0), u('uVig', .9), u('uFogK', .0009), u('uAO', .7)),
     });
@@ -212,8 +240,9 @@ export class Arcane {
     f.uSunColW.value.set(m.sun).multiplyScalar((m.si ?? 3) * .22);
   }
   begin() { this.R.setRenderTarget(this.rt); this.R.clear(); }
-  end(dt, t, C) {
+  end(dt, t, C, turn) {
     const f = this.mF.uniforms;
+    turnBlur(f.uTurn.value, turn, dt, this.rt.width, this.rt.height);
     f.uTime.value = t % 60;
     if (C) { f.nf.value.set(C.near, C.far); C.updateMatrixWorld(); const e = C.matrixWorld.elements, p = C.projectionMatrix.elements; f.uCamPos.value.set(e[12], e[13], e[14]); f.uCamR.value.set(e[0], e[1], e[2]); f.uCamU.value.set(e[4], e[5], e[6]); f.uCamB.value.set(e[8], e[9], e[10]); f.pj.value.set(1 / p[0], 1 / p[5], p[8] / p[0], p[9] / p[5]); }
     const R = this.R;

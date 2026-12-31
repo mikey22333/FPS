@@ -31,7 +31,7 @@ const DIFF = {
   normal: { dmg: .67, hp: .9, tok: 2, aim: 1.4, sp: .92, count: .85, boss: .85 },
   hard: { dmg: .8, hp: 1, tok: 3, aim: 1.4, sp: 1, count: 1, boss: 1.1 },
 };
-const opt = Object.assign({ mode: 'relay', mood: 'morning', diff: 'normal', sens: 1, fov: 90, master: .8, music: .5, gfx: 'auto', inv: false, bob: true, fps: false, char: 'swat' }, store.get('opt', {})); opt.char = charById(opt.char).id;
+const opt = Object.assign({ mode: 'relay', mood: 'morning', diff: 'normal', sens: 1, fov: 90, master: .8, music: .5, gfx: 'auto', inv: false, bob: true, motionBlur: !matchMedia('(prefers-reduced-motion: reduce)').matches, fps: false, char: 'swat' }, store.get('opt', {})); opt.char = charById(opt.char).id;
 const G = { time: 0, state: 'load', use: false, slow: 0, pts: 0, mult: 1, cp: 0, dif: DIFF.normal, opt, fpBody: false };
 if (DEV) { window.G = G; G.hold = /[?&]hold/.test(location.search); }
 
@@ -159,15 +159,24 @@ function touchUI() { const T = $('#touch'), B = [['fire', 'Fire', 92, 26, 118], 
   T.addEventListener('pointermove', e => { const q = P.get(e.pointerId); if (!q) return; if (q.mv) mv(e); else if (q.look) { I.dx += (e.clientX - q.x) * 2.1; I.dy += (e.clientY - q.y) * 2.1; q.x = e.clientX; q.y = e.clientY; } }); const end = e => { const q = P.get(e.pointerId); if (!q) return; P.delete(e.pointerId); if (q.b) btn(q.id, false, q.b); if (q.mv) { I.tf = I.ts = 0; I.tsp = false; kn.style.transform = ''; } }; T.addEventListener('pointerup', end); T.addEventListener('pointercancel', end); document.querySelector('#slots').addEventListener('pointerdown', e => { const n = parseInt(e.target.textContent); if (n >= 1 && n <= ORDER.length && e.target.tagName === 'SPAN') I.tap.add('Digit' + n); }); document.body.classList.add('tch'); }
 
 // ---------- one simulation step
-const _r = V();
+const _r = V(), turn = new THREE.Vector2();
 function step(dt) {
+  turn.set(0, 0);
   if (G.mode.id === 'ffa') {
     if (G.mp.retry || !G.mp.playing) { clearIn(); G.hud.update(dt); return; }
     G.mp.before.copy(G.pl.p);
   }
   const p = G.pl, A = G.arms, walk = G.mode.id === 'walk' || G.mode.id === 'ffa', k = I.k, has = (...c) => c.some(q => k.has(q)) ? 1 : 0; G.time += dt; if (G.slow > 0) { G.slow -= dt; dt *= .35; }
   // look
-  const zf = C.fov / vfov(), s = .0021 * opt.sens * (A.a > .5 ? Math.max(.12, zf) : 1); if (free && !TOUCH) { const e = I.mx; if (e < .07) I.dx -= (0.07 - e) * 220; if (e > .93) I.dx += (e - .93) * 220; } if (!p.dead) { p.yaw -= I.dx * s; p.pitch = clamp(p.pitch - I.dy * s * (opt.inv ? -1 : 1), -1.5, 1.5); }
+  const zf = C.fov / vfov(), s = .0021 * opt.sens * (A.a > .5 ? Math.max(.12, zf) : 1); if (free && !TOUCH) { const e = I.mx; if (e < .07) I.dx -= (0.07 - e) * 220; if (e > .93) I.dx += (e - .93) * 220; }
+  if (!p.dead) {
+    const pitch = p.pitch;
+    p.yaw -= I.dx * s; p.pitch = clamp(pitch - I.dy * s * (opt.inv ? -1 : 1), -1.5, 1.5);
+    // Only the applied look input moves the image. Ignore recoil, shake and spawn changes.
+    if (opt.motionBlur && post.on && !I.ads && !A.a && (I.dx || I.dy)) {
+      turn.set(-I.dx * s * Math.cos(p.pitch), pitch - p.pitch);
+    }
+  }
   const f = has('KeyW', 'ArrowUp') - has('KeyS', 'ArrowDown') + I.tf, sd = has('KeyD', 'ArrowRight') - has('KeyA', 'ArrowLeft') + I.ts, ads = I.ads, fire = I.fire; G.use = k.has('KeyE');
   p.update(dt, { f: clamp(f, -1, 1), s: clamp(sd, -1, 1), jump: I.tap.has('Space'), crouch: k.has('KeyC'), sprint: (has('ShiftLeft', 'ShiftRight') || I.tsp) && !fire && !ads, ads, slow: walk ? 1.12 : 1 });
   for (const c of G.props.cyls()) push(c.x, c.z, c.r, c.y0, c.y1); for (const e of G.army.list) if (e.k !== 'drone' && e.st !== 'leap') push(e.p.x, e.p.z, (e.k === 'warden' ? .85 : .42) * K, e.p.y, e.p.y + 1.6 * K);
@@ -204,7 +213,12 @@ function draw(dt) { G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.ti
   const frustum = G.W.F.update(C);
   G.W.updateVehicles(frustum);
   post.size(ql);
-  if (post.on) { post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true); post.end(dt, G.time2, C); }
+  if (post.on) {
+    post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls;
+    if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true);
+    post.end(dt, G.time2, C, G.state === 'play' && G.mode && !G.mapOn && !G.pl.dead ? turn : null);
+    turn.set(0, 0);
+  }
   else { R.clear(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt); } }
 
 // ---------- loop
@@ -326,7 +340,7 @@ const radio = (id, key, f) => { const g = $('#' + id), B = [...g.querySelectorAl
 const PL = { relay: 'Start the relay run', hold: 'Hold out', walk: 'Walk in' }, sync = () => { $('#play').textContent = PL[opt.mode]; $('#menu-weather').textContent = opt.mood; for (const b of $('#diff').children) b.disabled = opt.mode === 'walk'; $('#diff').style.opacity = opt.mode === 'walk' ? .4 : 1; };
 radio('mode', 'mode', sync); radio('diff', 'diff'); radio('o-gfx', 'gfx', setGfx); radio('mood', 'mood', v => { sync(); if (G.state === 'menu') { $('#fade').style.opacity = 1; fly.o = 1; setTimeout(() => { if (G.state === 'menu' && opt.mood === v) { mood(v); fly.o = -1; } }, 420); } });
 for (const [k, f] of [['sens', v => v.toFixed(2)], ['fov', v => v + '°'], ['master', v => Math.round(v * 100) + '%'], ['music', v => Math.round(v * 100) + '%']]) { const e = $('#o-' + k), o = e.nextElementSibling; e.value = opt[k]; o.textContent = f(+opt[k]); e.addEventListener('input', () => { opt[k] = +e.value; o.textContent = f(opt[k]); if (k === 'master' || k === 'music') G.audio?.set(k, opt[k]); }); }
-for (const k of ['inv', 'bob', 'fps']) { const e = $('#o-' + k); e.checked = opt[k]; const s = () => { opt[k] = e.checked; if (k === 'fps') $('#fps').hidden = !e.checked; }; e.addEventListener('change', s); s(); }
+for (const k of ['inv', 'bob', 'motionBlur', 'fps']) { const e = $('#o-' + k); e.checked = opt[k]; const s = () => { opt[k] = e.checked; if (k === 'fps') $('#fps').hidden = !e.checked; }; e.addEventListener('change', s); s(); }
 // characters
 const roster = $('#roster');
 for (const c of CHARS) { const b = document.createElement('button'); b.type = 'button'; b.className = 'char'; b.dataset.v = c.id; b.setAttribute('role', 'radio'); b.innerHTML = '<img alt=""><span class="tick">Selected</span><span class="meta"><b></b><em></em></span>'; b.querySelector('img').src = cardURL(c); b.querySelector('b').textContent = c.name; b.querySelector('em').textContent = c.tag; roster.append(b); }

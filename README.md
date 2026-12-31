@@ -14,6 +14,8 @@ Open `saintgits-fps.html` directly for offline single-player. Select **Campaign*
 
 **Profiles** sets the name used in multiplayer and your character. **Options** contains graphics, sound and camera settings. **Extras** shows your best scores on this device.
 
+**Options → Motion blur on fast turns** softens the edges of the view during quick mouse or touch turns. The weapon and crosshair stay sharp, and the effect stops when you slow down or aim down sights. It defaults to off if your device requests reduced motion. The game saves your choice on this device.
+
 ### Multiplayer
 
 [Play on Render](https://saintgits-fps.onrender.com/). The first load after inactivity can take a minute while the free server starts.
@@ -39,6 +41,7 @@ Use the repository-root `render.yaml` Blueprint. It selects a single free Singap
 - `npm run test:clients`: starts its own temporary server and ten full Chrome windows with High graphics, checks scene rendering, avatars, input and snapshot rates, ping, then restarts the server. Set `CHROME_PATH` for another Chrome location. A memory-limited partial run or any client averaging below 20 FPS fails the test.
 - `npm run test:clients -- local profile` measures one Chrome player at 1920×1080 High with nine idle WebSocket peers. The player walks for two seconds, then stands still while the camera continues panning. The test verifies High settings, active post-processing, the full roster and an average above 30 FPS. Set `FPS_MOOD` to `morning` (default), `evening` or `monsoon`, `FPS_SECONDS` to 10–120 (default 10), `FPS_FIRE=1` for rifle bursts, and optionally `FPS_CAPTURE` to an existing directory for four camera snapshots. Use the same hardware, weather, firing setting and duration for comparisons. Use the distributed test below to measure ten rendered clients.
 - Set `FPS_INCOMING=1` in profile mode to replace one idle peer with a rifleman who aims just above the camera. The `received` column counts incoming tracer paths. A 30-second local Monsoon run with both firing options enabled averaged 34.6 FPS at 1080p High (34 ms at the 95th percentile, 127 ms slowest frame), with 120 local shots and 108 incoming tracers on the integrated Radeon GPU.
+- Set `FPS_TURNS=1` in profile mode to enable motion blur and sweep the view using look input. The test counts `blurFrames` and checks that blur activates during fast turns and clears as each turn slows.
 
 ### 1080p High measurements
 
