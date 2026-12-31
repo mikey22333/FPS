@@ -1,16 +1,30 @@
-// Vegetation: leaf-card trees, palms, shrubs. Near and far versions, instanced, wind in the vertex shader.
+// Instanced trees, palms, shrubs and grass. Wind runs in the shared leaf shader.
 import * as THREE from 'three';
 import { InstanceBatch } from './instances.js';
 import { rng, U } from './textures.js';
 
 const mk = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-const CE = { broad: [0, 0, 1, 1], dark: [1, 0, 1, 1], light: [2, 0, 1, 1], bush: [3, 0, 1, 1], coco: [0, 1, 2, 1], royal: [2, 1, 2, 1], yellow: [0, 2, 1, 1], pink: [1, 2, 1, 1], tuft: [2, 2, 1, 1], banana: [3, 2, 1, 1], creeper: [0, 3, 1, 1], croton: [1, 3, 1, 1], mass: [2, 3, 2, 1] };
+const CE = { vein: [0, 0, 1, 1], light: [2, 0, 1, 1], coco: [0, 1, 2, 1], royal: [2, 1, 2, 1], yellow: [0, 2, 1, 1], pink: [1, 2, 1, 1], tuft: [2, 2, 1, 1], banana: [3, 2, 1, 1], creeper: [0, 3, 1, 1], croton: [1, 3, 1, 1], mass: [2, 3, 2, 1] };
 function leafAtlas() {
   const S = 1024, q = 256, C = mk(S), c = C.getContext('2d'), rn = rng(11);
   const at = (n, fn) => { const [a, b, w, h] = CE[n]; c.save(); c.beginPath(); c.rect(a * q, b * q, w * q, h * q); c.clip(); c.translate(a * q, b * q); fn(w * q, h * q); c.restore(); };
   const leaf = (x, y, l, w, a, h, s, v) => { c.save(); c.translate(x, y); c.rotate(a); const g = c.createLinearGradient(0, -w, 0, w); g.addColorStop(0, `hsl(${h},${s}%,${v * 1.25}%)`); g.addColorStop(.5, `hsl(${h},${s}%,${v}%)`); g.addColorStop(1, `hsl(${h},${s}%,${v * .72}%)`); c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(l * .4, -w, l, 0); c.quadraticCurveTo(l * .4, w, 0, 0); c.fill(); c.strokeStyle = `hsla(${h},${s}%,${v * 1.5}%,.5)`; c.lineWidth = .8; c.beginPath(); c.moveTo(0, 0); c.lineTo(l * .9, 0); c.stroke(); c.restore(); };
   const cluster = (n, N, L, W, H, Sx, V, o = {}) => at(n, (w, h) => { for (let i = 0; i < N; i++) { const t = i / N, a = rn() * 6.283, r = Math.pow(rn(), .62) * (w * .5 - L * .75), x = w / 2 + Math.cos(a) * r, y = h / 2 + Math.sin(a) * r * (o.sq || 1); leaf(x, y, L * (.7 + rn() * .5), W * (.7 + rn() * .5), a + (rn() - .5) * 2.4 + (o.droop || 0), H + (rn() - .5) * 18, Sx + rn() * 12, V * (.55 + .75 * t) * (.85 + rn() * .3)); } o.after?.(w, h); });
-  cluster('broad', 230, 34, 12, 112, 54, 34); cluster('dark', 250, 36, 11, 124, 44, 27); cluster('light', 210, 30, 8, 96, 56, 40); cluster('bush', 300, 24, 11, 110, 54, 31); cluster('creeper', 260, 24, 12, 94, 62, 28, { after: (w, h) => { for (let i = 0; i < 26; i++) { const a = rn() * 6.28, r = rn() * 95; c.fillStyle = rn() < .5 ? '#f3c21a' : '#ffd84a'; c.beginPath(); c.arc(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r, 4 + rn() * 4, 0, 7); c.fill(); } } });
+  // Opaque surface detail only. The mesh defines each leaf's silhouette and central fold.
+  at('vein', (w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    for (const [t, v] of [[0, 180], [.43, 228], [.49, 206], [.5, 255], [.51, 187], [.57, 210], [1, 171]]) g.addColorStop(t, `rgb(${v},${v},${v})`);
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    const veinRng = rng(28);
+    for (let i = -2; i < 10; i++) for (const side of [-1, 1]) {
+      const x = (i + veinRng() * .34) * w / 9, reach = w * (.22 + veinRng() * .08);
+      c.beginPath(); c.moveTo(x, h / 2); c.quadraticCurveTo(x + w * .14, h * (.5 + side * .11), x + reach, h * (.5 + side * .49));
+      c.strokeStyle = 'rgba(66,88,44,.22)'; c.lineWidth = 4; c.stroke();
+      c.strokeStyle = 'rgba(255,255,210,.78)'; c.lineWidth = 1.8; c.stroke();
+    }
+    c.fillStyle = '#ffffbc'; c.fillRect(0, h / 2 - 1.5, w, 3);
+  });
+  cluster('light', 210, 30, 8, 96, 56, 40); cluster('creeper', 260, 24, 12, 94, 62, 28, { after: (w, h) => { for (let i = 0; i < 26; i++) { const a = rn() * 6.28, r = rn() * 95; c.fillStyle = rn() < .5 ? '#f3c21a' : '#ffd84a'; c.beginPath(); c.arc(w / 2 + Math.cos(a) * r, h / 2 + Math.sin(a) * r, 4 + rn() * 4, 0, 7); c.fill(); } } });
   const flower = (n, N, cols) => cluster(n, 230, 24, 8, 105, 52, 19, { after: (w, h) => { for (let i = 0; i < N; i++) { const a = rn() * 6.28, r = Math.sqrt(rn()) * 104, x = w / 2 + Math.cos(a) * r, y = h / 2 + Math.sin(a) * r; c.fillStyle = cols[rn() * cols.length | 0]; for (let k = 0; k < 5; k++) { c.beginPath(); c.ellipse(x + Math.cos(k * 1.257) * 4.5, y + Math.sin(k * 1.257) * 4.5, 4.4, 3.4, k * 1.257, 0, 7); c.fill(); } } } });
   flower('yellow', 34, ['#f6c515', '#ffd63d', '#e9ae0c']); flower('pink', 70, ['#c2255c', '#e0457b', '#a61e4d']);
   cluster('croton', 190, 34, 8, 72, 55, 31);
@@ -53,7 +67,10 @@ function leafMat(map) {
         float patchTone = .5 + .25*sin(dot(vW.xz,vec2(.47,.29))) + .25*sin(dot(vW.xz,vec2(-.19,.31))+vW.y*.8);
         diffuseColor.rgb *= mix(vec3(.74,.88,.94), vec3(1.12,1.02,.72), smoothstep(.15,.85,patchTone)*mix(.45,1.,vAo)); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*vec3(.74,.92,1.22)+vec3(.006,.010,.036), (1.-clamp(ll*1.6,0.,1.))*.35); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      { vec3 Vv = normalize(vViewPosition); float fr = pow(1.-abs(dot(normalize(vNormal), Vv)), 2.5); totalEmissiveRadiance += uRimC * fr * uRimI * .5 * (0.35+0.65*vAo);
+      { vec3 Vv = normalize(vViewPosition); float fr = pow(1.-abs(dot(normalize(vNormal), Vv)), 2.5);
+      // Tint grazing light with the pigment of individual leaves in the top-left atlas tile.
+      vec3 rim = (vMapUv.x < .25 && vMapUv.y > .75) ? min(vec3(1.), .14 + diffuseColor.rgb * 2.8) : vec3(1.);
+      totalEmissiveRadiance += rim * uRimC * fr * uRimI * .5 * (0.35+0.65*vAo);
       { vec3 Vw=normalize(cameraPosition-vW); float thru=pow(clamp(dot(Vw,-uSunDir),0.,1.),2.5); float f2=clamp(abs(dot(normalize(vWN),uSunDir))*.6+.4,0.,1.); totalEmissiveRadiance += diffuseColor.rgb * uSunCol * thru * f2 * 1.5; } }`)
       .replace('float faceDirection = gl_FrontFacing ? 1.0 : - 1.0;', 'float faceDirection = 1.0;')
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n reflectedLight.indirectDiffuse*=vAo; reflectedLight.directDiffuse*=mix(.35,1.,vAo);');
@@ -62,7 +79,14 @@ function leafMat(map) {
 }
 class G { // geometry accumulator
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.s = []; this.a = []; this.i = []; }
-  card(ctr, ax, ay, r, nrm, col, sw, ao) { const k = this.p.length / 3, P = (s, t) => [ctr[0] + ax[0] * s + ay[0] * t, ctr[1] + ax[1] * s + ay[1] * t, ctr[2] + ax[2] * s + ay[2] * t]; for (const [s, t, x, y] of [[-1, -1, r[0], r[1]], [1, -1, r[2], r[1]], [1, 1, r[2], r[3]], [-1, 1, r[0], r[3]]]) { const q = P(s, t); this.p.push(...q); const N = typeof nrm === 'function' ? nrm(q) : nrm; this.n.push(...N); this.u.push(x, y); this.c.push(...col); this.s.push(sw); this.a.push(typeof ao === 'function' ? ao(q) : ao); } this.i.push(k, k + 1, k + 2, k, k + 2, k + 3); }
+  vertex(p, n, u, v, col, sw, ao, value = 1) {
+    this.p.push(...p); this.n.push(...n); this.u.push(u, v);
+    this.c.push(col[0] * value, col[1] * value, col[2] * value); this.s.push(sw); this.a.push(ao);
+  }
+  // Keep the sample footprint inside the opaque vein tile even when a leaf spans just a few pixels.
+  blade(p, n, t, side, col, sw, ao, value) {
+    this.vertex(p, n, vein[0] + (.10 + t * .80) * (vein[2] - vein[0]), vein[1] + (.5 + side * .40) * (vein[3] - vein[1]), col, sw, ao, value);
+  }
   // Grass normals follow the whole clump, so adjoining strips shade continuously.
   bent(ang, radius, hw, h, lean, bow, segs, [u0, v0, u1, v1]) {
     const k0 = this.p.length / 3, dx = Math.cos(ang), dz = Math.sin(ang);
@@ -81,14 +105,130 @@ class G { // geometry accumulator
   geo() { const g = new THREE.BufferGeometry(), f = (n, v, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(v, k)); f('position', this.p, 3); f('normal', this.n, 3); f('uv', this.u, 2); f('color', this.c, 3); f('sway', this.s, 1); f('ao', this.a, 1); g.setIndex(this.i); return g; }
 }
 const norm = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const vein = uv('vein'), up = [0, 1, 0];
+const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
+const mix = (a, b, t) => add(a, add(b, a, -1), t);
+const across = d => norm(cross(d, Math.abs(d[1]) > .95 ? [1, 0, 0] : up));
+const radial = (u, v, a) => add(add([0, 0, 0], u, Math.cos(a)), v, Math.sin(a));
 
-function broad(seed, o) { // crown of leaf clusters on an ellipsoid
+// Tapered triangular stems use the same wind weights as their attached leaves.
+function stem(g, a, b, r, end, col, wa, wb) {
+  const d = norm(add(b, a, -1)), u = across(d), v = cross(u, d), k = g.s.length;
+  if (!end) g.blade(b, up, .9, 0, col, wb, .78, 1);
+  for (let j = 0; j < 3; j++) {
+    const n = radial(u, v, j * Math.PI * 2 / 3), light = norm(add(up, n, .85));
+    g.blade(add(a, n, r), light, .1, 0, col, wa, .54, .75);
+    if (!end) {
+      g.i.push(k + 1 + j, k, k + 1 + (j + 1) % 3);
+      continue;
+    }
+    g.blade(add(b, n, end), light, .9, 0, col, wb, .78, 1);
+    const l = k + 2 * j, m = k + 2 * ((j + 1) % 3);
+    g.i.push(l, l + 1, m, m, l + 1, m + 1);
+  }
+}
+
+// A raised midrib, rolled margins and a drooping point. Lighting blends leaf and crown normals.
+const oval = [[0, 0], [.27, -.96], [.66, -.88], [1, 0], [.61, .94], [.24, .84]];
+const rounded = [[0, 0], [.18, -.76], [.47, -1], [.76, -.62], [1, 0], [.73, .74], [.44, 1], [.14, .68]];
+function blade(g, root, d, side, length, width, curl, color, light, wind, ao, outline) {
+  const normal = cross(side, d), k = g.s.length;
+  // At middle distance the two halves hinge along the root-to-tip axis.
+  if (!outline) {
+    const fold = add(add(root, d, length * .43), normal, -curl * .7);
+    g.blade(root, light, .2, 0, color, wind, ao, .72);
+    g.blade(add(root, d, length), light, .8, 0, color, wind, ao, 1.19);
+    for (const s of [-1, 1]) g.blade(add(fold, side, s * width), norm(add(light, side, s * .35)), .45, s * .6, color, wind, ao, .94 + s * .1);
+    g.i.push(k, k + 2, k + 1, k, k + 1, k + 3);
+    return;
+  }
+  const ridge = add(add(root, d, length * .43), normal, curl);
+  g.blade(ridge, light, .43, 0, color, wind, ao, 1.06);
+  for (let j = 0; j < outline.length; j++) {
+    const [t, s] = outline[j];
+    let p = add(add(root, d, t * length), side, s * width);
+    p = add(p, normal, curl * (s ? Math.sin(t * Math.PI) * .59 - t * .32 : -t * .43));
+    const n = norm(add(add(light, side, s * .36), d, (t - .45) * .54));
+    g.blade(p, n, t, s, color, wind, ao, .69 + t * .46 + s * .08);
+    g.i.push(k, k + 1 + j, k + 1 + (j + 1) % outline.length);
+  }
+}
+
+// Linear RGB for mature leaves and fresh growth.
+const greens = {
+  broad: [[.036, .19, .024], [.19, .44, .047]], dark: [[.018, .125, .026], [.09, .30, .045]],
+  light: [[.065, .24, .032], [.23, .47, .05]], bush: [[.021, .15, .026], [.115, .36, .032]],
+  croton: [[.085, .135, .018], [.35, .39, .055]], creeper: [[.05, .13, .012], [.14, .28, .026]],
+  pink: [[.018, .078, .022], [.08, .20, .028]], yellow: [[.022, .10, .025], [.085, .22, .03]],
+};
+const blossoms = { pink: [.96, .032, .23], yellow: [1, .58, .012], creeper: [1, .65, .025] };
+
+function spray(g, o, rn, c, out, support, size, inner, mid, ncl, shade) {
+  const u = across(out), v = cross(u, out), base = add(c, out, -size * .60);
+  const [old, fresh] = greens[o.cell], bloom = blossoms[o.cell], phase = rn() * 6.28;
+  const outline = mid ? null : o.trunk === false ? rounded : oval;
+  const wood = [.094, .061, .020], stalk = [.092, .135, .022];
+  const wind = Math.min(1, o.h * .14) * (inner ? .25 : .58 + .34 * c[1] / o.h);
+  stem(g, support, base, size * .033, mid ? 0 : size * .015, wood, 0, wind * .5);
+  // The same shoots and leaf anchors survive the first LOD transition.
+  for (let j = 0; j < 4; j++) {
+    const ray = radial(u, v, phase + j * Math.PI / 2 + rn() * .45);
+    const tip = add(add(c, ray, size * (.38 + rn() * .29)), out, size * (.06 + rn() * .38));
+    const axis = norm(add(tip, base, -1)), left = across(axis), top = cross(left, axis), roll = rn() * 6.28;
+    const tone = rn() * .55, flash = rn();
+    stem(g, base, tip, size * .016, mid ? 0 : size * .004, stalk, wind * .5, wind);
+    for (let i = 0; i < 8; i++) {
+      const t = .18 + .115 * i, root = mix(base, tip, t);
+      const a = roll + (i >> 1) * 1.28 + (i % 2) * Math.PI + rn() * .5;
+      const d = norm(add(add(radial(left, top, a), axis, .38 + rn() * .65), up, rn() * .54 - .24));
+      const side = norm(cross(d, add(add(up, out, .38), ray, rn() - .5)));
+      const length = size * (.30 + rn() * .255) * (mid ? 1.22 : 1), width = length * (.195 + .105 * rn()) * (mid ? 1.43 : 1);
+      const tint = mix(old, fresh, Math.min(1, tone * t + rn() * .44));
+      if (mid && (i % 4 === 1 || i % 4 === 2)) continue;
+      const light = norm(add(ncl(root), cross(side, d), .62)), occlusion = shade(add(root, d, length * .55));
+      blade(g, root, d, side, length, width, length * .092, tint, light, wind * (.5 + t * .5), occlusion, outline);
+    }
+    if (!inner && bloom && flash < (o.cell === 'pink' ? .8 : .48)) {
+      const radius = size * (mid ? .18 : .15);
+      for (let i = 0; i < 5; i++) {
+        const d = norm(add(radial(left, top, roll + i * 1.257), axis, .43));
+        blade(g, tip, d, norm(cross(d, axis)), radius, radius * .45, radius * .17, bloom, ncl(tip), wind, .95, mid ? null : oval);
+      }
+    }
+  }
+}
+
+// A low-cost, peaked lobe for the skyline and baked shadows. Its centre projects out of the rim plane.
+function lobe(g, c, out, size, rect, col, sw, ncl, shade) {
+  const x = across(out), y = cross(x, out), k = g.s.length;
+  const [u0, v0, u1, v1] = rect, peak = add(c, out, size * .51);
+  g.vertex(peak, ncl(peak), (u0 + u1) / 2, (v0 + v1) / 2, col, sw, shade(peak));
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const p = add(add(c, x, a * size), y, b * size);
+    g.vertex(p, ncl(p), a < 0 ? u0 : u1, b < 0 ? v0 : v1, col, sw, shade(p));
+  }
+  for (let i = 0; i < 4; i++) g.i.push(k, k + i + 1, k + (i + 1) % 4 + 1);
+}
+
+function broad(seed, o, mid = false) {
   const rn = rng(seed), L = new G(), W = new G(), H = o.h, cy = o.cy ?? H * .68, R = o.r, Ry = o.ry, cc = [0, cy - Ry * .35, 0];
-  if (o.trunk !== false) { const top = cy - Ry * .35, bx = (rn() - .5) * .5, bz = (rn() - .5) * .5; W.tube([[0, -.6, 0], [bx * .3, top * .35, bz * .3], [bx, top * .75, bz], [bx * 1.3, top + Ry * .5, bz * 1.3]], [o.tr * 1.35, o.tr, o.tr * .8, o.tr * .3], o.far ? 4 : 7, [1, 1, 1]); if (!o.far) for (let i = 0; i < (o.br ?? 5); i++) { const a = i / (o.br ?? 5) * 6.28 + rn(), y0 = top * (.55 + rn() * .35), e = R * (.55 + rn() * .3); W.tube([[bx * .8, y0, bz * .8], [Math.cos(a) * e * .5, y0 + (cy - y0) * .65, Math.sin(a) * e * .5], [Math.cos(a) * e, cy + (rn() - .3) * Ry * .5, Math.sin(a) * e]], [o.tr * .5, o.tr * .33, o.tr * .1], 4, [1, 1, 1]); } }
+  const supports = [], shoots = rng(139 * seed);
+  if (o.trunk !== false) {
+    const top = cy - Ry * .35, bx = (rn() - .5) * .5, bz = (rn() - .5) * .5;
+    const apex = [bx * 1.3, top + Ry * .5, bz * 1.3]; supports.push(apex);
+    W.tube([[0, -.6, 0], [bx * .3, top * .35, bz * .3], [bx, top * .75, bz], apex], [o.tr * 1.35, o.tr, o.tr * .8, o.tr * .3], o.far ? 4 : 7, [1, 1, 1]);
+    if (!o.far) for (let i = 0; i < (o.br ?? 5); i++) {
+      const a = i / (o.br ?? 5) * 6.28 + rn(), y0 = top * (.55 + rn() * .35), e = R * (.55 + rn() * .3);
+      const joint = [Math.cos(a) * e * .5, y0 + (cy - y0) * .65, Math.sin(a) * e * .5];
+      const tip = [Math.cos(a) * e, cy + (rn() - .3) * Ry * .5, Math.sin(a) * e];
+      supports.push(joint, tip);
+      W.tube([[bx * .8, y0, bz * .8], joint, tip], [o.tr * .5, o.tr * .33, o.tr * .1], 4, [1, 1, 1]);
+    }
+  } else supports.push([0, 0, 0]);
   const N = o.n, cs = o.cs, ncl = q => norm([(q[0] - cc[0]) / R, (q[1] - cc[1]) / Ry * .9 + .25, (q[2] - cc[2]) / R]), ao = q => { const d = Math.hypot(q[0] / R, (q[1] - cy) / Ry, q[2] / R); return Math.min(1, .28 + .55 * Math.min(1, d * d) + .22 * (q[1] - cy) / Ry); };
   // A smaller shell of darker, less wind-exposed clusters shows through gaps in the outer leaves.
   function layer(count, inner) {
-    const rect = uv(inner ? (o.far ? 'mass' : 'dark') : o.cell), tint = o.tint ?? [1, 1, 1];
+    const rect = o.far && uv(inner ? 'mass' : o.cell), tint = o.tint ?? [1, 1, 1];
     const shade = inner ? q => Math.min(.6, ao(q) * .82) : ao;
     for (let i = 0; i < count; i++) {
       const t = (i + .5) / count, ph = i * 2.39996 + rn() * (inner ? .9 : .5) + (inner ? seed * .7 : 0);
@@ -97,11 +237,17 @@ function broad(seed, o) { // crown of leaf clusters on an ellipsoid
       const lump = 1 + (inner ? .1 : .16) * Math.sin(ph * 2 + seed) * r;
       const c = [Math.cos(ph) * r * R * k * lump, cy + y * Ry * k, Math.sin(ph) * r * R * k * lump];
       const out = norm([c[0], (c[1] - cy) * 1.2 + (inner ? .3 : .5), c[2]]);
-      const rnd = norm([rn() - .5, rn() - .5, rn() - .5]), f = norm(out.map((v, j) => v * (inner ? .45 : .55) + rnd[j]));
-      const ax = norm(cross(f, [rn() - .5, 1, rn() - .5])), ay = cross(ax, f);
-      const s = cs * (inner ? 1.45 + rn() * (o.far ? .3 : .35) : .8 + rn() * .45);
-      const v = inner ? .46 + rn() * .2 : .82 + rn() * .36;
-      L.card(c, ax.map(q => q * s), ay.map(q => q * s), rect, ncl, tint.map(q => v * q), inner ? .12 : .5 + .5 * c[1] / H, shade);
+      if (o.far) {
+        const s = cs * (inner ? 1.22 : .87 + rn() * .25), value = inner ? .5 : .83 + rn() * .32;
+        lobe(L, c, out, s, rect, tint.map(x => x * value), inner ? .12 : .5 + .5 * c[1] / H, ncl, shade);
+      } else {
+        let support, best = Infinity;
+        for (const p of supports) {
+          const dist = Math.hypot(...add(c, p, -1));
+          if (dist < best) { support = p; best = dist; }
+        }
+        spray(L, o, shoots, c, out, support, cs * (.84 + rn() * .28), inner, mid, ncl, shade);
+      }
     }
   }
   layer(N, false);
@@ -119,32 +265,101 @@ function tuftGeo(seed, far) {
   }
   return g.geo();
 }
-function palm(seed, o) {
+// Each frond follows a circular arc. Its rib, leaflets and simplified distant mesh
+// share the same centreline, including the twist and the weight of the trailing end.
+function frond(g, o, rn, origin, a, elevation, length, bend, roll, value, mid) {
+  const banana = o.cell === 'banana', seg = o.far ? 2 : mid ? 5 : banana ? 16 : 10;
+  const dir = [Math.cos(a), 0, Math.sin(a)], lateral = [-dir[2], 0, dir[0]], width = o.w;
+  const ribs = [], wind = Math.min(1, length * .32), sway = t => wind * t * 1.45;
+  const pigment = banana ? [.095, .34, .034] : o.cell === 'coco' ? [.12, .26, .029] : [.056, .225, .031];
+  const col = pigment.map((v, i) => v * value[i]), stemCol = [.21, .245, .053];
+  const [u0, v0, u1, v1] = uv(o.cell);
+  for (let j = 0; j <= seg; j++) {
+    const t = j / seg, e = elevation - bend * t, twist = roll * (.5 + t);
+    const p = add(add(origin, dir, length * (Math.sin(elevation) - Math.sin(e)) / bend), up, length * (Math.cos(e) - Math.cos(elevation)) / bend);
+    const side = radial(lateral, radial(up, dir, -e), twist), forward = radial(dir, up, e), n = cross(side, forward);
+    ribs.push({ p, side, forward, n });
+    if (o.far || banana) {
+      // Fold down both sides of the midrib. Occasional tears break the edges of mature banana leaves.
+      const k = g.s.length;
+      for (const s of [-1, 0, 1]) {
+        const split = !o.far && !mid && s && t > .28 && t < .9 && rn() < .13;
+        const w = o.far ? width : width * (.04 + .78 * Math.sin(Math.PI * t) ** .68) * (split ? .37 : .9 + .18 * rn());
+        const q = add(add(p, side, s * w), n, -Math.abs(s) * w * (.22 + .13 * t));
+        const normal = norm(add(add(n, side, s * .45), up, .42));
+        if (o.far) g.vertex(q, normal, u0 + t * (u1 - u0), v0 + (.5 + .5 * s) * (v1 - v0), value, sway(t), .56 + .44 * t);
+        else g.blade(q, normal, t, s, col, sway(t), .65 + .35 * t, s ? .87 : 1.32);
+      }
+      if (j) for (let h = 0; h < 2; h++) {
+        const b = k + h;
+        g.i.push(b - 3, b, b - 2, b - 2, b, b + 1);
+      }
+    }
+  }
+  if (o.far) return;
+  // Connect successive rings into a single tapered rib so there are no gaps as it bends.
+  for (let j = 0; j <= seg; j++) {
+    const { p, side, n } = ribs[j], k = g.s.length, t = j / seg, r = width * (banana ? .073 : .046) * (1.13 - t);
+    for (let h = 0; h < 3; h++) {
+      const offset = radial(n, side, h * Math.PI * 2 / 3);
+      g.blade(add(p, offset, r), norm(add(n, offset, .7)), t, 0, stemCol, sway(t), .55 + .45 * t, 1);
+      if (j) {
+        const a = k + h, b = k + (h + 1) % 3;
+        g.i.push(a - 3, a, b - 3, b - 3, a, b);
+      }
+    }
+  }
+  if (banana) return;
+  const pairs = mid ? 11 : o.h < 1 ? 21 : o.royal ? 28 : 34;
+  for (let j = 0; j < pairs; j++) for (const s of [-1, 1]) {
+    const t = .085 + .87 * (j + .5 + s * .15 + (rn() - .5) * .35) / pairs;
+    const i = Math.floor(t * seg), a = ribs[i], b = ribs[i + 1], f = t * seg - i;
+    const root = mix(a.p, b.p, f), side = mix(a.side, b.side, f), n = mix(a.n, b.n, f);
+    const reach = width * (.84 + rn() * .32) * Math.sin(Math.PI * (.06 + t * .9)) ** .63;
+    const d = norm(add(add(add([0, 0, 0], side, s), mix(a.forward, b.forward, f), .24 + .62 * t + .3 * rn()), up, -.18 - .52 * rn()));
+    const light = norm(add(add(n, side, s * .42), up, .44));
+    const half = length / pairs * (.31 + rn() * .16) * (mid ? 1.35 : 1), shade = .69 + rn() * .52;
+    blade(g, root, d, norm(cross(d, n)), reach, half, reach * .135, col.map(v => v * shade), light, sway(t), .57 + t * .43, mid ? null : oval);
+  }
+}
+
+function palm(seed, o, mid = false) {
   const rn = rng(seed), L = new G(), W = new G(), H = o.h, lean = o.lean || 0, P = [], R = []; const ns = o.far ? 3 : 7; for (let i = 0; i <= ns; i++) { const t = i / ns; P.push([lean * t * t, -.5 + (H + .5) * t, 0]); R.push(o.r0 * (1.25 - t) * (o.royal ? (t < .25 ? .95 : t < .6 ? 1.1 : .75) / (1.25 - t) : 1) + (o.royal ? 0 : .05)); } W.tube(P, R, o.far ? 5 : 8, o.royal ? [1.25, 1.22, 1.15] : [.85, .8, .72]);
   const top = [lean, H, 0]; if (o.royal) { W.tube([[top[0], H - .05, 0], [top[0], H + .5, 0], [top[0], H + 1.25, 0]], [o.r0 * .8, o.r0 * .72, .05], o.far ? 5 : 8, [.42, .72, .30]); top[1] += 1.05; }
-  const N = o.n, seg = o.far ? 2 : 4; for (let i = 0; i < N; i++) { const a = i * 2.39996 + rn() * .3, t = i / N, el = o.royal ? 1.15 - 1.35 * t : 1.25 - 2.0 * t, l = o.l * (.78 + rn() * .38), dx = Math.cos(a), dz = Math.sin(a), wd = o.w, u = uv(o.cell), v = .8 + rn() * .35, col = !o.royal && t > .86 ? [1.5 * v, 1.02 * v, .55 * v] : [v, v, v]; let p = [...top], e = el; const sx = -dz, sz = dx; const k0 = L.p.length / 3, roll = (rn() - .5) * .95, bend = (.82 + rn() * .36); for (let j = 0; j <= seg; j++) { const f = j / seg, side = [sx * Math.cos(roll), Math.sin(roll), sz * Math.cos(roll)], up = norm([-dx * Math.sin(e), Math.cos(e), -dz * Math.sin(e)]); for (const s of [-1, 1]) { const dr = -.18 * Math.abs(s) * wd * f; L.p.push(p[0] + side[0] * wd * s, p[1] + side[1] * wd * s + dr, p[2] + side[2] * wd * s); L.n.push(...norm([up[0] + side[0] * s * .4, up[1] + .35, up[2] + side[2] * s * .4])); L.u.push(u[0] + (u[2] - u[0]) * f, s < 0 ? u[1] : u[3]); const shade = (s < 0 ? .78 : 1.04) * (.88 + .12 * f); L.c.push(col[0] * shade, col[1] * shade, col[2] * (shade * .92 + .08)); L.s.push(.35 + f * 1.4); L.a.push(.5 + .5 * f); } if (j < seg) { const st = l / seg; p = [p[0] + dx * Math.cos(e) * st, p[1] + Math.sin(e) * st, p[2] + dz * Math.cos(e) * st]; e -= (o.droop ?? 1.5) * bend / seg; } } for (let j = 0; j < seg; j++) { const k = k0 + j * 2; L.i.push(k, k + 2, k + 3, k, k + 3, k + 1); } }
+  const details = rng(seed * 17);
+  for (let i = 0; i < o.n; i++) {
+    const a = i * 2.39996 + rn() * .3, t = i / o.n;
+    const elevation = o.royal ? 1.15 - 1.35 * t : o.h < 2 ? 1.42 - 1.36 * t : 1.25 - 2.0 * t;
+    const l = o.l * (.78 + rn() * .38), v = .8 + rn() * .35, col = !o.royal && t > .86 ? [1.5 * v, 1.02 * v, .55 * v] : [v, v, v];
+    const roll = (rn() - .5) * .95, bend = o.droop * (.82 + rn() * .36);
+    frond(L, o, details, top, a, elevation, l, bend, roll, col, mid);
+  }
   return { leaf: L.geo(), wood: W.geo(), bark: 'palmbark' };
 }
-// kinds: near/far pairs; r = trunk collision radius
+function species(build, collision, shape, distant) {
+  const far = { ...shape, ...distant, far: true };
+  return { ...collision, near: s => build(s, shape), mid: s => build(s, shape, true), far: s => build(s, far) };
+}
 // r = collision radius (0 = walk-through), h = collision height, both scaled by instance size
 export const FLORA = {
-  broad: { r: .34, near: s => broad(s, { h: 10.5, r: 4.7, ry: 3.3, tr: .3, n: 86, cs: 1.45, cell: 'broad' }), far: s => broad(s, { h: 10.5, r: 4.9, ry: 3.4, tr: .3, n: 15, cs: 2.6, cell: 'mass', far: 1 }) },
-  tall: { r: .3, near: s => broad(s, { h: 14, r: 3.7, ry: 4.6, tr: .27, n: 88, cs: 1.42, cell: 'dark', cy: 9.2, tint: [1, 1.05, 1] }), far: s => broad(s, { h: 14, r: 3.9, ry: 4.7, tr: .27, n: 15, cs: 2.5, cell: 'mass', cy: 9.2, far: 1, tint: [.8, .9, .8] }) },
-  coco: { r: .2, near: s => palm(s, { h: 11, r0: .17, lean: 1.6, n: 20, l: 4.6, w: .85, cell: 'coco', droop: 1.7 }), far: s => palm(s, { h: 11, r0: .17, lean: 1.6, n: 13, l: 4.6, w: 1, cell: 'coco', droop: 1.7, far: 1 }) },
-  shrub: { r: .95, h: 1.7, near: s => broad(s, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 26, cs: .75, cell: 'bush', trunk: false, inner: 6 }), far: s => broad(s, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 7, cs: 1.25, cell: 'mass', trunk: false, far: 1 }) },
-  royal: { r: .24, near: s => palm(s, { h: 6.4, r0: .23, n: 15, l: 3.3, w: .62, cell: 'royal', droop: 1.55, royal: 1 }), far: s => palm(s, { h: 6.4, r0: .23, n: 11, l: 3.3, w: .75, cell: 'royal', droop: 1.55, royal: 1, far: 1 }) },
-  young: { r: .13, near: s => broad(s, { h: 9, cy: 5.4, r: 1.85, ry: 3.5, tr: .11, n: 60, cs: .78, cell: 'light', br: 6 }), far: s => broad(s, { h: 9, cy: 5.4, r: 1.9, ry: 3.5, tr: .11, n: 14, cs: 1.4, cell: 'light', far: 1 }) },
-  topiary: { r: .5, h: 1.05, near: s => broad(s, { h: 1.1, cy: .55, r: .62, ry: .6, n: 26, cs: .34, cell: 'croton', trunk: false, tint: [.95, 1.05, .8] }), far: s => broad(s, { h: 1.1, cy: .55, r: .62, ry: .6, n: 8, cs: .55, cell: 'croton', trunk: false, far: 1, tint: [.95, 1.05, .8] }) },
-  hedgeY: { r: .75, h: 1.3, near: s => broad(s, { h: 1.3, cy: .5, r: .95, ry: .75, n: 24, cs: .5, cell: 'yellow', trunk: false }), far: s => broad(s, { h: 1.3, cy: .5, r: .95, ry: .75, n: 7, cs: .85, cell: 'yellow', trunk: false, far: 1 }) },
-  bougain: { r: .85, h: 1.55, near: s => broad(s, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 26, cs: .55, cell: 'pink', trunk: false }), far: s => broad(s, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 7, cs: .9, cell: 'pink', trunk: false, far: 1 }) },
-  creeper: { r: 0, near: s => broad(s, { h: 1.4, cy: .35, r: 1.45, ry: .75, n: 42, cs: .55, cell: 'creeper', trunk: false }), far: s => broad(s, { h: 1.4, cy: .35, r: 1.45, ry: .75, n: 10, cs: .95, cell: 'creeper', trunk: false, far: 1 }) },
-  areca: { r: .3, h: 2, near: s => palm(s, { h: .5, r0: .06, n: 13, l: 1.7, w: .32, cell: 'royal', droop: 1.3 }), far: s => palm(s, { h: .5, r0: .06, n: 8, l: 1.7, w: .4, cell: 'royal', droop: 1.3, far: 1 }) },
-  banana: { r: .22, h: 2.4, near: s => palm(s, { h: 1.7, r0: .13, n: 9, l: 2.3, w: .42, cell: 'banana', droop: 1.5 }), far: s => palm(s, { h: 1.7, r0: .13, n: 6, l: 2.3, w: .5, cell: 'banana', droop: 1.5, far: 1 }) },
+  broad: species(broad, { r: .34 }, { h: 10.5, r: 4.7, ry: 3.3, tr: .3, n: 86, cs: 1.45, cell: 'broad' }, { r: 4.9, ry: 3.4, n: 15, cs: 2.6, cell: 'mass' }),
+  tall: species(broad, { r: .3 }, { h: 14, r: 3.7, ry: 4.6, tr: .27, n: 88, cs: 1.42, cell: 'dark', cy: 9.2 }, { r: 3.9, ry: 4.7, n: 15, cs: 2.5, cell: 'mass', tint: [.8, .9, .8] }),
+  coco: species(palm, { r: .2 }, { h: 11, r0: .17, lean: 1.6, n: 20, l: 4.6, w: .85, cell: 'coco', droop: 1.7 }, { n: 13, w: 1 }),
+  shrub: species(broad, { r: .95, h: 1.7 }, { h: 2, cy: .8, r: 1.5, ry: 1.0, n: 26, cs: .75, cell: 'bush', trunk: false, inner: 6 }, { n: 7, cs: 1.25, cell: 'mass' }),
+  royal: species(palm, { r: .24 }, { h: 6.4, r0: .23, n: 15, l: 3.3, w: .62, cell: 'royal', droop: 1.55, royal: 1 }, { n: 11, w: .75 }),
+  young: species(broad, { r: .13 }, { h: 9, cy: 5.4, r: 1.85, ry: 3.5, tr: .11, n: 60, cs: .78, cell: 'light', br: 6 }, { r: 1.9, n: 14, cs: 1.4 }),
+  topiary: species(broad, { r: .5, h: 1.05 }, { h: 1.1, cy: .55, r: .62, ry: .6, n: 26, cs: .34, cell: 'croton', trunk: false }, { n: 8, cs: .55, tint: [.95, 1.05, .8] }),
+  hedgeY: species(broad, { r: .75, h: 1.3 }, { h: 1.3, cy: .5, r: .95, ry: .75, n: 24, cs: .5, cell: 'yellow', trunk: false }, { n: 7, cs: .85 }),
+  bougain: species(broad, { r: .85, h: 1.55 }, { h: 1.6, cy: .7, r: 1.05, ry: .85, n: 26, cs: .55, cell: 'pink', trunk: false }, { n: 7, cs: .9 }),
+  creeper: species(broad, { r: 0 }, { h: 1.4, cy: .35, r: 1.45, ry: .75, n: 42, cs: .55, cell: 'creeper', trunk: false }, { n: 10, cs: .95 }),
+  areca: species(palm, { r: .3, h: 2 }, { h: .5, r0: .06, n: 13, l: 1.7, w: .32, cell: 'royal', droop: 1.3 }, { n: 8, w: .4 }),
+  banana: species(palm, { r: .22, h: 2.4 }, { h: 1.7, r0: .13, n: 9, l: 2.3, w: .42, cell: 'banana', droop: 1.5 }, { n: 6, w: .5 }),
   tuft: { r: 0, near: s => ({ leaf: tuftGeo(s, 0), wood: null }), far: s => ({ leaf: tuftGeo(s, 1), wood: null }) },
 };
 const RANGE = { broad: 62, tall: 62, coco: 58, shrub: 34, royal: 60, young: 60, topiary: 40, hedgeY: 34, bougain: 34, creeper: 45, areca: 30, banana: 40, tuft: 46 };
-// Grass switches to cheaper strips at NEAR and disappears at RANGE.
-const NEAR = { tuft: 20 };
+// Modelled leaves give way to simpler leaves at NEAR, then textured lobes at RANGE.
+// Grass keeps its two tiers and disappears at RANGE.
+const NEAR = { broad: 19, tall: 19, coco: 22, shrub: 12, royal: 22, young: 16, topiary: 12, hedgeY: 12, bougain: 12, creeper: 13, areca: 14, banana: 16, tuft: 20 };
 
 export class Flora {
   constructor(mats, items) { // items: {k,x,y,z,r,s}
@@ -162,10 +377,26 @@ export class Flora {
           tint.set(k === 'tuft' ? [q * (.86 + rn() * .34), q * (1 + rn() * .05), q * (.68 + rn() * .28)]
             : [q * (.92 + rn() * .3), q, q * (.8 + rn() * .3)], i * 3);
         });
-        const S = { k, L, mats4, tint, range: RANGE[k], near: null, far: null }; for (const lod of ['near', 'far']) { if (!F[lod]) continue; const g = F[lod](v * 7 + 3), parts = [[g.leaf, LM]]; if (g.wood) parts.push([g.wood, mats[g.bark]]); S[lod] = parts.map(([geo, mat]) => { const im = new THREE.InstancedMesh(geo, mat, L.length); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true; im.receiveShadow = lod === 'near'; im.count = 0; if (mat === LM) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.length * 3), 3); this.group.add(im); return im; }); } this.sets.push(S); } }
+        const S = { k, L, mats4, tint, range: RANGE[k] };
+        for (const lod of ['near', 'mid', 'far']) {
+          if (!F[lod]) continue;
+          const g = F[lod](v * 7 + 3), parts = [[g.leaf, LM]];
+          if (g.wood) parts.push([g.wood, mats[g.bark]]);
+          S[lod] = parts.map(([geo, mat]) => {
+            const im = new THREE.InstancedMesh(geo, mat, L.length);
+            im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            im.frustumCulled = false; im.castShadow = true; im.receiveShadow = lod !== 'far'; im.count = 0;
+            if (mat === LM) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(L.length * 3), 3);
+            this.group.add(im); return im;
+          });
+        }
+        this.sets.push(S);
+      }
+    }
     this.last = null; this.fr = new THREE.Frustum(); this.pm = new THREE.Matrix4(); this.direction = new THREE.Vector3();
     for (const s of this.sets) {
       s.close = new InstanceBatch(s.near, s.mats4, s.tint);
+      if (s.mid) s.middle = new InstanceBatch(s.mid, s.mats4, s.tint);
       if (s.far) s.distant = new InstanceBatch(s.far, s.mats4, s.tint);
     }
   }
@@ -175,13 +406,14 @@ export class Flora {
     if (!on) return;
     for (const s of this.sets) {
       s.close.candidates.length = 0;
+      if (s.middle) s.middle.candidates.length = 0;
       if (s.distant) s.distant.candidates.length = 0;
       const list = (s.distant || s.close).candidates;
       if (s.k !== 'tuft') for (let i = 0; i < s.L.length; i++) {
         const t = s.L[i];
         if (t.x >= -130 && t.x <= 232 && t.y >= -222 && t.y <= 208) list.push(i);
       }
-      s.close.update(null); s.distant?.update(null);
+      s.close.update(null); s.middle?.update(null); s.distant?.update(null);
     }
   }
   // re-bucket by distance and view cone; margin keeps shadow casters just outside the view
@@ -193,19 +425,21 @@ export class Flora {
     this.fr.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     for (const s of this.sets) {
       if (rebuild) {
-        const M = s.mats4, near2 = ((NEAR[s.k] ?? s.range) * this.q) ** 2;
+        const M = s.mats4, near2 = (NEAR[s.k] * this.q) ** 2, range2 = (s.range * this.q) ** 2;
         const small = s.k === 'shrub' || s.k === 'hedgeY' || s.k === 'bougain';
         const max = s.k === 'tuft' ? s.range * this.q : small ? 170 * this.q : 900;
         s.close.candidates.length = 0;
+        if (s.middle) s.middle.candidates.length = 0;
         if (s.distant) s.distant.candidates.length = 0;
         for (let i = 0; i < s.L.length; i++) {
           const dx = M[i*16+12] - p.x, dz = M[i*16+14] - p.z, D = dx*dx + dz*dz;
           if (D > max*max || (D > 900 && (dx*d.x + dz*d.z) / Math.sqrt(D) < wide)) continue;
-          (D < near2 || !s.distant ? s.close : s.distant).candidates.push(i);
+          const batch = D < near2 || !s.distant ? s.close : s.middle && D < range2 ? s.middle : s.distant;
+          batch.candidates.push(i);
         }
       }
       // Test the current projection even between LOD updates (ADS, head bob, roll).
-      s.close.update(this.fr); s.distant?.update(this.fr);
+      s.close.update(this.fr); s.middle?.update(this.fr); s.distant?.update(this.fr);
     }
     return this.fr;
   }
