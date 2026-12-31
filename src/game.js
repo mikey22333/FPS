@@ -91,8 +91,8 @@ async function load() {
   requestAnimationFrame(loop); window.ready = true;
 }
 function mood(n) { if (G.sky.name === n) return; G.sky.set(n); wind.strength.value = n === 'monsoon' ? 2.4 : 0; post.mood(G.sky.m, G.sky.dir);
-  G.W.updateVehicles(null); // Off-camera vehicles still cast shadows.
-  G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.tornado.active = !!G.sky.m.rain; G.debris.m.visible = !!G.sky.m.rain; if (G.sky.m.rain) { G.tornado.pickTarget(); G.tornado.placeMap(G.pl ? G.pl.p.x - 70 : 50, G.pl ? -G.pl.p.z - 40 : 35); } G.view.sun.copy(G.sky.dir); G.W.setClock(); G.W.setLamps?.(n === 'monsoon' ? 1 : 0); }
+  G.W.updateVehicles(null); G.W.F.update(C, true); G.W.updateVehicles(G.W.F.fr); // Refresh plants and parked vehicles for the current camera.
+  G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.tornado.active = !!G.sky.m.rain; G.debris.m.visible = !!G.sky.m.rain; if (G.sky.m.rain) { G.tornado.pickTarget(); G.tornado.placeMap(G.pl ? G.pl.p.x - 70 : 50, G.pl ? -G.pl.p.z - 40 : 35); } G.view.sun.copy(G.sky.dir); G.W.setClock(); G.W.setLamps?.(n === 'evening' ? .52 : n === 'monsoon' ? 1 : 0); if (G.state === 'menu') { fly.o = -1; G.draw(0); } }
 // draw one of everything so no shader is compiled during play
 function warm() { const c = V(100, 0, -16); C.position.set(100, 0, -10); C.lookAt(c); G.view.begin(); let i = 0; for (const k in KIND) G.view.pose({ k, p: V(98 + i++, -4, -16), yaw: 0, ph: 0, sp: 0, aim: 1, spin: 0, gn: V(0, 1, 0), sun: true, gy: -4 }); G.view.end(); G.fx.explode(c, 2 * K, { n: V(0, 1, 0) }); G.fx.casing(c, V()); G.props.setRelay(V(101, -4, -16)); G.props.zone(3); G.fx.update(.01, C, G.solid); G.pl.put(100, 0, -10, 0); G.arms.reset(); draw(.016); for (const k of ORDER) { G.arms.pick(k, true); G.arms.root.visible = true; G.arms.draw(R, .016); } G.fx.clear(); G.fx.L.length = 0; G.props.clear(); G.view.begin(); G.view.end(); }
 
@@ -190,7 +190,7 @@ function crates(dt, walk) { if (walk) return; let c = null; const p = G.pl.p; fo
 function drones() { let b = null, w = null; for (const e of G.army.list) { if (e.k === 'drone' && (!b || e.d < b.d)) b = e; if (e.k === 'warden') w = e; } const f = (e, id, n, v, r) => { let g = 0, pan = 0; if (e) { const dx = e.p.x - C.position.x, dy = e.p.y - C.position.y, dz = e.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; g = v / (1 + (L / (7 * K)) ** 1.6); pan = (dx * _r.x + dy * _r.y + dz * _r.z) / L * .8; } G.audio.loop(id, n, g, pan, r, 'sfx'); }; f(b, 'dr', 'hum', .22, 1 + (b ? b.v.length() * .03 * SCALE : 0)); f(w, 'wd', 'servo', .4, 1 + (w ? w.sp * .1 * SCALE : 0)); }
 function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2;
   const frustum = G.W.F.update(C);
-  G.W.updateVehicles(frustum); G.W.lampPool?.(C);
+  G.W.updateVehicles(frustum);
   post.size(ql);
   if (post.on) { post.begin(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt, true); post.end(dt, G.time2, C); }
   else { R.clear(); R.render(G.S, C); G.tris = R.info.render.triangles; G.calls = R.info.render.calls; if ((G.state === 'play' || G.state === 'pause') && G.mode) G.arms.draw(R, dt); } }

@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { U } from './textures.js';
 export const MOODS = {
   morning: { name: 'Morning', az: 116, el: 37, sun: '#ffd9a0', si: 3.6, top: '#28556e', mid: '#70a9aa', hor: '#e9c99c', ground: '#5f6d4a', hemiS: '#a2c9d4', hemiG: '#777560', hi: 1.0, env: .62, fog: '#d9b58d', fd: .0028, cover: .32, cl: '#ffe9c4', cd: '#7d84c0', exp: 1.0, rim: '#ffcf9e', rimI: .45, sat: 1.06, vig: .85, bloom: .55 },
-  evening: { name: 'Golden evening', az: 262, el: 13, sun: '#ffbe6e', si: 4.3, top: '#5b7d9e', mid: '#e98a5f', hor: '#ffc06a', ground: '#6b4a3d', hemiS: '#f2bd84', hemiG: '#8a5a3c', hi: .85, env: .60, fog: '#eaa96f', fd: .0021, cover: .45, cl: '#ffe3b0', cd: '#96604f', exp: 1.08, rim: '#ffb35c', rimI: .65, sat: 1.14, vig: 1.0, bloom: .85, post: 1.15, tintA: [1.07, .99, .86], tintB: [1.13, 1.02, .80] },
+  evening: { name: 'Blue-hour sunset', az: 262, el: 10, sun: '#ffd0a0', si: 2.85, top: '#344866', mid: '#827188', hor: '#e7a078', ground: '#5d595b', hemiS: '#aebbd0', hemiG: '#77717a', hi: .91, env: .60, fog: '#b1a0a0', fd: .00135, cover: .36, cl: '#f3d5c0', cd: '#665c70', exp: 1.02, rim: '#ffd1a1', rimI: .48, sat: 1.08, vig: .88, bloom: .60, post: 1.0, tintA: [.87, .93, 1.08], tintB: [1.09, 1.01, .92] },
   monsoon: { name: 'Monsoon', az: 200, el: 55, sun: '#cfd8dc', si: .5, top: '#121a25', mid: '#26364a', hor: '#4e5f61', ground: '#2e3a2f', hemiS: '#7d99a8', hemiG: '#3d4034', hi: .82, env: .5, fog: '#4a585c', fd: .0048, cover: .97, cl: '#6d7c89', cd: '#18222e', exp: .86, rim: '#9fc4d4', rimI: .3, sat: 1.12, vig: 1.05, bloom: 1.2, rain: true },
 };
 const VS = `varying vec3 vD; void main(){ vD=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.); gl_Position=p.xyww; }`;

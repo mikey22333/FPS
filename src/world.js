@@ -49,15 +49,12 @@ export async function buildWorld(o = {}) {
   // entries are either [x, y, z] lamp positions or {p, c, i, d} interior fixtures; rooms first
   const lampPts3 = K.lights.filter(q => Array.isArray(q)).map(p => [p[0], p[2], -p[1]]);
   for (const q of K.lights.filter(q => !Array.isArray(q)).slice(0, 6)) { const l = new THREE.PointLight(q.c || '#ffe2b0', (q.i ?? 1.1) * 6, q.d ?? 13, 1.8); l.position.set(q.p[0], q.p[2], -q.p[1]); G.add(l); }
-  const lampPool = [];
-  for (let i = 0; i < 8; i++) { const l = new THREE.PointLight('#ffb36b', 0, 24, 1.8); G.add(l); lampPool.push(l); }
   const glowMat = new THREE.MeshBasicMaterial({ color: '#e6dfc4' });
   const glow = new THREE.InstancedMesh(new THREE.SphereGeometry(.3, 10, 8), glowMat, lampPts3.length);
-  { const d = new THREE.Object3D(); lampPts3.forEach((p, i) => { const s = p[1] - gz(p[0], -p[2]) > 5 ? 1.3 : 1; d.position.set(p[0], p[1], p[2]); d.scale.setScalar(s); d.updateMatrix(); glow.setMatrixAt(i, d.matrix); }); glow.frustumCulled = false; glow.visible = false; }
+  { const d = new THREE.Object3D(); lampPts3.forEach((p, i) => { const s = p[1] - gz(p[0], -p[2]) > 5 ? .48 : .34; d.position.set(p[0], p[1], p[2]); d.scale.setScalar(s); d.updateMatrix(); glow.setMatrixAt(i, d.matrix); }); glow.frustumCulled = false; glow.visible = false; }
   G.add(glow);
-  let lampLevel = 0; const glowOff = new THREE.Color('#e6dfc4'), glowOn = new THREE.Color(2.3, 1.28, .42);
-  const setLamps = k => { lampLevel = k; glow.visible = k > .02; glowMat.color.copy(glowOff).lerp(glowOn, k); for (const l of lampPool) l.intensity = 72 * k; };
-  const lampPoolPos = cam => { if (!lampLevel) return; const cp = cam.position; lampPts3.sort((a, b) => { const da = (a[0] - cp.x) * (a[0] - cp.x) + (a[1] - cp.y) * (a[1] - cp.y) + (a[2] - cp.z) * (a[2] - cp.z), db = (b[0] - cp.x) * (b[0] - cp.x) + (b[1] - cp.y) * (b[1] - cp.y) + (b[2] - cp.z) * (b[2] - cp.z); return da - db; }); lampPool.forEach((l, i) => { const p = lampPts3[i]; if (p) l.position.set(p[0], p[1], p[2]); }); };
+  const glowOff = new THREE.Color('#e6dfc4'), glowOn = new THREE.Color(1.55, 1.12, .72);
+  const setLamps = k => { glow.visible = k > .02; glowMat.color.copy(glowOff).lerp(glowOn, k); };
   await tick(.62, 'Laying lawns and laterite'); const Tr = await buildTerrain(null, groundPaint, field); S.add(Tr.mesh); S.add(buildFar(far));
   await tick(.8, 'Parking the college buses'); for (const t of K.inst) { const m = MODELS[t.k]; if (!m || t.z === null) continue;
       const a = t.r * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), P = [[0, 0]];
@@ -81,5 +78,5 @@ export async function buildWorld(o = {}) {
   if (K.wires) { const p = []; for (const [a, b] of K.wires) for (let i = 0; i < 8; i++) for (const t of [i / 8, (i + 1) / 8]) p.push(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t - 1.1 * 4 * t * (1 - t), -(a[1] + (b[1] - a[1]) * t)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); S.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: '#2a2a2a' }))); }
   const hands = []; for (const c of K.marks) if (c.k === 'clock') { const g = new THREE.Group(), a = c.a * Math.PI / 180; g.position.set(c.p[0], c.p[2], -c.p[1]); g.rotation.y = a; const H = (l, w) => { const q = new THREE.BoxGeometry(w, l, .03); q.translate(0, l * .42, .03); const m = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ color: '#16110e', roughness: .6 })); g.add(m); return m; }; hands.push([H(.62, .10), H(.98, .07)]); S.add(g); }
   const setClock = (d = new Date()) => { const m = d.getMinutes() + d.getSeconds() / 60, h = d.getHours() % 12 + m / 60; for (const [a, b] of hands) { a.rotation.z = -h * Math.PI / 6; b.rotation.z = -m * Math.PI / 30; } }; setClock();
-  await tick(.94, 'Checking the corridors'); return { S, M, K, T: Tr, G, F, V, U, updateVehicles, setClock, setLamps, lampPool: lampPoolPos };
+  await tick(.94, 'Checking the corridors'); return { S, M, K, T: Tr, G, F, V, U, updateVehicles, setClock, setLamps };
 }
