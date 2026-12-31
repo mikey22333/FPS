@@ -44,7 +44,15 @@ export class Audio {
   // percussion score: level 0 silence, 1 pulse, 2 full
   music() { const c = this.ctx, L = this.level, st = 60 / (L > 1.5 ? 126 : 108) / 4; if (this.next < c.currentTime - .5) this.next = c.currentTime + .05; while (this.next < c.currentTime + .14) { const i = this.step % 32, b = i % 16, bar = (this.step >> 4) % 4, H = (n, v, r = 1) => { const q = this.buf(n); if (!q) return; const s = c.createBufferSource(), g = c.createGain(); s.buffer = q; s.playbackRate.value = r * rnd(.985, 1.015); g.gain.value = v * rnd(.85, 1.05); s.connect(g); g.connect(this.mus); s.start(this.next); };
       if (L > .5) { if ([0, 6, 10].includes(b)) H('ch3', .75); if (L <= 1.5) { if ([4, 12, 14].includes(b)) H('ch2', .22, .9); if (b === 8) H('ch1', .2); } else { if ([0, 3, 4, 6, 8, 11, 12, 14].includes(b)) H('ch1', b % 4 ? .34 : .5, b % 8 === 4 ? 1.12 : 1); if (b % 2) H('ch2', .24, 1.05); if (bar === 3 && b > 9) H('ch1', .3 + (b - 9) * .06, 1.06); if ([4, 12].includes(b)) H('cym', .22); if (b === 0) H('ch3', .5, .8); } } this.next += st; this.step++; } }
-  update(dt, o) { if (!this.ok || this.ctx.state !== 'running') return; const m = this.mood; this.loop('wind', 'wind', m === 'monsoon' ? .82 : .28); this.loop('crick', 'crick', m === 'evening' ? .10 : 0); this.loop('rain', 'rain', m === 'monsoon' ? (o?.roof ? .38 : .72) : 0, 0, o?.roof ? .8 : 1); if (m !== 'monsoon' && Math.random() < dt * (m === 'morning' ? .55 : .25)) this.bird(); this.music(); }
+  update(dt, { roof, breeze = .68 } = {}) {
+    if (!this.ok || this.ctx.state !== 'running') return;
+    const m = this.mood, storm = m === 'monsoon';
+    this.loop('wind', 'wind', storm ? .82 : (.09 + .25 * breeze) * (roof ? .32 : 1));
+    this.loop('crick', 'crick', m === 'evening' ? .10 : 0);
+    this.loop('rain', 'rain', storm ? (roof ? .38 : .72) : 0, 0, roof ? .8 : 1);
+    if (!storm && Math.random() < dt * (m === 'morning' ? .55 : .25)) this.bird();
+    this.music();
+  }
   set(k, v) { this.vol[k] = v; if (!this.ok) return; if (k === 'master') this.out.gain.setTargetAtTime(v, this.ctx.currentTime, .03); else this.mus.gain.setTargetAtTime(v * .55, this.ctx.currentTime, .03); }
   hush(on) { if (this.ok) { on ? this.ctx.suspend() : this.ctx.resume(); } }
 }

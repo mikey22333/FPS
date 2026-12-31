@@ -22,7 +22,7 @@ import { MpSession } from './mp/session.js';
 import { sanitizeName } from '../shared/protocol.js';
 import { START, CRATES, SHOTS, RELAYS } from './places.js';
 import { gz } from './terrain.js';
-import { wind } from './flora.js';
+import { wind } from './wind.js';
 import { SCALE, K } from './scale.js';
 const $ = s => document.querySelector(s), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), D = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), DEV = /[?&]dev/.test(location.search), TOUCH = matchMedia('(pointer: coarse)').matches && !matchMedia('(pointer: fine)').matches;
 const store = { get(k, d) { try { const v = localStorage.getItem('sgfps.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem('sgfps.' + k, JSON.stringify(v)); } catch { } } };
@@ -90,7 +90,7 @@ async function load() {
   $('#load').hidden = true; $('#main').hidden = false; G.state = 'menu'; menu(); if (DEV) { G.step = step; G.draw = draw; G.start = start; G.I = I; G.opt = opt; G.mood = mood; G.THREE = THREE; G.quality = quality; G.shots = SHOTS; G.RELAYS = RELAYS; G.DIFF = DIFF; G.openMap = openMap; }
   requestAnimationFrame(loop); window.ready = true;
 }
-function mood(n) { if (G.sky.name === n) return; G.sky.set(n); wind.strength.value = n === 'monsoon' ? 2.4 : 0; post.mood(G.sky.m, G.sky.dir);
+function mood(n) { if (G.sky.name === n) return; G.sky.set(n); post.mood(G.sky.m, G.sky.dir);
   G.W.updateVehicles(null); G.W.F.update(C, true); G.W.updateVehicles(G.W.F.fr); // Refresh plants and parked vehicles for the current camera.
   G.fx.size(1100, G.state === 'menu' ? 52 : C.fov);
   G.sky.bakeShadow(G.W.F, G.S, C); G.fx.env(G.sky); G.arms.env(G.sky, G.S); G.audio.mood = n; G.rain.m.visible = !!G.sky.m.rain; G.tornado.active = !!G.sky.m.rain; G.debris.m.visible = !!G.sky.m.rain; if (G.sky.m.rain) { G.tornado.pickTarget(); G.tornado.placeMap(G.pl ? G.pl.p.x - 70 : 50, G.pl ? -G.pl.p.z - 40 : 35); } G.view.sun.copy(G.sky.dir); G.W.setClock(); G.W.setLamps?.(n === 'evening' ? .52 : n === 'monsoon' ? 1 : 0); if (G.state === 'menu') { fly.o = -1; G.draw(0); } }
@@ -182,14 +182,14 @@ function step(dt) {
     else if (grip > .45) p.shake = Math.max(p.shake, grip * .45); }
   const px = G.tornado.prox(p.p);
   if (px > .4 && (G.twT = (G.twT || 0) - dt) < 0) { G.twT = 4; G.hud.say('🌪 Tornado', 'move away!', 3); } } G.rain.update(dt, C, G.fx); G.debris.update(dt, C, G.time); if ((G.thT = (G.thT ?? 4) - dt) < 0) { G.thT = 2.5 + Math.random() * 5.5; G.sky.strike(); if (Math.random() < .7) setTimeout(() => G.sky.strike(), 90 + Math.random() * 240); G.audio.thunder(); const R = Math.random() < .35 ? 26 : 80, ax = C.position.x + (Math.random() - .5) * R, az = C.position.z + (Math.random() - .5) * R, ay = 34 + Math.random() * 14, gy = G.solid.floor(ax, ay, az, 90).y; G.fx.lightning(V(ax, ay, az), V(ax + (Math.random() - .5) * 9, gy, az + (Math.random() - .5) * 9)); if (Math.random() < .3) { const bx = ax + rnd(14), bz = az + rnd(14); G.fx.lightning(V(bx, ay + 6, bz), V(bx, G.solid.floor(bx, ay, bz, 90).y, bz)); } } }
-  G.audio.listen(C, _r.set(1, 0, 0).applyQuaternion(C.quaternion)); G.audio.update(dt, { roof: G.roof }); drones(); if (!walk && p.hp < 30 && !p.dead) { if ((G.hb = (G.hb || 0) - dt) < 0) { G.hb = .95; G.snd('beat', { v: .6, j: 0 }); } }
+  G.audio.listen(C, _r.set(1, 0, 0).applyQuaternion(C.quaternion)); G.audio.update(dt, { roof: G.roof, breeze: wind.strength.value }); drones(); if (!walk && p.hp < 30 && !p.dead) { if ((G.hb = (G.hb || 0) - dt) < 0) { G.hb = .95; G.snd('beat', { v: .6, j: 0 }); } }
   G.hud.update(dt); G.playT += dt; if (p.dead && G.mode.id !== 'ffa' && (G.deadT -= dt) <= 0) G.finish(false);
 }
 function push(x, z, r, y0, y1) { const p = G.pl; if (p.p.y > y1 - .05 * K || p.p.y + p.h < y0) return; const dx = p.p.x - x, dz = p.p.z - z, L = Math.hypot(dx, dz), m = r + .30 * K; if (L < m && L > 1e-4) { const k = (m - L) / L; if (!G.solid.hits(p.p.x + dx * k, p.p.y + .46, p.p.z + dz * k, .28 * K, Math.max(.6 * K, p.h - .46))) { p.p.x += dx * k; p.p.z += dz * k; } } }
 function crates(dt, walk) { if (walk) return; let c = null; const p = G.pl.p; for (const q of G.props.crates) if (q.cd <= 0 && Math.hypot(q.p.x - p.x, q.p.z - p.z) < 1.9 * K && Math.abs(q.p.y - p.y) < 1.4 * K) c = q; const relay = G.mode.st === 'go' && G.mode.p && Math.hypot(G.mode.p.x - p.x, G.mode.p.z - p.z) < 2.6 * K; if (c && !relay) { const A = G.arms; G.hud.ask('E', 'Restock ammo'); if (G.use && !G.pl.dead) { c.cd = 40; A.give(2); A.nades = Math.min(4, Math.max(2, A.nades + 1)); G.pl.hp = Math.min(100, G.pl.hp + 25); A.reload(); G.hud.weapon(A); G.hud.feed('Restocked'); G.snd('refill', { v: .6 }); G.hud.ask(); } } else if (!relay) G.hud.ask(); }
 // the nearest drone and the Warden carry a looping sound
 function drones() { let b = null, w = null; for (const e of G.army.list) { if (e.k === 'drone' && (!b || e.d < b.d)) b = e; if (e.k === 'warden') w = e; } const f = (e, id, n, v, r) => { let g = 0, pan = 0; if (e) { const dx = e.p.x - C.position.x, dy = e.p.y - C.position.y, dz = e.p.z - C.position.z, L = Math.hypot(dx, dy, dz) || 1; g = v / (1 + (L / (7 * K)) ** 1.6); pan = (dx * _r.x + dy * _r.y + dz * _r.z) / L * .8; } G.audio.loop(id, n, g, pan, r, 'sfx'); }; f(b, 'dr', 'hum', .22, 1 + (b ? b.v.length() * .03 * SCALE : 0)); f(w, 'wd', 'servo', .4, 1 + (w ? w.sp * .1 * SCALE : 0)); }
-function draw(dt) { wind.value = G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2;
+function draw(dt) { G.time2 = (G.time2 || 0) + dt; G.sky.tick(G.time2); G.W.U.time.value = G.time2;
   const frustum = G.W.F.update(C);
   G.W.updateVehicles(frustum);
   post.size(ql);

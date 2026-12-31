@@ -1,6 +1,7 @@
 // Instanced trees, palms, shrubs and grass. Wind runs in the shared leaf shader.
 import * as THREE from 'three';
 import { InstanceBatch } from './instances.js';
+import { wind } from './wind.js';
 import { rng, U } from './textures.js';
 
 const mk = (w, h = w) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -51,14 +52,37 @@ function leafAtlas() {
   const flip = new Uint8Array(S * S * 4); for (let y = 0; y < S; y++) flip.set(d.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4); return flip;
 }
 export const uv = n => { const [a, b, w, h] = CE[n]; const e = .004; return [a / 4 + e, 1 - (b + h) / 4 + e, (a + w) / 4 - e, 1 - b / 4 - e]; };
-export const wind = { value: 0, strength: { value: 1 } };
 
 function leafMat(map) {
   const m = new THREE.MeshLambertMaterial({ map, alphaTest: .36, side: THREE.DoubleSide, vertexColors: true });
-  m.onBeforeCompile = s => { s.uniforms.uT = wind; s.uniforms.windStrength = wind.strength; s.uniforms.uRimC = U.rim; s.uniforms.uRimI = U.rimI; s.uniforms.uSunDir = U.sunDir; s.uniforms.uSunCol = U.sunCol;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float sway; attribute float ao; varying float vAo; varying vec3 vW; varying vec3 vWN; uniform float uT; uniform float windStrength;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n vAo=ao;
-      { vec3 ip=vec3(0.);\n#ifdef USE_INSTANCING\n ip=instanceMatrix[3].xyz;\n#endif\n float ph=ip.x*.13+ip.z*.17; float gust=1.+windStrength*(.7+.3*sin(uT*.42)); float g=sin(uT*.9+ph)*.6+sin(uT*.37+ph*.4)*.6; transformed.x+=sway*gust*(g*.10+sin(uT*2.6+position.y*1.7+position.x*2.1+ph)*.045); transformed.z+=sway*gust*(g*.06+cos(uT*2.2+position.x*1.9+position.z*2.3+ph)*.045); }`)
+  m.onBeforeCompile = s => { s.uniforms.uT = wind.time; s.uniforms.windStrength = wind.strength; s.uniforms.uStorm = wind.storm; s.uniforms.uRimC = U.rim; s.uniforms.uRimI = U.rimI; s.uniforms.uSunDir = U.sunDir; s.uniforms.uSunCol = U.sunCol;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float sway; attribute float ao; varying float vAo; varying vec3 vW; varying vec3 vWN; uniform float uT; uniform float windStrength; uniform bool uStorm;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vAo=ao;
+      if (uStorm) {
+        vec3 ip=vec3(0.);
+        #ifdef USE_INSTANCING
+          ip=instanceMatrix[3].xyz;
+        #endif
+        float ph=ip.x*.13+ip.z*.17;
+        float gust=1.+windStrength*(.7+.3*sin(uT*.42));
+        float g=sin(uT*.9+ph)*.6+sin(uT*.37+ph*.4)*.6;
+        transformed.x+=sway*gust*(g*.10+sin(uT*2.6+position.y*1.7+position.x*2.1+ph)*.045);
+        transformed.z+=sway*gust*(g*.06+cos(uT*2.2+position.x*1.9+position.z*2.3+ph)*.045);
+      } else {
+        // Sample the travelling wave in campus coordinates. Turn its push back
+        // into local space so randomly rotated plants still bend together.
+        vec2 p=position.xz, axis=vec2(1.,0.);
+        #ifdef USE_INSTANCING
+          p=(instanceMatrix*vec4(position,1.)).xz;
+          axis=normalize(instanceMatrix[0].xz);
+        #endif
+        float wave=sin(uT*1.38-dot(p,vec2(.31,.087)));
+        float ripple=sin(uT*2.4-dot(p,vec2(.66,.38))+position.y*.75);
+        float flutter=sin(uT*4.1-dot(p,vec2(1.9,-1.3))+position.y*2.4);
+        vec2 push=vec2(1.,.28)*(.12+.12*wave+.046*ripple)+vec2(.021*flutter,.027*ripple-.018*flutter);
+        transformed.xz+=sway*windStrength*vec2(dot(push,axis),dot(push,vec2(-axis.y,axis.x)));
+      }`)
       .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\n{ vec3 wn=objectNormal;\n#ifdef USE_INSTANCING\nwn=mat3(instanceMatrix)*wn;\n#endif\nvWN=mat3(modelMatrix)*wn; }').replace('#include <project_vertex>', '{ vec4 wp4=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nwp4=instanceMatrix*wp4;\n#endif\nvW=(modelMatrix*wp4).xyz; }\n#include <project_vertex>');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vAo; varying vec3 vW; varying vec3 vWN; uniform vec3 uRimC; uniform float uRimI; uniform vec3 uSunDir, uSunCol;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n { vec2 tx=vMapUv*1024.; float lod=max(0.,.5*log2(max(dot(dFdx(tx),dFdx(tx)),dot(dFdy(tx),dFdy(tx))))); diffuseColor.a*=1.+lod*.32; }')

@@ -1,6 +1,7 @@
 // Particles, tracers, bullet marks, casings, light flashes and rain. One draw call per system.
 import * as THREE from 'three';
 import { K } from './scale.js';
+import { wind } from './wind.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), rnd = (a = 1, b) => b === undefined ? (Math.random() - .5) * 2 * a : a + Math.random() * (b - a), UP = V(0, 1, 0), RR = [1, .78, .42];
 const T = { smoke: 0, soft: 1, star: 2, streak: 3, chip: 4, ring: 5, dust: 6, arc: 7, fire: 8, leaf: 9, shock: 10, drop: 11, flashstar: 12 };
 function atlas() { // 4 x 4 cells of 128 px, white on transparent
@@ -34,7 +35,36 @@ export class FX {
     // bullet marks
     const D = this.D = 220, q = new THREE.PlaneGeometry(1, 1), of = this.dof = new THREE.InstancedBufferAttribute(new Float32Array(D), 1); q.setAttribute('dt', of); const dm = new THREE.MeshLambertMaterial({ map: decalAtlas(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }); dm.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float dt;').replace('#include <uv_vertex>', '#include <uv_vertex>\n vMapUv.x=(uv.x+dt)/6.;'); }; const dc = this.dec = new THREE.InstancedMesh(q, dm, D); dc.frustumCulled = false; dc.count = 0; dc.renderOrder = 1; dc.receiveShadow = true; scene.add(dc); this.di = 0;
     // ambient motes and wind-blown leaves, wrapped around the active camera (one Points draw call)
-    { const N = this.AN = o.ambient ?? 340, p = new Float32Array(N * 3), r = new Float32Array(N), q = new Float32Array(N); for (let i = 0; i < N; i++) { p.set([rnd(32), rnd(9), rnd(32)], i * 3); r[i] = Math.random(); q[i] = Math.random() * 6.283; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('k', new THREE.BufferAttribute(r, 1)); g.setAttribute('q', new THREE.BufferAttribute(q, 1)); this.au = { c: { value: new THREE.Vector3() }, col: { value: new THREE.Color(1, .92, .78) }, leaf: { value: new THREE.Color(.55, .48, .24) }, s: { value: 1 }, wind: { value: 0 }, t: { value: 0 }, px: { value: 900 } }; const mat = new THREE.ShaderMaterial({ uniforms: this.au, transparent: true, depthWrite: false, vertexShader: `attribute float k,q; uniform vec3 c,col,leaf; uniform float s,wind,t,px; varying float vA,vL; varying vec3 vC; void main(){ float lf=step(.86,k); vec3 B=vec3(64.,20.,64.); vec3 p=position; vec3 a=vec3(q,q*1.7,q*.6); p+=lf>.5?vec3(t*(1.3+wind*3.)+sin(t*.7+a.x)*1.3,sin(t*.9+a.y)*.6,sin(t*.5+a.x)*1.1+wind*t*.8):vec3(sin(t*.33+a.x)*.9,sin(t*.41+a.y)*.4+sin(t*.23+a.z)*.3,sin(t*.27+a.z)*.9); p=mod(p-c+B*.5,B)+c-B*.5; vec4 mv=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv; float sz=(lf>.5?mix(.07,.17,fract(k*9.7)):mix(.02,.055,k/.86))*px/max(1.,-mv.z); gl_PointSize=clamp(sz,.8,24.); vL=lf; vA=smoothstep(.6,3.,-mv.z)*s*(mix(.62,.95,lf)); vC=lf>.5?leaf:col; }`, fragmentShader: `varying float vA,vL; varying vec3 vC; void main(){ vec2 q=gl_PointCoord-.5; float d=length(q), leaf=vL; if(leaf>.5){ if(abs(q.x)*1.9+abs(q.y)*.85>.5) discard; } else if(d>.5) discard; float a=(leaf>.5?smoothstep(.5,.42,abs(q.x)*1.9+abs(q.y)*.85):smoothstep(.5,.1,d))*vA; vec3 col=vC; if(leaf>.5) col*=mix(.72,1.15,smoothstep(-.25,.25,q.x)); gl_FragColor=vec4(col,a);
+    { const N = this.AN = o.ambient ?? 340, p = new Float32Array(N * 3), r = new Float32Array(N), q = new Float32Array(N); for (let i = 0; i < N; i++) { p.set([rnd(32), rnd(9), rnd(32)], i * 3); r[i] = Math.random(); q[i] = Math.random() * 6.283; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('k', new THREE.BufferAttribute(r, 1)); g.setAttribute('q', new THREE.BufferAttribute(q, 1));
+      this.au = { c: { value: new THREE.Vector3() }, col: { value: new THREE.Color(1, .92, .78) }, leaf: { value: new THREE.Color(.55, .48, .24) }, s: { value: 1 }, wind: { value: 0 }, drift: wind.drift, t: { value: 0 }, px: { value: 900 } };
+      const mat = new THREE.ShaderMaterial({ uniforms: this.au, transparent: true, depthWrite: false, vertexShader: `
+        attribute float k,q; uniform vec3 c,col,leaf; uniform float s,wind,drift,t,px;
+        varying float vA,vL; varying vec3 vC; varying vec2 vTurn;
+        void main(){
+          float lf=step(.86,k); vec3 B=vec3(64.,20.,64.); vec3 p=position; vec3 a=vec3(q,q*1.7,q*.6);
+          vTurn=vec2(1.,0.);
+          if(lf>.5){
+            vec2 travel=vec2(t*(1.3+wind*3.),wind*t*.8);
+            if(wind==0.){
+              travel=vec2(1.,.28)*drift*(1.75+.52*fract(k*9.7));
+              float angle=q+.86*sin(t*1.6+q);
+              vTurn=vec2(cos(angle),sin(angle));
+            }
+            p+=vec3(travel.x+sin(t*.7+a.x)*1.3,sin(t*.9+a.y)*.6,sin(t*.5+a.x)*1.1+travel.y);
+          } else {
+            p+=vec3(sin(t*.33+a.x)*.9,sin(t*.41+a.y)*.4+sin(t*.23+a.z)*.3,sin(t*.27+a.z)*.9);
+            p.xz+=vec2(1.,.28)*drift*(.46+.64*k);
+          }
+          p=mod(p-c+B*.5,B)+c-B*.5; vec4 mv=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*mv;
+          float sz=(lf>.5?mix(.07,.17,fract(k*9.7)):mix(.02,.055,k/.86))*px/max(1.,-mv.z);
+          gl_PointSize=clamp(sz,.8,24.); vL=lf; vA=smoothstep(.6,3.,-mv.z)*s*(mix(.62,.95,lf)); vC=lf>.5?leaf:col;
+        }`, fragmentShader: `varying float vA,vL; varying vec3 vC; varying vec2 vTurn;
+        void main(){ vec2 q=gl_PointCoord-.5; float d=length(q), leaf=vL;
+          if(leaf>.5){
+            q=mat2(vTurn,vec2(-vTurn.y,vTurn.x))*q;
+            if(abs(q.x)*1.9+abs(q.y)*.85>.5) discard;
+          } else if(d>.5) discard;
+          float a=(leaf>.5?smoothstep(.5,.42,abs(q.x)*1.9+abs(q.y)*.85):smoothstep(.5,.1,d))*vA; vec3 col=vC; if(leaf>.5) col*=mix(.72,1.15,smoothstep(-.25,.25,q.x)); gl_FragColor=vec4(col,a);
 #include <tonemapping_fragment>
 #include <colorspace_fragment> }` }); const pts = this.amb = new THREE.Points(g, mat); pts.frustumCulled = false; pts.renderOrder = 19; pts.visible = false; scene.add(pts); }
     // casings

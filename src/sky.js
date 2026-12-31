@@ -3,6 +3,7 @@
 // The sun's shadow map is rendered once per mood: the campus is static.
 import * as THREE from 'three';
 import { U } from './textures.js';
+import { wind } from './wind.js';
 export const MOODS = {
   morning: { name: 'Morning', az: 116, el: 37, sun: '#ffd9a0', si: 3.6, top: '#28556e', mid: '#70a9aa', hor: '#e9c99c', ground: '#5f6d4a', hemiS: '#a2c9d4', hemiG: '#777560', hi: 1.0, env: .62, fog: '#d9b58d', fd: .0028, cover: .32, cl: '#ffe9c4', cd: '#7d84c0', exp: 1.0, rim: '#ffcf9e', rimI: .45, sat: 1.06, vig: .85, bloom: .55 },
   evening: { name: 'Blue-hour sunset', az: 262, el: 10, sun: '#ffd0a0', si: 2.85, top: '#344866', mid: '#827188', hor: '#e7a078', ground: '#5d595b', hemiS: '#aebbd0', hemiG: '#77717a', hi: .91, env: .60, fog: '#b1a0a0', fd: .00135, cover: .36, cl: '#f3d5c0', cd: '#665c70', exp: 1.02, rim: '#ffd1a1', rimI: .48, sat: 1.08, vig: .88, bloom: .60, post: 1.0, tintA: [.87, .93, 1.08], tintB: [1.09, 1.01, .92] },
@@ -32,6 +33,7 @@ export class Sky {
   }
   set(name) {
     const m = MOODS[name] || MOODS.morning, u = this.u, D = Math.PI / 180, R = this.R; this.name = name; this.m = m; this.dir.set(Math.sin(m.az * D) * Math.cos(m.el * D), Math.sin(m.el * D), -Math.cos(m.az * D) * Math.cos(m.el * D));
+    wind.update(this.T.value, m.rain);
     for (const k of ['top', 'mid', 'hor', 'ground', 'sun', 'cl', 'cd']) u[k].value.set(m[k]); u.sd.value.copy(this.dir); u.cover.value = m.cover; u.flash.value = 0; this.fl = 0;
     this.hemi.color.set(m.hemiS); this.hemi.groundColor.set(m.hemiG); this.hemi.intensity = m.hi; this.sun.color.set(m.sun); this.sun.intensity = m.si; this.S.fog.color.set(m.fog); this.S.fog.density = m.fd; R.toneMappingExposure = m.exp;
     U.rim.value.set(m.rim || '#ffcf9e'); U.rimI.value = m.rimI ?? .5; U.sunDir.value.copy(this.dir); U.sunCol.value.set(m.sun).multiplyScalar(m.si * .16);
@@ -45,5 +47,10 @@ export class Sky {
   // one shadow pass with every tree present, then the map is kept (PCFSoft was removed in three r188; the wider shadow radius gives the soft edge)
   bakeShadow(flora, scene, cam, hide = []) { const R = this.R; R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.shadowMap.autoUpdate = false; flora?.shadowMode(true); hide.forEach(o => o.visible = false); R.shadowMap.needsUpdate = true; /* straight to the canvas: an off-screen target would compile a second variant of every material */ R.render(scene, cam); hide.forEach(o => o.visible = true); flora?.shadowMode(false); flora?.update(cam, true); }
   strike() { this.fl = 1; }
-  tick(t) { this.T.value = t; const dt = Math.min(.1, t - (this.lt ?? t)); this.lt = t; this.fl = Math.max(0, (this.fl || 0) - dt * 1.5); this.u.flash.value = this.fl * this.fl * (this.fl > .45 ? 1 : .55); if (this.m) { this.hemi.intensity = this.m.hi * (1 + this.fl * 1.7); this.sun.intensity = this.m.si * (1 + this.fl * 2.4); } }
+  tick(t) {
+    const dt = Math.max(0, Math.min(.1, t - this.T.value));
+    this.T.value = t;
+    wind.update(t, this.m?.rain, dt);
+    this.fl = Math.max(0, (this.fl || 0) - dt * 1.5); this.u.flash.value = this.fl * this.fl * (this.fl > .45 ? 1 : .55); if (this.m) { this.hemi.intensity = this.m.hi * (1 + this.fl * 1.7); this.sun.intensity = this.m.si * (1 + this.fl * 2.4); }
+  }
 }

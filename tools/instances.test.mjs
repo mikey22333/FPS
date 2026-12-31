@@ -3,6 +3,8 @@ import test from 'node:test';
 import * as THREE from 'three';
 import { FLORA, uv } from '../src/flora.js';
 import { InstanceBatch } from '../src/instances.js';
+import { MOODS, Sky } from '../src/sky.js';
+import { wind } from '../src/wind.js';
 
 const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()); // [-1,1] on each axis
 
@@ -50,6 +52,35 @@ test('wind-blown foliage stays visible; changing LOD candidates replaces even eq
   batch.update(view);
   assert.equal(leaves.visible, true);
   assert.ok(leaves.instanceMatrix.array[12] > 0);
+});
+
+test('the breeze follows the sky clock, pauses and gives way to the Monsoon storm', () => {
+  const sky = new Sky(null, new THREE.Scene());
+  let t = 0;
+  for (const mood of ['morning', 'monsoon', 'evening']) {
+    sky.m = MOODS[mood];
+    let low = Infinity, high = 0;
+    for (let i = 0; i < 600; i++) {
+      const before = wind.drift.value;
+      t += .04;
+      sky.tick(t);
+      const force = wind.strength.value;
+      assert.equal(wind.time.value, t);
+      assert.equal(wind.storm.value, mood === 'monsoon');
+      if (mood === 'monsoon') {
+        assert.equal(force, 2.4);
+        assert.equal(wind.drift.value, 0);
+      } else {
+        assert.ok(force > 0 && force <= 1);
+        assert.ok(Math.abs(wind.drift.value - before - force * .04) < 1e-9);
+        low = Math.min(low, force); high = Math.max(high, force);
+      }
+    }
+    if (mood !== 'monsoon') assert.ok(high - low > .3);
+    const paused = wind.drift.value;
+    sky.tick(t);
+    assert.equal(wind.drift.value, paused);
+  }
 });
 
 test('grass stays rooted and walkable at both detail levels', () => {
