@@ -88,7 +88,9 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
   --blur:blur(clamp(2px,.35vh,5px));--outside:radial-gradient(circle,transparent var(--radius),#000 calc(var(--radius) + 1px));
   -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);-webkit-mask-image:var(--outside);mask-image:var(--outside)}
 #scope::after{content:"";position:absolute;inset:calc(50% - var(--radius));border-radius:50%;box-shadow:0 0 0 2px #0b0b0bd9;
-  --line:linear-gradient(#0b0b0bd9,#0b0b0bd9);background:var(--line) center/1.5px 100% no-repeat,var(--line) center/100% 1.5px no-repeat}
+  --line:linear-gradient(#0b0b0bd9,#0b0b0bd9);
+  background:var(--line) center/1.5px 100% no-repeat,var(--line) center/100% 1.5px no-repeat,
+    radial-gradient(circle closest-side,transparent 55%,rgb(0 0 0 / 5%) 78%,rgb(0 0 0 / 14%) 93%,rgb(0 0 0 / 25%))}
 #scope b{position:absolute;left:50%;height:1.5px;background:#0b0b0bd9;transform:translateX(-50%)}
 #hurt{inset:0;opacity:0;background:radial-gradient(ellipse at center,transparent 42%,#8c0f0acc 112%)}
 #low{inset:0;opacity:0;box-shadow:inset 0 0 22vh 3vh #7a0c08}
@@ -301,7 +303,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
   </div>
   <footer class="menu-base">
     <strong><svg viewBox="0 0 54 28" aria-hidden="true"><path d="M8 2h23l-4 6H10l-1 3h12l4 5-7 10H0l4-6h12l2-3H5l-4-5zM34 2h20l-4 6H37l-2 3h12l-4 6H31l-6 9h-5z"/></svg>Saintgits FPS</strong>
-    <span class="bld">Build 01 Jan, 00:48</span>
+    <span class="bld">Build 01 Jan, 01:12</span>
   </footer>
 </div></main>
 
@@ -339,7 +341,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 </div>
 <footer class="menu-base">
   <strong><svg viewBox="0 0 54 28" aria-hidden="true"><path d="M8 2h23l-4 6H10l-1 3h12l4 5-7 10H0l4-6h12l2-3H5l-4-5zM34 2h20l-4 6H37l-2 3h12l-4 6H31l-6 9h-5z"/></svg>Saintgits FPS</strong>
-  <span class="bld">Build 01 Jan, 00:48</span>
+  <span class="bld">Build 01 Jan, 01:12</span>
 </footer></section>
 
 <section class="board" id="end" hidden><div class="in">
