@@ -1,6 +1,6 @@
 // Terrain: height field (1 m grid), adaptive RTIN mesh, splat material painted from ground polygons traced from the satellite image, distant hills
 import * as THREE from 'three';
-import { ADMIN_SAND, GROUND, D2R } from './layout.js';
+import { ADMIN_CEMENT, ADMIN_SAND, GROUND, D2R } from './layout.js';
 import { assetURL, patch, rng } from './textures.js';
 
 export const T = { x0: -160, y0: -240, w: 421, h: 451, z: null };
@@ -37,24 +37,32 @@ function paintMask(extra) {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const s = ((S - 1 - y) * S + x) * 4, d = (y * S + x) * 4; a[d] = D[0][s]; a[d + 1] = D[0][s + 1]; a[d + 2] = D[0][s + 2]; a[d + 3] = D[1][s]; b[d] = D[1][s + 1]; b[d + 1] = D[1][s + 2]; b[d + 2] = D[2][s]; b[d + 3] = D[2][s + 1]; }
   const mk = u => { const t = new THREE.DataTexture(u, S, S, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t; };
   // Reuse a canvas after packing the eight base layers. Keep just the local
-  // coverage, with a clear border so clamp-to-edge reads zero outside the lane.
-  const xs = ADMIN_SAND.map(p => X(p[0])), ys = ADMIN_SAND.map(p => Y(p[1]));
-  const left = Math.floor(Math.min(...xs)) - 1, top = Math.floor(Math.min(...ys)) - 1;
-  const w = Math.ceil(Math.max(...xs)) + 1 - left, h = Math.ceil(Math.max(...ys)) + 1 - top;
-  const c = cv[0]; c.clearRect(left, top, w, h); path(c, ADMIN_SAND); c.fillStyle = '#fff'; c.fill();
-  const rgba = c.getImageData(left, top, w, h).data, coverage = new Uint8Array(w * h);
-  for (let i = 0; i < coverage.length; i++) coverage[i] = rgba[i * 4 + 3];
-  const sand = new THREE.DataTexture(coverage, w, h, THREE.RedFormat);
-  sand.magFilter = sand.minFilter = THREE.LinearFilter; sand.needsUpdate = true;
-  const sandUV = new THREE.Vector4(S / w, -S / h, -left / w, (S - top) / h);
-  return { A: mk(a), B: mk(b), sand, sandUV, at: (x, y) => {
+  // coverage, with a clear border so clamp-to-edge reads zero outside the overlay.
+  const cover = Ps => {
+    const xs = Ps.flatMap(P => P.map(p => X(p[0]))), ys = Ps.flatMap(P => P.map(p => Y(p[1])));
+    const left = Math.floor(Math.min(...xs)) - 1, top = Math.floor(Math.min(...ys)) - 1;
+    const w = Math.ceil(Math.max(...xs)) + 1 - left, h = Math.ceil(Math.max(...ys)) + 1 - top;
+    const c = cv[0]; c.clearRect(left, top, w, h); c.fillStyle = '#fff'; c.beginPath();
+    for (const P of Ps) P.forEach((p, i) => i ? c.lineTo(X(p[0]), Y(p[1])) : c.moveTo(X(p[0]), Y(p[1])));
+    c.closePath(); c.fill();
+    const rgba = c.getImageData(left, top, w, h).data, data = new Uint8Array(w * h);
+    for (let i = 0; i < data.length; i++) data[i] = rgba[i * 4 + 3];
+    const tex = new THREE.DataTexture(data, w, h, THREE.RedFormat);
+    tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
+    return { tex, uv: new THREE.Vector4(S / w, -S / h, -left / w, (S - top) / h), data, left, top, w, h };
+  };
+  const sand = cover([ADMIN_SAND]), conc = cover(ADMIN_CEMENT);
+  const inside = (P, x, y) => { let r = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [ax, ay] = P[i], [bx, by] = P[j]; if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) r = !r; } return r; };
+  return { A: mk(a), B: mk(b), sand: sand.tex, sandUV: sand.uv, conc: conc.tex, concUV: conc.uv, at: (x, y, raw) => {
     const px = Math.min(S - 1, Math.max(0, (x - T.x0) * sx | 0)), py = Math.min(S - 1, Math.max(0, (y - T.y0) * sy | 0)), d = (py * S + px) * 4;
     let m = 0, k = KIND.rough;
     for (let i = 0; i < 8; i++) { const v = i < 4 ? a[d + i] : b[d + i - 4]; if (v > m) { m = v; k = i; } }
+    if (raw) return k;
     if (k === KIND.paver) {
-      const u = px - left, v = S - 1 - py - top;
-      if (u >= 0 && u < w && v >= 0 && v < h && coverage[v * w + u] >= 128) return KIND.sand;
+      const u = px - sand.left, v = S - 1 - py - sand.top;
+      if (u >= 0 && u < sand.w && v >= 0 && v < sand.h && sand.data[v * sand.w + u] >= 128) return KIND.sand;
     }
+    if (k === KIND.rough && ADMIN_CEMENT.some(P => inside(P, x, y))) return KIND.conc;
     return k;
   } };
 }
@@ -81,9 +89,9 @@ export async function buildTerrain(aoArr, extra, field) {
   const fh = field && new Int16Array(field.buffer, field.byteOffset, 4), tf = fh && (() => { const [, , w, h] = fh, d = new Uint8Array(w * h * 2); for (let i = 0; i < w * h; i++) { d[i * 2] = field[8 + i]; d[i * 2 + 1] = field[8 + w * h + i]; } const t = new THREE.DataTexture(d, w, h, THREE.RGFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })(); // College Ground: grass and pale soil as measured in the drone photo
   const m = new THREE.MeshStandardMaterial({ roughness: .95, metalness: 0 });
   patch(m, 'terrain'); const pre = m.onBeforeCompile; m.onBeforeCompile = s => {
-    pre(s); Object.assign(s.uniforms, { mA: { value: mask.A }, mB: { value: mask.B }, mSand: { value: mask.sand }, sandUV: { value: mask.sandUV }, tA: { value: ta }, tN: { value: tn }, tG: { value: tg }, tF: { value: tf } });
+    pre(s); Object.assign(s.uniforms, { mA: { value: mask.A }, mB: { value: mask.B }, mSand: { value: mask.sand }, sandUV: { value: mask.sandUV }, mConc: { value: mask.conc }, concUV: { value: mask.concUV }, tA: { value: ta }, tN: { value: tn }, tG: { value: tg }, tF: { value: tf } });
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D mA,mB,mSand,tG,tF; uniform vec4 sandUV; uniform mediump sampler2DArray tA,tN; float gR; vec3 gN; float gAO;
+      uniform sampler2D mA,mB,mSand,mConc,tG,tF; uniform vec4 sandUV,concUV; uniform mediump sampler2DArray tA,tN; float gR; vec3 gN; float gAO;
       const float RP[9]=float[9](${REP.map(v => (1 / v).toFixed(4)).join(',')}); const vec3 TI[9]=vec3[9](vec3(.52,1.02,.62),vec3(1.10,1.0,.74),vec3(.92,.98,1.08),vec3(.72,.78,.95),vec3(1.04,1.0,.93),vec3(.70,1.06,.76),vec3(.64,1.0,.74),vec3(1.02,1.0,.95),vec3(1.34,1.0,1.14)); const float RF[9]=float[9](.95,.96,.93,.90,.86,.90,.97,.80,.98);`)
       .replace('#include <map_fragment>', `
       { vec2 xy=vec2(vW.x,-vW.z); vec2 mu=(xy-vec2(${T.x0}.,${T.y0}.))/vec2(${T.w - 1}.,${T.h - 1}.); float n1=vn(xy*1.7),n2=vn(xy*.16+3.),n3=vn(xy*.045+9.),n4=vn(xy*6.3);
@@ -99,9 +107,11 @@ export async function buildTerrain(aoArr, extra, field) {
         }
         a=smoothstep(.12,.88,a); b=smoothstep(.12,.88,b);
         float sum=max(a.r+a.g+a.b+a.a+b.r+b.g+b.b+b.a,.001);
-        // Split the existing paving weight so the total and every other surface stay intact.
+        // Split the existing paving and rough weights so the total and every other surface stay intact.
         float sand=b.r*texture2D(mSand,ju*sandUV.xy+sandUV.zw).r;
         b.r-=sand;
+        float conc=b.b*texture2D(mConc,ju*concUV.xy+concUV.zw).r;
+        b.b-=conc; b.a+=conc;
         float w[9]=float[9](a.r,a.g,a.b,a.a,b.r,b.g,b.b,b.a,sand);
         vec2 dx=dFdx(xy),dy=dFdy(xy); vec3 col=vec3(0.); vec3 nm=vec3(0.); gR=0.;
         // Keep layer indices constant so each inactive layer skips both anisotropic reads.

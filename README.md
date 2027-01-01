@@ -79,6 +79,8 @@ The morning scene went from 729 to 521 world draw calls. Across two captures of 
 
 The paved lane west of the Admin Block, from the RB Block approach to the South Block approach, is sand. It follows the existing paving edges around the curved steps and seating, leaving adjacent lawns, roads and buildings unchanged. Footsteps and landings use the gritty surface sound, impact dust is sand-colored, and the map shows the lane in tan. The sand texture (`assets/tex/g_sand_d.jpg` and `g_sand_n.jpg`) is adapted from [Playground Sand](https://polyhaven.com/a/playground_sand) by eye-candy.xyz, CC0, and generated with `tools/make_textures.py`.
 
+Two rough ground sections west of the Admin Block marked on the campus plan are now cement: a diamond below the Amphitheatre near the RB Block approach and one in front of the VB Block. They reuse the existing concrete texture and surface settings, with hard-surface footsteps and grey dust; the surrounding paving, sand, lawns, buildings and vegetation are unchanged. Both overlays split their source layer in the terrain shader and keep the base navigation costs distinct.
+
 ## Modes
 
 - **Relay run** - shut down six relays across the campus, then destroy the Warden.
