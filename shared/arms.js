@@ -13,10 +13,10 @@ import { K } from '../src/scale.js';
 export const ORDER = Object.freeze(['carbine', 'shotgun', 'sniper', 'pistol']);
 
 export const ARMS = Object.freeze({
-  carbine: Object.freeze({ n: 'Vandal', by: 'Electronics & Comm.', dmg: 28, full: 40, fade: 120, minDmg: 16, range: 200, rpm: 690, mag: 30, res: 150, max: 240, auto: 1, hip: 1.7, ads: .16, bloom: .20, rl: 2.0 }),
-  shotgun: Object.freeze({ n: 'ME-12 Pump', by: 'Mechanical', dmg: 16, full: 9, fade: 32, minDmg: 3, range: 45, rpm: 72, mag: 7, res: 28, max: 49, auto: 0, hip: 3.4, ads: 2.5, bloom: 0, rl: .50, shell: 1, pel: 9 }),
-  sniper: Object.freeze({ n: 'CE-7 Longshot', by: 'Civil', dmg: 150, full: 180, fade: 400, minDmg: 90, range: 420, rpm: 46, mag: 5, res: 20, max: 35, auto: 0, hip: 4.2, ads: 0, bloom: 0, rl: 2.6, scope: 1, pen: 2 }),
-  pistol: Object.freeze({ n: 'CS-9 Sidearm', by: 'Computer Science', dmg: 36, full: 20, fade: 65, minDmg: 14, range: 90, rpm: 400, mag: 15, res: 75, max: 120, auto: 0, hip: 1.1, ads: .22, bloom: .30, rl: 1.45 }),
+  carbine: Object.freeze({ n: 'M4A1', by: 'Electronics & Comm.', dmg: 28, full: 40, fade: 120, minDmg: 16, range: 200, rpm: 690, mag: 30, res: 150, max: 240, auto: 1, hip: 1.7, ads: .16, bloom: .20, rl: 2.0 }),
+  shotgun: Object.freeze({ n: 'Remington 870', by: 'Mechanical', dmg: 16, full: 9, fade: 32, minDmg: 3, range: 45, rpm: 72, mag: 7, res: 28, max: 49, auto: 0, hip: 3.4, ads: 2.5, bloom: 0, rl: .50, shell: 1, pel: 9 }),
+  sniper: Object.freeze({ n: 'AWM', by: 'Civil', dmg: 150, full: 180, fade: 400, minDmg: 90, range: 420, rpm: 46, mag: 5, res: 20, max: 35, auto: 0, hip: 4.2, ads: 0, bloom: 0, rl: 2.6, scope: 1, pen: 2 }),
+  pistol: Object.freeze({ n: 'SIG Sauer P226', by: 'Computer Science', dmg: 36, full: 20, fade: 65, minDmg: 14, range: 90, rpm: 400, mag: 15, res: 75, max: 120, auto: 0, hip: 1.1, ads: .22, bloom: .30, rl: 1.45 }),
 });
 
 export const shotRange = w => w.range * K;

@@ -378,8 +378,8 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     const s4 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',nfeed:G.hud.e.feed.children.length,m:G.arms.am.carbine.m,rej:window.__rej.slice(),state:G.state,playing:G.mp.playing})`));
     const b4 = JSON.parse(await B.ev(`JSON.stringify({dead:G.mp.dead,pdead:G.pl.dead,hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],os:G.hud.e.obj.children[1].textContent,state:G.state,hits:window.__hits.length})`));
     check('headshot kill: kill hit marker (class k) after the confirmed SHOT frame', dot4 > 0.9999 && s4.hits.length === 4 && s4.hits[3] === 2 && s4.hm[3] === 'k' && s4.rej.length === 1, `dot=${dot4} hits=${JSON.stringify(s4.hits)} hm=${JSON.stringify(s4.hm)} rej=${JSON.stringify(s4.rej)}`);
-    check('kill feed on killer: "You Vandal [headshot] Bravo"', /^You Vandal \u2316 Bravo$/.test(s4.feed) && s4.nfeed >= 1, s4.feed);
-    check('kill feed on victim: "Alpha Vandal [headshot] You"', /^Alpha Vandal \u2316 You$/.test(b4.feed), b4.feed);
+    check('kill feed on killer: "You M4A1 [headshot] Bravo"', /^You M4A1 \u2316 Bravo$/.test(s4.feed) && s4.nfeed >= 1, s4.feed);
+    check('kill feed on victim: "Alpha M4A1 [headshot] You"', /^Alpha M4A1 \u2316 You$/.test(b4.feed), b4.feed);
     check('death UI: Bravo dead, hp 0, "You were taken out / by Alpha . headshot"', b4.dead && b4.pdead && b4.hp === 0 && b4.hpTxt === '0' && b4.say[0] === 'You were taken out' && /^by Alpha . headshot$/.test(b4.say[1]) && b4.hits === 0, JSON.stringify(b4.say) + ' hp=' + b4.hpTxt);
     check('death UI: respawn countdown + 0/1 on the objective line, match still running', /respawning in \d\.\d s/.test(b4.os) && /you 0 \/ 1/.test(b4.os) && b4.state === 'play' && s4.state === 'play', b4.os);
     const tDead = Date.now();
@@ -444,7 +444,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     await sleep(200);
     const aDead = JSON.parse(await A.ev(`JSON.stringify({dead:G.mp.dead,hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],os:G.hud.e.obj.children[1].textContent,state:G.state,hits:window.__hm.slice()})`));
     const bKill = JSON.parse(await B.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:''})`));
-    check('reverse kill: Bravo headshots Alpha, kill marker + feed on both screens', bKill.hits.length === 4 && bKill.hits[3] === 2 && bKill.hm[3] === 'k' && /^You Vandal \u2316 Alpha$/.test(bKill.feed) && /^Bravo Vandal \u2316 You$/.test(aDead.feed), `B feed="${bKill.feed}" A feed="${aDead.feed}"`);
+    check('reverse kill: Bravo headshots Alpha, kill marker + feed on both screens', bKill.hits.length === 4 && bKill.hits[3] === 2 && bKill.hm[3] === 'k' && /^You M4A1 \u2316 Alpha$/.test(bKill.feed) && /^Bravo M4A1 \u2316 You$/.test(aDead.feed), `B feed="${bKill.feed}" A feed="${aDead.feed}"`);
     check('Alpha death UI: dead, hp 0, taken out by Bravo, respawn countdown, match not ended', aDead.dead && aDead.hp === 0 && aDead.hpTxt === '0' && aDead.say[0] === 'You were taken out' && /^by Bravo . headshot$/.test(aDead.say[1]) && /respawning in \d\.\d s/.test(aDead.os) && aDead.state === 'play', JSON.stringify(aDead.say) + ' | ' + aDead.os);
     await A.shot('combat-3-alpha-dead.png');
     await A.until(`G.mp.dead === false && G.pl.hp === 100`, 7000, 40);
@@ -563,6 +563,12 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     const spFire2 = JSON.parse(await A.ev(`JSON.stringify({st:G.arms.st,state:G.state,err:window.err||null})`));
     check('single-player fire still works locally (Arsenal.fire untouched, no server involved)', spFire.shots === 1 && spFire.dm === 1 && spFire2.err === null && spFire2.state === 'play', JSON.stringify(spFire));
     await A.shot('combat-6-singleplayer-walk.png');
+    for (const [slot, key, name] of [[1, 'carbine', 'M4A1'], [2, 'shotgun', 'Remington 870'], [3, 'sniper', 'AWM'], [4, 'pistol', 'SIG Sauer P226']]) {
+      await A.ev(`for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, {code:'Digit${slot}'}))`);
+      await A.until(`G.arms.cur === '${key}' && G.arms.st === 'idle'`, 5000);
+      const label = await A.ev(`document.querySelector('#gun .w').firstChild.textContent`);
+      check(`weapon slot ${slot} shows ${name} on the HUD`, label === name, label);
+    }
   } finally {
     cleanup();
   }

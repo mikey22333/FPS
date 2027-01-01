@@ -22,12 +22,12 @@ Single-player and multiplayer use the same base damage and ranges. Damage drops 
 
 | Slot | Weapon | Full damage | Minimum damage | Range limit |
 | --- | --- | ---: | ---: | ---: |
-| 1 | Vandal | 28 through 40 m | 16 at 120 m | 200 m |
-| 2 | ME-12 Pump | 16 × 9 pellets through 9 m | 3 × 9 pellets at 32 m | 45 m |
-| 3 | CE-7 Longshot | 150 through 180 m | 90 at 400 m | 420 m |
-| 4 | CS-9 Sidearm | 36 through 20 m | 14 at 65 m | 90 m |
+| 1 | M4A1 | 28 through 40 m | 16 at 120 m | 200 m |
+| 2 | Remington 870 | 16 × 9 pellets through 9 m | 3 × 9 pellets at 32 m | 45 m |
+| 3 | AWM | 150 through 180 m | 90 at 400 m | 420 m |
+| 4 | SIG Sauer P226 | 36 through 20 m | 14 at 65 m | 90 m |
 
-The Vandal climbs during sustained fire. Fire in short bursts to let the sights settle. Aiming down sights reduces recoil by 28%, and crouching reduces it by another 20%. The ME-12 deals damage for each pellet that connects. The Longshot kicks hardest and can hit two targets in a line.
+The M4A1 climbs during sustained fire. Fire in short bursts to let the sights settle. Aiming down sights reduces recoil by 28%, and crouching reduces it by another 20%. The Remington 870 deals damage for each pellet that connects. The AWM kicks hardest and can hit two targets in a line.
 
 ### Multiplayer
 
