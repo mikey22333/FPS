@@ -333,7 +333,7 @@ export class MpSession {
     const G = this.G, p = G.pl;
     this.dead = true; this.respawnAt = performance.now() + FFA.respawnMs;
     if (p) { p.dead = true; p.hp = 0; p.shake = Math.min(1, p.shake + .35); }
-    G.snd('down', { v: .5, r: .6 }); G.audio.level = 0;
+    G.snd('down', { v: .5, r: .6 });
     G.hud?.say('You were taken out', `by ${m.kn}${m.head ? ' · headshot' : ''}`, 2.2);
   }
   _respawn(m) {

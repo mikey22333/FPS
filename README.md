@@ -16,7 +16,7 @@ Open `saintgits-fps.html` directly for offline single-player. Select **Campaign*
 
 **Options → Motion blur on fast turns** softens the edges of the view during quick mouse or touch turns. The weapon and crosshair stay sharp, and the effect stops when you slow down or aim down sights. It defaults to off if your device requests reduced motion. The game saves your choice on this device.
 
-**Options → Music** adjusts the score independently of footsteps, gunfire and alerts. The menu theme, *Relay Six*, starts when you interact with the menu. In Relay Run and Hold Out, guitars and electronic beats join the synth bass as enemies spot you or a wave begins. Walk and multiplayer keep the music off.
+**Options → Music** adjusts *Relay Six* independently of footsteps, gunfire and alerts. Press an arrow key or click the main menu background to hear the theme. It stops when you open a submenu, start a game or hide the tab, and resumes where you left off when you return to the main menu.
 
 ### Weapons
 

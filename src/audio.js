@@ -26,8 +26,8 @@ const LOOPS = {
   wind: () => { const l = LP(420), h = HP(90); return norm(mk(6, t => h(l(N(), 260 + 200 * Math.sin(TAU * t / 6) + 90 * Math.sin(TAU * t / 2))) * (.6 + .4 * Math.sin(TAU * t / 3 + 1))), .5); }, crick: () => norm(mk(4, t => { const g = (f, r, p) => Math.sin(TAU * f * t) * Math.max(0, Math.sin(TAU * r * t + p)) ** 3 * (Math.sin(TAU * t / 2 + p) > -.4 ? 1 : 0); return g(4350, 19, 0) + .7 * g(4820, 23, 2) + .4 * g(3900, 16, 4); }), .35), rain: () => { const h = HP(700), l = LP(7000), b = BP(1200, .8); let d = 0; return norm(mk(5, () => { if (Math.random() < .004) d = rnd(.4, 1.4); d *= .992; return l(h(N())) * .55 + b(N()) * (.35 + d); }), .5); }, hum: () => { let a = 0, b = 0; return norm(mk(1, t => { a = TAU * 184 * t; b = TAU * 191 * t; return Math.sin(a) + .6 * Math.sin(2 * a) + .5 * Math.sin(3 * a) + Math.sin(b) + .4 * Math.sin(3 * b); }), .4); }, servo: () => norm(mk(1, t => Math.sin(TAU * 96 * t) * .6 + .3 * Math.sin(TAU * 288 * t) + .2 * Math.sin(TAU * 530 * t)), .3),
 };
 export class Audio {
-  constructor() { this.ok = false; this.vol = { master: .8, music: .5 }; this.L = {}; this.B = {}; this.loops = {}; this.mood = 'morning'; this.level = 0; this.mix = 0; }
-  start() { if (this.ctx) { this.ctx.resume?.(); return; } const X = window.AudioContext || window.webkitAudioContext; if (!X) return; try { this.ctx = new X({ latencyHint: 'interactive', sampleRate: SR }); } catch { return; } const c = this.ctx, C = this.C = c.createDynamicsCompressor(); C.threshold.value = -14; C.ratio.value = 5; C.attack.value = .003; C.release.value = .16; this.out = c.createGain(); this.out.gain.value = this.vol.master; C.connect(this.out); this.out.connect(c.destination); this.sfx = c.createGain(); this.sfx.connect(C); this.mus = c.createGain(); this.mus.gain.value = this.vol.music * .55; this.mus.connect(C); this.amb = c.createGain(); this.amb.gain.value = .55; this.amb.connect(this.out);
+  constructor() { this.ok = false; this.vol = { master: .8, music: .5 }; this.L = {}; this.B = {}; this.loops = {}; this.mood = 'morning'; this.inMenu = false; this.menuOffset = 0; }
+  start() { if (this.ctx) { this.ctx.resume?.(); return; } const X = window.AudioContext || window.webkitAudioContext; if (!X) return; try { this.ctx = new X({ latencyHint: 'interactive', sampleRate: SR }); } catch { return; } const c = this.ctx, C = this.C = c.createDynamicsCompressor(); C.threshold.value = -14; C.ratio.value = 5; C.attack.value = .003; C.release.value = .16; this.out = c.createGain(); this.out.gain.value = this.vol.master; C.connect(this.out); this.out.connect(c.destination); this.sfx = c.createGain(); this.sfx.connect(C); this.mus = c.createGain(); this.mus.gain.value = 0; this.mus.connect(C); this.amb = c.createGain(); this.amb.gain.value = .55; this.amb.connect(this.out);
     const ir = c.createBuffer(2, SR * 1.7 | 0, SR); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k), l = LP(3800); for (let i = 0; i < d.length; i++) { const t = i / SR; d[i] = l(N(), 700 + 4200 * ex(t, .35)) * ex(t, .34) * (t < .02 ? 0 : 1) * .6; } for (const [t, a] of [[.043, .5], [.071, .42], [.118, .36], [.19, .3], [.27, .22], [.41, .14]]) { const s = (t + k * .006) * SR | 0; for (let i = 0; i < 260; i++) d[s + i] += N() * a * ex(i / SR, .0018); } } this.rev = c.createConvolver(); this.rev.buffer = ir; const g = c.createGain(); g.gain.value = .55; this.rev.connect(g); g.connect(C); this.ok = true; }
   // generate everything a little at a time so loading never freezes
   async build(tick) { const K = Object.keys(MAKE), Q = Object.keys(LOOPS); let i = 0; for (const k of [...K, ...Q]) { this.B[k] = (MAKE[k] || LOOPS[k])(); if (++i % 9 === 0) await tick?.(i / (K.length + Q.length)); } }
@@ -47,58 +47,61 @@ export class Audio {
     }
     this.loops = {};
   }
-  // Both 48-bar stems start on the same sample. Change only their gains, so
-  // a new contact, a pause or the next wave never resets the riff.
   async loadScore() {
-    if (this.loadingScore || !this.mix || !this.vol.master || !this.vol.music) return;
+    if (this.loadingScore) return;
     this.loadingScore = true;
-    const c = this.ctx;
     try {
-      const tracks = await Promise.all(['signal', 'breach'].map(async name => {
+      this.score = await Promise.all([['signal', .8], ['breach', .45]].map(async ([name, gain]) => {
         const r = await fetch(assetURL(`music/${name}.mp3`));
         if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
-        return c.decodeAudioData(await r.arrayBuffer());
+        return { buffer: await this.ctx.decodeAudioData(await r.arrayBuffer()), gain };
       }));
-      const sources = tracks.map(buffer => {
-        const s = c.createBufferSource(), g = c.createGain();
-        s.buffer = buffer; s.loop = true; g.gain.value = 0;
-        s.connect(g); g.connect(this.mus);
-        return { s, g };
-      });
-      this.score = sources;
-      this.mixScore(); // The player may have changed modes during decoding.
-      const at = c.currentTime + .05;
-      for (const { s } of sources) s.start(at);
+      // Navigation or a volume change may have happened while decoding.
+      this.menuMusic(this.inMenu);
     } catch (err) {
       console.warn('Relay Six unavailable', err);
     } finally { this.loadingScore = false; }
   }
-  music(level) {
-    if (!this.ok || this.mix === level) return;
-    const fromMenu = this.mix === 'menu';
-    this.mix = level;
-    if (this.score) this.mixScore(fromMenu);
-    else this.loadScore();
+  menuMusic(visible) {
+    this.inMenu = visible;
+    if (!this.ok) return;
+    const c = this.ctx, play = visible && this.vol.master && this.vol.music;
+    this.mus.gain.value = play ? this.vol.music * .55 : 0;
+    if (!play) {
+      if (this.menuSources) {
+        const elapsed = Math.max(0, c.currentTime - this.menuStart);
+        this.menuOffset = (this.menuOffset + elapsed) % this.score[0].buffer.duration;
+        for (const s of this.menuSources) s.stop();
+        this.menuSources = null;
+      }
+      return;
+    }
+    if (this.menuSources) return;
+    if (!this.score) { this.loadScore(); return; }
+    // Resume both layers at the same sample, with a short attack on re-entry.
+    this.menuStart = c.currentTime + .03;
+    this.menuSources = this.score.map(({ buffer, gain }) => {
+      const s = c.createBufferSource(), g = c.createGain();
+      s.buffer = buffer; s.loop = true; g.gain.value = 0;
+      g.gain.setTargetAtTime(gain, this.menuStart, .04);
+      s.connect(g); g.connect(this.mus);
+      s.start(this.menuStart, this.menuOffset);
+      return s;
+    });
   }
-  mixScore(fromMenu = false) {
-    const level = this.mix, menu = level === 'menu', t = this.ctx.currentTime;
-    const signal = menu ? .8 : level ? .36 : 0;
-    const breach = menu ? .45 : level >= 2 ? .30 : level > 1.5 ? .18 : 0;
-    // Quick attack, longer release if a robot briefly loses sight of you.
-    const fade = !level || fromMenu ? .065 : .12;
-    this.score[0].g.gain.setTargetAtTime(signal, t, fade);
-    this.score[1].g.gain.setTargetAtTime(breach, t, level && !breach && !fromMenu ? .75 : fade);
-  }
-  update(dt, { roof, breeze = .68, dead = false } = {}) {
+  update(dt, { roof, breeze = .68 } = {}) {
     if (!this.ok || this.ctx.state !== 'running') return;
     const m = this.mood, storm = m === 'monsoon';
     this.loop('wind', 'wind', storm ? .82 : (.09 + .25 * breeze) * (roof ? .32 : 1));
     this.loop('crick', 'crick', m === 'evening' ? .10 : 0);
     this.loop('rain', 'rain', storm ? (roof ? .38 : .72) : 0, 0, roof ? .8 : 1);
     if (!storm && Math.random() < dt * (m === 'morning' ? .55 : .25)) this.bird();
-    this.music(dead ? 0 : this.level);
   }
-  set(k, v) { this.vol[k] = v; if (!this.ok) return; if (k === 'master') this.out.gain.setTargetAtTime(v, this.ctx.currentTime, .03); else this.mus.gain.setTargetAtTime(v * .55, this.ctx.currentTime, .03); if (!this.score) this.loadScore(); }
+  set(k, v) {
+    this.vol[k] = v;
+    if (this.ok && k === 'master') this.out.gain.setTargetAtTime(v, this.ctx.currentTime, .03);
+    this.menuMusic(this.inMenu);
+  }
   hush(on) { if (this.ok) { on ? this.ctx.suspend() : this.ctx.resume(); } }
 }
 export const SOUND = { MAKE, LOOPS, SR };

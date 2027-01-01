@@ -59,7 +59,7 @@ async function launch(cdpPort) {
     }
   };
   const shot = async name => { const s = await ask('Page.captureScreenshot', { format: 'png' }); const f = path.join(SHOT, name); fs.writeFileSync(f, Buffer.from(s.result.data, 'base64')); console.log('  shot', f); };
-  return { ev, until, shot, kill, ws };
+  return { ask, ev, until, shot, kill, ws };
 }
 
 (async () => {
@@ -76,8 +76,17 @@ async function launch(cdpPort) {
     // the yaw; park the virtual cursor mid-screen like a real session would.
     await A.ev(`G.I.mx = 0.5`); await B.ev(`G.I.mx = 0.5`);
 
+    // Unlock audio with a real key on A. B goes straight to the lobby.
+    for (const type of ['keyDown', 'keyUp']) await A.ask('Input.dispatchKeyEvent', { type, key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+    const theme = `G.audio.ctx?.state === 'running' && G.audio.menuSources?.length === 2 && G.audio.mus.gain.value > 0`;
+    const quiet = `!G.audio.menuSources && G.audio.mus.gain.value === 0`;
+    check('Relay Six plays on the main menu', await A.until(`${theme} && G.audio.ctx.currentTime > G.audio.menuStart`));
+    check('opening Campaign stops both music layers immediately', await A.ev(`document.querySelector('#main [data-open=campaign]').click(); ${quiet}`));
+    check('returning to the menu resumes the theme', await A.ev(`document.querySelector('#campaign [data-close]').click(); ${theme} && G.audio.menuOffset > 0`));
+
     // ---------- lobby: A creates, B joins ----------
     await A.ev(`document.getElementById('mpopen').click()`);
+    check('lobby stops music', await A.ev(quiet));
     await A.until(`G.mp.net && G.mp.net.open`, 12000);
     await A.ev(`G.mp.create()`);
     const code = await A.until(`G.mp.room ? G.mp.room.code : null`, 8000);
@@ -100,6 +109,7 @@ async function launch(cdpPort) {
     const started = async C => C.until(`G.state === 'play' && G.mode && G.mode.id === 'ffa'`, 25000);
     const [sa, sb] = await Promise.all([started(A), started(B)]);
     check('both clients in FFA match', sa && sb);
+    check('FFA stays music-free on both clients', await A.ev(quiet) && await B.ev(`${quiet} && !G.audio.score && !G.audio.loadingScore`));
 
     // ---------- spawns + avatars ----------
     await sleep(1500);
@@ -274,6 +284,7 @@ async function launch(cdpPort) {
     await A.until(`G.state === 'menu'`, 8000);
     const clean = await A.ev(`G.mp.room === null && G.mp.net === null && document.getElementById('mpstat').hidden`);
     check('menu() resets the session', !!clean);
+    check('Relay Six resumes after leaving the match', await A.ev(theme));
 
     // ---------- single-player still works after MP ----------
     await A.ev(`G.I.mx = 0.5; G.start('walk')`);
@@ -282,6 +293,14 @@ async function launch(cdpPort) {
     const spOk = await A.ev(`G.state === 'play' && G.mode.id === 'walk' && G.mp.room === null`);
     check('single-player walk mode intact', !!spOk);
     await A.shot('8-a-singleplayer-walk.png');
+
+    // Run the updates that used to bring the score back during combat.
+    await A.ev(`G.start('relay', 5.5)`);
+    await A.until(`G.mode?.id === 'relay' && G.mode.st === 'boss' && !!G.mode.w && G.mode.t > .1`);
+    check('Warden fight has effects but no music', await A.ev(`${quiet} && !!G.audio.play('carbine')`));
+    await A.ev(`G.start('hold'); G.mode.t = 0`);
+    await A.until(`G.mode?.id === 'hold' && G.mode.st === 'fight' && G.army.list.length > 0`);
+    check('Hold Out wave stays music-free', await A.ev(quiet));
   } finally {
     A.kill(); B.kill();
   }

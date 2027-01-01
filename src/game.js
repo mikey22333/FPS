@@ -105,8 +105,9 @@ function tick(f, text) { progress(f, text); return pause(); }
 function revealMenu() {
   canvas.style.visibility = 'visible';
   progress(1, 'Campus ready');
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) loader.hidden = true;
-  else loader.animate({ opacity: [1, 0] }, { duration: 440, easing: 'ease-in' }).finished.then(() => { loader.hidden = true; });
+  const done = () => { loader.hidden = true; G.audio.menuMusic(mainMenuVisible()); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) done();
+  else loader.animate({ opacity: [1, 0] }, { duration: 440, easing: 'ease-in' }).finished.then(done);
 }
 async function load() {
   await tick(.02, 'Opening the gate'); const W = G.W = await buildWorld({ an: Math.min(8, R.capabilities.getMaxAnisotropy()), tick: (f, t) => tick(f * .72, t) }), S = G.S = W.S; G.soilAt = (x, y) => W.T.mask.at(x, y);
@@ -131,7 +132,7 @@ function warm() { const c = V(100, 0, -16); C.position.set(100, 0, -10); C.lookA
 G.snd = (n, o) => G.audio.play(n, o);
 G.soil = p => [[.30, .31, .18], [.50, .43, .28], [.52, .30, .19], [.32, .32, .33], [.58, .52, .47], [.40, .40, .30], [.30, .24, .17], [.58, .56, .52]][G.soilAt(p.x, -p.z)] || [.45, .38, .3];
 G.score = (n, m = 1) => { G.pts += Math.round(n * m); G.hud.score(G.pts, G.mult); };
-G.hurt = (d, from, k) => { const p = G.pl; if (p.dead || G.god || G.state !== 'play' || G.mode?.id === 'walk' || G.mode?.id === 'ffa' || G.slow > 0) return; const a = Math.min(p.armor, d * .6); p.armor -= a; p.hp -= d - a; p.hurtT = 0; p.shake = Math.min(1, p.shake + d * .016); G.taken += d; G.hud.damage(from); G.snd('hurt', { v: .75 }); if (p.hp <= 0) { p.hp = 0; p.dead = true; G.deadT = 2.3; G.by = k; G.snd('down', { v: .5, r: .6 }); G.audio.level = 0; } };
+G.hurt = (d, from, k) => { const p = G.pl; if (p.dead || G.god || G.state !== 'play' || G.mode?.id === 'walk' || G.mode?.id === 'ffa' || G.slow > 0) return; const a = Math.min(p.armor, d * .6); p.armor -= a; p.hp -= d - a; p.hurtT = 0; p.shake = Math.min(1, p.shake + d * .016); G.taken += d; G.hud.damage(from); G.snd('hurt', { v: .75 }); if (p.hp <= 0) { p.hp = 0; p.dead = true; G.deadT = 2.3; G.by = k; G.snd('down', { v: .5, r: .6 }); } };
 const NAME = { sentry: 'a Sentry', bite: 'a Hound', drone: 'a Drone', warden: 'the Warden', rocket: 'the Warden', stomp: 'the Warden', fall: 'the fall', self: 'your own frag grenade' };
 // o.foe: enemy rocket; o.frag: fragmentation grenade (o.n / o.at: ground normal and point for scorch and dust; o.soil: dirt colour)
 G.blast = (p, r, d, o = {}) => {
@@ -226,7 +227,7 @@ function step(dt) {
       G.fx.lightning(V(bx, ay + 6, bz), V(bx, G.solid.floor(bx, ay, bz, 90).y, bz));
     }
   } }
-  G.audio.listen(C, _r.set(1, 0, 0).applyQuaternion(C.quaternion)); G.audio.update(dt, { roof: G.roof, breeze: wind.strength.value, dead: p.dead }); drones(); if (!walk && p.hp < 30 && !p.dead) { if ((G.hb = (G.hb || 0) - dt) < 0) { G.hb = .95; G.snd('beat', { v: .6, j: 0 }); } }
+  G.audio.listen(C, _r.set(1, 0, 0).applyQuaternion(C.quaternion)); G.audio.update(dt, { roof: G.roof, breeze: wind.strength.value }); drones(); if (!walk && p.hp < 30 && !p.dead) { if ((G.hb = (G.hb || 0) - dt) < 0) { G.hb = .95; G.snd('beat', { v: .6, j: 0 }); } }
   G.hud.update(dt); G.playT += dt; if (p.dead && G.mode.id !== 'ffa' && (G.deadT -= dt) <= 0) G.finish(false);
 }
 function push(x, z, r, y0, y1) { const p = G.pl; if (p.p.y > y1 - .05 * K || p.p.y + p.h < y0) return; const dx = p.p.x - x, dz = p.p.z - z, L = Math.hypot(dx, dz), m = r + .30 * K; if (L < m && L > 1e-4) { const k = (m - L) / L; if (!G.solid.hits(p.p.x + dx * k, p.p.y + .46, p.p.z + dz * k, .28 * K, Math.max(.6 * K, p.h - .46))) { p.p.x += dx * k; p.p.z += dz * k; } } }
@@ -260,25 +261,29 @@ function fly(dt) { const S = SHOTS[sh]; st += dt; const t = clamp(st / S[4], 0, 
 function fade(f) { const e = $('#fade'); e.style.opacity = 1; setTimeout(() => { f(); e.style.opacity = 0; }, 260); }
 
 // ---------- flow between screens
-const boards = ['menu', 'pause', 'end']; function board(n) { for (const b of boards) $('#' + b).hidden = b !== n; closeSheet(true); }
-function menu(stay) { G.state = 'menu'; G.leaving = true; document.exitPointerLock?.(); G.leaving = false; G.mapOn = false; $('#map').hidden = true; G.hud.show(false); $('#touch').hidden = true; G.army.clear(); G.props.clear(); G.fx.clear(); G.char.root.visible = false; G.avatar && G.avatar.hide(); G.mp?.toMenu(!!stay); G.mode = null; G.audio.level = 0; board('menu'); cap.hidden = false; st = 0; fly.o = -1; $('.menu-info').hidden = false; selectItem(items[0]); G.audio.stopLoops(); G.audio.music(stay ? 0 : 'menu'); G.audio.hush(document.hidden); sync(); }
+const boards = ['menu', 'pause', 'end'];
+function mainMenuVisible() { return G.state === 'menu' && loader.hidden && !$('#menu').hidden && !document.hidden; }
+function board(n) {
+  for (const b of boards) $('#' + b).hidden = b !== n;
+  closeSheet(true);
+  if (n !== 'menu') G.audio.menuMusic(false);
+}
+function menu(stay) { G.state = 'menu'; G.leaving = true; document.exitPointerLock?.(); G.leaving = false; G.mapOn = false; $('#map').hidden = true; G.hud.show(false); $('#touch').hidden = true; G.army.clear(); G.props.clear(); G.fx.clear(); G.char.root.visible = false; G.avatar && G.avatar.hide(); G.mp?.toMenu(!!stay); G.mode = null; board('menu'); cap.hidden = false; st = 0; fly.o = -1; $('.menu-info').hidden = false; selectItem(items[0]); G.audio.stopLoops(); G.audio.menuMusic(!stay && mainMenuVisible()); G.audio.hush(document.hidden); sync(); }
 function start(mode = opt.mode, cp = 0) { // cp: relay to continue from
   $('#again').hidden = mode === 'ffa';
   store.set('opt', opt); G.audio.start(); G.audio.hush(false); const target = mode === 'ffa' ? (G.mp?.mood || opt.mood) : opt.mood;
-  G.audio.music(mode === 'relay' || mode === 'hold' ? 1 : 0);
   const go = () => { mood(target); const p = G.pl, S = START[mode] || START.walk; C.clearViewOffset(); G.dif = { ...DIFF[opt.diff] }; G.army.clear(); G.army.kills = 0; Object.assign(G.army.dif, { dmg: G.dif.dmg, hp: G.dif.hp, tok: G.dif.tok, aim: G.dif.aim, sp: G.dif.sp }); G.props.clear(); G.fx.clear(); p.reset(); G.char.reset(); G.slow = 0; let [x, y, z, h] = S; if (mode === 'relay' && cp > 0) { const q = Math.floor(cp); [x, y, z] = RELAYS[cp % 1 ? q : q - 1].at; h = cp % 1 ? 90 : Math.atan2(-(RELAYS[q].at[0] - x), RELAYS[q].at[1] - y) / D; } if (mode === 'ffa') { if (G.mp?.spawn) { const q = G.mp.spawn; x = q.x; y = q.y; z = q.z; h = q.yaw / D; } p.put(x, y + .1, z, h * D); } else { const a = G.nav.at(x, y, z, 8); p.put(G.nav.X(a), G.nav.Z[a] + .1, -G.nav.Y(a), h * D); } p.hp = 100; p.armor = mode === 'hold' ? 50 : cp > 2 ? 50 : 0; if (!cp) { G.pts = 0; G.kills = 0; G.playT = 0; G.taken = 0; G.cp = 0; } G.mult = 1; G.streak = 0; G.streakT = 0; const sc = [G.arms.shots, G.arms.hits, G.arms.heads]; G.arms.reset(); if (cp) [G.arms.shots, G.arms.hits, G.arms.heads] = sc; G.arms.off = false; G.nav.flush(p.p.x, -p.p.z, p.p.y); C.fov = vfov(); clearIn(); G.W.F.last = null; G.hud.e.ask.hidden = true; G.hud.e.feed.innerHTML = ''; G.hud.zn = ''; G.hud.c = {}; G.hud.sayT = 0; G.state = 'play'; G.mode = mode === 'relay' ? new RelayRun(G, cp) : mode === 'hold' ? new HoldOut(G) : mode === 'ffa' ? new MpMatch(G, G.mp?.info) : new Walk(G); G.hud.show(true); G.hud.weapon(G.arms); G.hud.score(mode === 'walk' || mode === 'ffa' ? null : G.pts, 1); $('#touch').hidden = !TOUCH; if (mode !== 'walk') G.snd('bell', { v: .35, rev: .6 }); };
   board(null); cap.hidden = true; $('#fade').style.opacity = 0; if (G.sky.name !== target) { G.mode = null; $('#fade').style.opacity = 1; setTimeout(() => { go(); $('#fade').style.opacity = 0; }, 80); } else go(); G.state = 'play'; lockTry = 0; lock(); if (!TOUCH) canvas.focus(); }
 function halt() { if (G.state !== 'play' || !G.mode) return; G.state = 'pause'; clearIn(); G.leaving = true; document.exitPointerLock?.(); G.leaving = false; $('#touch').hidden = true; board('pause'); G.audio.hush(true); const T = { relay: 'Relays only count down while you stand near them. Clear the ground first.', hold: 'Blue squares on the small map are supply crates. Each refills after 40 seconds.', walk: 'Press M for the map and click any place to go there.', ffa: 'Free-for-all: first to 30 kills wins. Dead players respawn after 3 seconds with brief spawn protection.' }; $('#ptip').textContent = T[G.mode.id]; $('#resume').focus({ preventScroll: true }); }
 function resume() { if (G.state !== 'pause') return; board(null); G.state = 'play'; G.audio.hush(false); $('#touch').hidden = !TOUCH; clearIn(); lockTry = 0; lock(); if (!TOUCH) canvas.focus(); }
-G.finish = win => { if (G.state !== 'play') return; G.state = 'end'; clearIn(); G.leaving = true; document.exitPointerLock?.(); G.leaving = false; $('#touch').hidden = true; G.hud.show(false); G.audio.level = 0; const id = G.mode.id, key = `best.${id}.${opt.diff}`, best = store.get(key, 0), nb = G.pts > best; if (nb) store.set(key, G.pts); const A = G.arms, t = Math.round(G.playT), rel = id === 'relay'; if (!win) G.snd('fail', { v: .6 });
-  G.audio.music(0);
+G.finish = win => { if (G.state !== 'play') return; G.state = 'end'; clearIn(); G.leaving = true; document.exitPointerLock?.(); G.leaving = false; $('#touch').hidden = true; G.hud.show(false); const id = G.mode.id, key = `best.${id}.${opt.diff}`, best = store.get(key, 0), nb = G.pts > best; if (nb) store.set(key, G.pts); const A = G.arms, t = Math.round(G.playT), rel = id === 'relay'; if (!win) G.snd('fail', { v: .6 });
   $('#etitle').textContent = win ? 'Campus secured' : rel ? 'You went down' : `Wave ${G.mode.w}`; $('#etext').textContent = win ? 'All six relays are off and the Warden is scrap. Classes resume Monday.' : `Taken out by ${NAME[G.by] || 'the robots'}.`; const rows = [['Score', G.pts.toLocaleString('en-IN')], ['Best on ' + opt.diff, Math.max(best, G.pts).toLocaleString('en-IN')], ...G.mode.stats(), ['Robots destroyed', G.kills], ['Accuracy', A.shots ? Math.round(A.hits / A.shots * 100) + '%' : '0%'], ['Time', `${t / 60 | 0}:${String(t % 60).padStart(2, '0')}`]]; $('#stats').innerHTML = rows.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join(''); $('#retry').textContent = win ? 'Play again' : rel && G.cp > 0 ? (G.cp % 1 ? 'Fight the Warden again' : `Continue at ${RELAYS[G.cp].n}`) : 'Try again'; G.retry = win ? 0 : rel ? G.cp : 0; board('end'); $('#retry').focus({ preventScroll: true }); };
 // End of a free-for-all match: the server's final standings on the shared end board. The
 // retry button returns to the lobby sheet (still in the room) instead of restarting alone.
 G.mpEnd = m => {
   if (!['play', 'pause'].includes(G.state) || G.mode?.id !== 'ffa') return;
   G.mapOn = false; $('#map').hidden = true;
-  G.state = 'end'; clearIn(); G.leaving = true; document.exitPointerLock?.(); G.leaving = false; $('#touch').hidden = true; G.hud.show(false); G.audio.level = 0;
+  G.state = 'end'; clearIn(); G.leaving = true; document.exitPointerLock?.(); G.leaving = false; $('#touch').hidden = true; G.hud.show(false);
   const rows = m.scores || [], me = G.mp?.id, win = m.winner === me, w = rows.find(r => r.id === m.winner);
   const escH = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   $('#etitle').textContent = win ? 'Victory' : 'Match over';
@@ -289,17 +294,19 @@ G.mpEnd = m => {
   board('end'); $('#retry').focus({ preventScroll: true });
 };
 // ---------- menu controls
-// Browsers unlock Web Audio on a gesture. Wait until the menu is interactive
-// and skip the score entirely when going straight to the multiplayer lobby.
+// Clicks bubble after navigation. Unlock effects on a gesture, but only play
+// the theme if the main list is still on screen.
 function unlockMenuAudio(e) {
-  if (G.state !== 'menu' || !$('#mp').hidden || !e.isTrusted || e.repeat) return;
+  if (G.state !== 'menu' || document.hidden || !$('#mp').hidden || !e.isTrusted || e.repeat) return;
   if (G.audio.ctx?.state !== 'running') G.audio.start();
-  G.audio.music('menu');
+  G.audio.menuMusic(mainMenuVisible());
 }
 addEventListener('click', unlockMenuAudio);
 addEventListener('keydown', unlockMenuAudio);
 document.addEventListener('visibilitychange', () => {
-  if (G.state === 'menu') G.audio.hush(document.hidden);
+  if (G.state !== 'menu') return;
+  G.audio.menuMusic(mainMenuVisible());
+  G.audio.hush(document.hidden);
 });
 const items = [...document.querySelectorAll('#main button')];
 function selectItem(item) {
@@ -343,7 +350,7 @@ function showRecords() {
 }
 let back = null, opener = null;
 function sheet(n) {
-  if (n === 'mp') G.audio.music(0);
+  G.audio.menuMusic(false);
   back = boards.find(b => !$('#' + b).hidden);
   opener = document.activeElement;
   if (back) $('#' + back).hidden = true;
@@ -364,8 +371,8 @@ function closeSheet(silent = false) {
   panel.hidden = true;
   store.set('opt', opt);
   if (!silent && back) {
-    if (back === 'menu') G.audio.music('menu');
     const parent = $('#' + back); parent.hidden = false;
+    G.audio.menuMusic(mainMenuVisible());
     if (parent.contains(opener)) opener.focus({ preventScroll: true });
     else if (back === 'menu') selectItem($('#main .selected'));
   }

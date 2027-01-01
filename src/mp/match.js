@@ -11,9 +11,8 @@ export class MpMatch {
     G.hud.target(null);
     G.hud.score(null);
     G.hud.objective('Free-for-all', `${info.players?.length || 1} in room ${info.room || '—'} · first to ${FFA.killLimit} kills`);
-    G.audio.level = 0;
   }
-  update(dt) { this.t += dt; this.G.audio.level = 0; }
+  update(dt) { this.t += dt; }
   stats() {
     const t = Math.round(this.t);
     return [
