@@ -8,7 +8,7 @@ const CPU = { willReadFrequently: true }; // small 2D canvases stay off the GPU,
 const PX = 2, MW = 656, MH = 824, mx = x => (x + 112) * PX, my = y => (206 - y) * PX;
 // drawn once: surfaces from the terrain mask, buildings from the baked roof heights
 export function campusMap(mask, roof, gz) {
-  const c = document.createElement('canvas'); c.width = MW; c.height = MH; const g = c.getContext('2d', CPU), im = g.createImageData(MW, MH), d = im.data, C = [[88, 112, 66], [128, 120, 78], [128, 92, 68], [84, 85, 88], [136, 128, 118], [98, 116, 82], [52, 70, 48], [142, 138, 130]], R = (i, j) => i < 0 || j < 0 || i >= MW || j >= MH ? 0 : roof[j * MW + i];
+  const c = document.createElement('canvas'); c.width = MW; c.height = MH; const g = c.getContext('2d', CPU), im = g.createImageData(MW, MH), d = im.data, C = [[88, 112, 66], [128, 120, 78], [128, 92, 68], [84, 85, 88], [136, 128, 118], [98, 116, 82], [52, 70, 48], [142, 138, 130], [205, 168, 110]], R = (i, j) => i < 0 || j < 0 || i >= MW || j >= MH ? 0 : roof[j * MW + i];
   for (let j = 0; j < MH; j++) for (let i = 0; i < MW; i++) { const x = -112 + (i + .5) / PX, y = -206 + (j + .5) / PX, o = ((MH - 1 - j) * MW + i) * 4, h = R(i, j); let q; if (h > 11) { const e = R(i - 1, j) < 8 || R(i + 1, j) < 8 || R(i, j - 1) < 8 || R(i, j + 1) < 8; const l = e ? .42 : .90 + clamp((R(i - 1, j + 1) - R(i + 1, j - 1)) * .02, -.12, .12); q = [236 * l, 226 * l, 206 * l]; } else { const s = clamp(1 + (gz(x + .8, y - .8) - gz(x - .8, y + .8)) * .16, .72, 1.2), sh = R(i - 3, j + 3) > 14 ? .74 : 1; q = (C[mask.at(x, y)] || C[1]).map(v => v * s * sh); } d[o] = q[0]; d[o + 1] = q[1]; d[o + 2] = q[2]; d[o + 3] = 255; }
   g.putImageData(im, 0, 0); return c;
 }

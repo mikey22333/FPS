@@ -292,6 +292,8 @@ async function launch(cdpPort) {
     await sleep(1500);
     const spOk = await A.ev(`G.state === 'play' && G.mode.id === 'walk' && G.mp.room === null`);
     check('single-player walk mode intact', !!spOk);
+    const ground = await A.ev(`(()=>{const k=(x,y)=>G.W.T.mask.at(x,y),old=G.snd,a=[],p=G.pl;G.snd=n=>a.push(n);try{G.I.mx=.5;p.put(-18,.3,-24);for(let i=0;i<90;i++)G.step(1/30);p.ev('step');return{sand:k(-18,24),painted:k(-24,40),lawn:k(-25,-8),code:p.code,sound:a[0],dust:G.soil(p.p)}}finally{G.snd=old}})()`);
+    check('sand replaces marked paving with gritty steps and tan dust', ground.sand === 8 && ground.painted === 4 && ground.lawn === 6 && ground.code === 7 && ground.sound === 's_grit' && ground.dust[0] > .7, JSON.stringify(ground));
     await A.shot('8-a-singleplayer-walk.png');
 
     // Run the updates that used to bring the score back during combat.

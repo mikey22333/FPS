@@ -75,6 +75,10 @@ The morning scene went from 729 to 521 world draw calls. Across two captures of 
 
 - To split the load across machines, run `npm run test:clients -- https://saintgits-fps.onrender.com 2 10` on one, then append the printed room code to that command on four other machines. Start within three minutes. Each machine measures its own two players. Check all five reports for ten distinct IDs, nine peers apiece, active post-processing and at least eight seconds (160 ticks) of overlap across all five tick ranges. Collect real network results separately from simulated delays; repeat on different networks while players strafe, shoot, disconnect and reconnect.
 
+### Surface notes
+
+The paved lane west of the Admin Block, from the RB Block approach to the South Block approach, is sand. It follows the existing paving edges around the curved steps and seating, leaving adjacent lawns, roads and buildings unchanged. Footsteps and landings use the gritty surface sound, impact dust is sand-colored, and the map shows the lane in tan. The sand texture (`assets/tex/g_sand_d.jpg` and `g_sand_n.jpg`) is adapted from [Playground Sand](https://polyhaven.com/a/playground_sand) by eye-candy.xyz, CC0, and generated with `tools/make_textures.py`.
+
 ## Modes
 
 - **Relay run** - shut down six relays across the campus, then destroy the Warden.

@@ -12,6 +12,7 @@ def tone(a,mean,contrast,tint=(1,1,1),sat=1.):
 def go(name,src,mean,contrast,tint=(1,1,1),sat=0.,sz=512,fl=3,nrm=1.,q=80,rough=None):
     d=load(src,'d',sz); d=flat(d,fl) if fl else d; save(tone(d,mean,contrast,tint,sat),name+'_d',q)
     n=load(src,'n',sz)*2-1; n[...,:2]*=nrm; n/=np.linalg.norm(n,axis=2,keepdims=True); save(n*.5+.5,name+'_n',82)
+    if rough is False: return  # terrain-only material, constant roughness in the shader
     r=lum(load(src,'r',sz)); r=(r-r.mean())*.8+(rough if rough else r.mean()); Image.fromarray((np.clip(r,0,1)*255).astype('u1')).resize((256,256)).save(D+name+'_r.jpg',quality=78)
 go('plaster','painted_plaster_wall',.93,.55,(1,.99,.965),0,512,4,.7,rough=.82)
 go('tile','clay_roof_tiles_03',.335,1.0,(1.06,.62,.50),.30,1024,3,1.1,78,rough=.86)
@@ -31,7 +32,9 @@ go('g_paver','brick_pavement_03',.50,.85,(1.06,.97,.86),.3,512,3,1.)
 go('g_grassp','grass_concrete_pavement',.50,.85,(1.02,.97,.84),.5,512,3,1.)
 go('g_forest','forrest_ground_01',.30,.95,(.80,1.0,.52),.5,512,3,1.)
 go('g_conc','concrete_floor_03',.55,.9,(1,.97,.92),.2,512,3,.8)
+# Playground Sand by eye-candy.xyz, CC0: https://polyhaven.com/a/playground_sand
+go('g_sand','playground_sand',.675,1.2,(1.115,.965,.68),.18,512,3,.8,86,rough=False)
 tot=sum(os.path.getsize(D+f) for f in os.listdir(D)); print(len(os.listdir(D)),'files',round(tot/1e6,2),'MB')
-ims=[Image.open(D+f).resize((200,200)) for f in sorted(os.listdir(D)) if f.endswith('_d.jpg')]; w=Image.new('RGB',(200*9,400))
+ims=[Image.open(D+f).resize((200,200)) for f in sorted(os.listdir(D)) if f.endswith('_d.jpg')]; w=Image.new('RGB',(200*9,200*((len(ims)+8)//9)))
 for i,m in enumerate(ims): w.paste(m,((i%9)*200,(i//9)*200))
 w.save('/tmp/texsheet.jpg'); print(sorted(f for f in os.listdir(D) if f.endswith('_d.jpg')))
