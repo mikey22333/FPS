@@ -44,7 +44,6 @@ h2{font-size:46px}
 .links button{font:500 19px/1 var(--c);padding:8px 0;border-bottom:1px solid #f6f1e666}
 .links button:hover{color:var(--bus);border-color:var(--bus)}
 .foot{margin-top:auto;font-size:13px;line-height:1.45;color:#f6f1e6b3}
-.bar{height:6px;background:#f6f1e62e}.bar i{display:block;height:100%;width:0;background:var(--bus);transition:width .25s}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:7px 16px;font-size:15.5px;align-items:baseline}
 .keys kbd{font:600 17px/1 var(--c);white-space:nowrap;color:var(--bus)}
 .set{display:grid;grid-template-columns:118px 1fr 44px;gap:13px 12px;align-items:center;font-size:15.5px}
@@ -165,7 +164,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 
 /* Main menu: the flyover stays in the game canvas. Only the lettering side
    and the bottom of the screen need a scrim as the camera crosses the sky. */
-#menu,.board[data-sheet],#pause,#end{--signal:#ff514c;--paper:#f3f5f5;--edge:max(10.2vw,env(safe-area-inset-left));color:var(--paper)}
+#load,#menu,.board[data-sheet],#pause,#end{--signal:#ff514c;--paper:#f3f5f5;--edge:max(10.2vw,env(safe-area-inset-left));color:var(--paper)}
 #menu{position:fixed;inset:0;z-index:20;overflow-y:auto;touch-action:pan-y;
   background:linear-gradient(90deg,rgba(4,7,17,.93),rgba(6,9,19,.81) 17%,rgba(6,9,19,.53) 30%,rgba(6,9,19,.12) 44%,transparent 55%),
              linear-gradient(0deg,#05070cf5 0%,#080a11b8 12%,transparent 33%)}
@@ -173,8 +172,6 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 .menu-title{position:absolute;top:max(6.6%,env(safe-area-inset-top));left:var(--edge)}
 .menu-title span,.board[data-sheet] h2::before,#pause h2::before,#end h2::before{display:block;color:var(--signal);font:600 clamp(15px,2.1vh,28px)/1 var(--c);letter-spacing:.045em;margin-bottom:.13em}
 .menu-title h1{font-size:clamp(34px,5.2vh,80px);letter-spacing:-.015em;line-height:.94;text-shadow:1px 0 #e64b48,-1px 1px #4bafbf,0 2px 7px #060910}
-#load{position:absolute;left:var(--edge);top:40%;width:min(305px,76vw);font-size:19px}
-#load .bar{height:3px;margin-bottom:12px}#load i{background:var(--signal)}
 #main{position:absolute;left:var(--edge);top:28.9%;display:flex;flex-direction:column;align-items:stretch}
 #main button{height:max(40px,5.75vh);min-width:10em;text-align:left;text-transform:uppercase;padding:0;
   font:500 clamp(19px,2.85vh,42px)/1 var(--c);color:#e4e7e9;text-shadow:0 1px 4px #000c;touch-action:manipulation}
@@ -242,10 +239,66 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
   #main{top:21%}#main button{min-height:0;height:max(28px,8.4vh);font-size:clamp(16px,4.8vh,20px)}
   .menu-info{bottom:10%;font-size:15px}.identity{padding:.28em 0}.menu-base{font-size:10px;padding-block:3px max(3px,env(safe-area-inset-bottom))}
 }
+/* Opening artwork is independent of WebGL, including during shader warmup. */
+#load{--margin:max(5.5vw,env(safe-area-inset-left),env(safe-area-inset-right));position:fixed;inset:0;overflow:hidden;z-index:30;background:#060d16;pointer-events:none}
+#load img{width:100%;height:100%;object-fit:cover;object-position:59% 8%;transform-origin:70% 25%}
+#load::after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#030911e8,transparent 26%),linear-gradient(90deg,#060d1638 30%,transparent 50%)}
+.load-title{position:absolute;z-index:1;width:min(36vw,78vh);left:var(--margin);top:45%;transform:translateY(-50%);fill:currentColor;filter:drop-shadow(0 .025em .075em #0609138c);font-size:6vw}
+.load-title g:last-child{fill:var(--signal)}
+.load-status{position:absolute;z-index:1;bottom:max(6.8%,env(safe-area-inset-bottom));left:var(--margin);right:var(--margin);display:grid;grid-template-columns:1fr auto;align-items:center;gap:.8em 1em;font:600 clamp(14px,2.2vh,30px)/1 var(--c);letter-spacing:.095em;text-transform:uppercase}
+#ltxt{display:flex;align-items:center;gap:.9em;line-height:1.2;overflow-wrap:anywhere}
+#ltxt::before{content:'';flex:none;width:.27em;height:.85em;background:var(--signal);transform:skew(-22deg);box-shadow:.45em 0 var(--signal),.9em 0 var(--signal);margin:0 .95em 0 .15em}
+.load-percent{font-weight:700;font-size:1.55em;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.load-percent span{margin-left:.15em;color:var(--signal);font-size:.68em}
+.load-track{grid-column:1/-1;height:clamp(3px,.42vh,6px);background:#f3f5f540}
+.load-track i{display:block;width:100%;height:100%;background:var(--signal);box-shadow:0 0 10px #ff443566;transform:scaleX(0);transform-origin:left;transition:transform .24s ease-out}
+#load.failed .load-status{display:block;background:#060d16ee;max-height:80%;overflow:auto;text-transform:none;letter-spacing:normal;padding:1em;pointer-events:auto;touch-action:pan-y}
+#load.failed :is(.load-track,.load-percent){display:none}
+@media (max-aspect-ratio:11/10){
+  #load img{height:min(100%,145vw);object-position:69% top;mask-image:linear-gradient(#000 64%,transparent)}
+  #load::after{background:linear-gradient(0deg,#060d16 8%,#060d16d1 26%,transparent 56%)}
+  .load-title{width:min(74vw,54vh);top:70%;left:50%;transform:translate(-50%,-50%)}
+}
+@media (prefers-reduced-motion:no-preference){
+  #load img{animation:push-in 17s ease-in-out infinite alternate}
+  .embers::before,.embers::after{content:'';position:absolute;left:0;top:83%;width:3px;height:2px;background:#ffb14a;box-shadow:5vw -4vh 3px #ff763a,14vw -2vh 1px #ffb052,33vw -12vh 2px #ff9354,42vw 2vh 2px #ff7133,57vw -9vh 2px #ff9431,69vw -7vh 3px #ff8541,79vw 0 2px #ffb653,88vw -15vh 1px #ff9d58;animation:rise 4s linear infinite}
+  .embers::after{top:74%;left:6%;animation:rise 5.7s -3s linear infinite}
+  @keyframes push-in{to{transform:scale(1.055)}}
+  @keyframes rise{0%{transform:translate(-6vw,7vh);opacity:0}18%,66%{opacity:1}100%{transform:translate(7vw,-16vh);opacity:0}}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
+<section id="load" aria-label="Loading Saintgits FPS">
+  <img src="assets/loading.webp" fetchpriority="high" alt="">
+  <div class="embers" aria-hidden="true"></div>
+  <svg class="load-title" viewBox="0 0 552 176" role="img" aria-label="Saintgits FPS">
+    <defs>
+      <path id="letter-s" d="M12 0H60V20H22V38L60 51V88L48 100H0V80H38V63L0 50V12Z"/>
+      <path id="letter-t" d="M0 0H60V20H41V100H19V20H0Z"/>
+    </defs>
+    <g transform="translate(20 0) skewX(-6)" fill-rule="evenodd">
+      <use href="#letter-s"/>
+      <path d="M65 100 80 0H116L131 100H108L106 81H90L88 100ZM92 63H104L98 14Z"/>
+      <path d="M138 0H160V100H138ZM167 0H189L210 49V0H231V100H210L188 49V100H167Z"/>
+      <use href="#letter-t" x="238"/>
+      <path d="M317 0H367V20H327V80H345V61H336V42H367V88L355 100H305V12ZM374 0H396V100H374Z"/>
+      <use href="#letter-t" x="403"/>
+      <use href="#letter-s" x="470"/>
+    </g>
+    <g transform="translate(8 116) skewX(-6)" fill-rule="evenodd">
+      <path d="M0 28 183 24V36L0 32ZM347 24 530 28V32L347 36Z"/>
+      <path d="M199 0H238V12H214V25H234V37H214V60H199ZM245 0H278L286 8V34L278 42H260V60H245ZM260 12V30H271V12Z"/>
+      <use href="#letter-s" transform="translate(293 0) scale(.65 .6)"/>
+    </g>
+  </svg>
+  <div class="load-status">
+    <p id="ltxt" role="status">Opening the gate</p>
+    <div class="load-percent" aria-hidden="true"><b id="lpercent">0</b><span>%</span></div>
+    <div class="load-track" role="progressbar" aria-label="Loading progress" aria-valuenow="0"><i></i></div>
+  </div>
+</section>
 <canvas id="view" tabindex="-1" aria-label="Game view"></canvas>
 
 <div id="hud" hidden>
@@ -273,9 +326,8 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 <div id="touch" hidden><div class="st"><i></i></div></div>
 <div id="fade"></div>
 
-<main id="menu"><div class="menu-frame">
+<main id="menu" hidden><div class="menu-frame">
   <header class="menu-title"><span>Saintgits FPS</span><h1>Main Menu</h1></header>
-  <div id="load" role="status"><div class="bar"><i></i></div><p id="ltxt">Opening the gate</p></div>
   <nav id="main" aria-label="Main menu" hidden>
     <button data-open="campaign" class="selected"><span>Campaign</span></button>
     <button id="mpopen"><span>Multiplayer</span></button>

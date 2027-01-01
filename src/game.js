@@ -48,7 +48,16 @@ THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begi
     $2
   }
   }`);
-const canvas = $('#view'), R = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEV }); R.toneMapping = THREE.ACESFilmicToneMapping; R.autoClear = false; G.R = R;
+const canvas = $('#view'), loader = $('#load'), ltxt = $('#ltxt');
+function loadError(e, message = 'The campus could not be loaded. Reload to try again.') {
+  console.error(e); window.err = e?.stack || String(e);
+  loader.classList.add('failed');
+  ltxt.textContent = message + ' ' + (e?.message || e);
+}
+let R;
+try { R = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance', preserveDrawingBuffer: DEV }); }
+catch (e) { loadError(e, 'This game needs WebGL 2. Try enabling hardware acceleration or updating your browser.'); throw e; }
+R.toneMapping = THREE.ACESFilmicToneMapping; R.autoClear = false; G.R = R;
 const post = G.post = new Arcane(R); // Arcane painterly pass; falls back to direct rendering where HDR targets are unavailable
 const C = G.C = new THREE.PerspectiveCamera(60, 1, .08, 4200), vfov = () => 2 * Math.atan(Math.tan(opt.fov * D / 2) * 9 / 16) / D;
 const Q = [[2, 1.25], [1.5, 1], [1, .85], [.8, .7], [.62, .5], [.48, .38], [.36, .28]]; let ql = 2, qt = 0, qn = 0, qg = 0;
@@ -84,7 +93,21 @@ function buildingDepth(world) {
   world.V.renderOrder = -2;
   world.F.group.renderOrder = -1;
 }
-const lbar = $('#load i'), ltxt = $('#ltxt'), pause = () => new Promise(r => setTimeout(r, 0)), tick = async (f, t) => { lbar.style.width = f * 100 + '%'; if (t) ltxt.textContent = t; await pause(); };
+const lbar = $('#load i'), lpercent = $('#lpercent'), pause = () => new Promise(r => setTimeout(r, 0));
+function progress(f, text) {
+  const percent = Math.round(f * 100);
+  lbar.style.transform = `scaleX(${f})`;
+  lbar.parentElement.setAttribute('aria-valuenow', percent);
+  lpercent.textContent = percent;
+  if (text) ltxt.textContent = text;
+}
+function tick(f, text) { progress(f, text); return pause(); }
+function revealMenu() {
+  canvas.style.visibility = 'visible';
+  progress(1, 'Campus ready');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) loader.hidden = true;
+  else loader.animate({ opacity: [1, 0] }, { duration: 440, easing: 'ease-in' }).finished.then(() => { loader.hidden = true; });
+}
 async function load() {
   await tick(.02, 'Opening the gate'); const W = G.W = await buildWorld({ an: Math.min(8, R.capabilities.getMaxAnisotropy()), tick: (f, t) => tick(f * .72, t) }), S = G.S = W.S; G.soilAt = (x, y) => W.T.mask.at(x, y);
   buildingDepth(W);
@@ -93,7 +116,8 @@ async function load() {
   for (const [x, y, z] of CRATES) { const a = G.nav.at(x, y, z, 8); if (a >= 0) G.props.crate(G.nav.X(a), G.nav.Y(a), G.solid.floor(G.nav.X(a), G.nav.Z[a] + .4, -G.nav.Y(a), 2).y, (x * 37 + y * 11) % 6.28); }
   G.pl.ev = playerEvent; G.fx.onCase = c => G.snd('brass', { v: .22, p: c.p, max: 12, r: c.red ? .55 : 1 }); setGfx(); resize();
   await tick(.86, 'Waiting for the sun'); G.sky = new Sky(R, S, { shadow: DEV && +new URLSearchParams(location.search).get('sh') || (TOUCH ? 2048 : 4096) }); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.shadowMap.autoUpdate = false; G.sky.set(opt.mood); G.arms.env(G.sky, S); try { await R.compileAsync(S, C); if (!G.fpBody) await R.compileAsync(G.arms.S, G.arms.C); } catch (e) { console.warn('compile', e); } G.sky.name = null; mood(opt.mood); await tick(.92, 'Tuning the chenda'); await G.audio.build(f => tick(.92 + f * .05)); await tick(.97, 'Warming up'); warm(); await pause();
-  $('#load').hidden = true; $('#main').hidden = false; G.state = 'menu'; menu(); if (DEV) { G.step = step; G.draw = draw; G.start = start; G.I = I; G.opt = opt; G.mood = mood; G.THREE = THREE; G.quality = quality; G.shots = SHOTS; G.RELAYS = RELAYS; G.DIFF = DIFF; G.openMap = openMap; }
+  $('#main').hidden = false; menu(); if (DEV) { G.step = step; G.draw = draw; G.start = start; G.I = I; G.opt = opt; G.mood = mood; G.THREE = THREE; G.quality = quality; G.shots = SHOTS; G.RELAYS = RELAYS; G.DIFF = DIFF; G.openMap = openMap; }
+  if (DEV && G.hold) loader.hidden = true; // Test harnesses drive rendering manually.
   requestAnimationFrame(loop); window.ready = true;
 }
 function mood(n) { if (G.sky.name === n) return; G.sky.set(n); post.mood(G.sky.m, G.sky.dir);
@@ -227,7 +251,7 @@ function loop(now) {
   requestAnimationFrame(loop); if (DEV && G.hold) return; const raw = (now - last) / 1000; last = now; const dt = clamp(raw, 0, .05);
   if (G.state === 'play' && G.mode && !G.mapOn) { step(dt); } else if (G.state === 'menu') fly(dt); draw(G.state === 'pause' || G.mapOn ? 0 : dt);
   // Reveal the canvas only after the first complete menu frame. Loading renders stay hidden.
-  if (canvas.style.visibility !== 'visible') canvas.style.visibility = 'visible';
+  if (canvas.style.visibility !== 'visible') revealMenu();
   tune(raw);
   fpsN++; fpsT += raw; if (fpsT > .5) { if (opt.fps) $('#fps').textContent = `${Math.round(fpsN / fpsT)} fps${document.querySelector('.bld') ? ' · ' + document.querySelector('.bld').textContent : ''}`; fpsN = fpsT = 0; }
 }
@@ -356,4 +380,4 @@ document.addEventListener('keydown', e => {
   if (e.code === 'Escape' && !$('#mp').hidden) G.mp.close();
 }, true);
 if (TOUCH) touchUI();
-load().catch(e => { console.error(e); window.err = e.stack || String(e); ltxt.textContent = 'The campus could not be loaded. This game needs WebGL 2 and a recent browser. ' + (e.message || e); });
+load().catch(loadError);

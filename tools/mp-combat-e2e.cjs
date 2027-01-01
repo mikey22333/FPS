@@ -565,7 +565,8 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     await A.shot('combat-6-singleplayer-walk.png');
     for (const [slot, key, name] of [[1, 'carbine', 'M4A1'], [2, 'shotgun', 'Remington 870'], [3, 'sniper', 'AWM'], [4, 'pistol', 'SIG Sauer P226']]) {
       await A.ev(`for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, {code:'Digit${slot}'}))`);
-      await A.until(`G.arms.cur === '${key}' && G.arms.st === 'idle'`, 5000);
+      // Slot 1 is already equipped. Let the game consume its tap before sending slot 2.
+      await A.until(`!G.I.tap.has('Digit${slot}') && G.arms.cur === '${key}' && G.arms.st === 'idle'`, 5000);
       const label = await A.ev(`document.querySelector('#gun .w').firstChild.textContent`);
       check(`weapon slot ${slot} shows ${name} on the HUD`, label === name, label);
     }
