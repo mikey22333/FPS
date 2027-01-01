@@ -16,6 +16,8 @@ Open `saintgits-fps.html` directly for offline single-player. Select **Campaign*
 
 **Options → Motion blur on fast turns** softens the edges of the view during quick mouse or touch turns. The weapon and crosshair stay sharp, and the effect stops when you slow down or aim down sights. It defaults to off if your device requests reduced motion. The game saves your choice on this device.
 
+**Options → Music** adjusts the score independently of footsteps, gunfire and alerts. The menu theme, *Relay Six*, starts when you interact with the menu. In Relay Run and Hold Out, guitars and electronic beats join the synth bass as enemies spot you or a wave begins. Walk and multiplayer keep the music off.
+
 ### Weapons
 
 Single-player and multiplayer use the same base damage and ranges. Damage drops linearly between the two listed distances, then stays at the minimum until the shot reaches its range limit. Hit zones can change the damage. Multiplayer headshots deal 1.5× damage.
@@ -102,6 +104,7 @@ Painterly "Arcane" treatment over the whole campus: the world renders into an HD
   - `weapons.js`, `guns.js`, `models.js`, `props.js`, `fx.js`, `audio.js`, `hud.js` - the rest of the game
 - `tools/` - build and offline bakes
   - `build.mjs` - bundles the game and inlines everything into `public/` and `saintgits-fps.html`
+  - `score.py` - composes and renders the two synchronized 96-second loops in `assets/music/`. The build uses the checked-in MP3s. To regenerate them and export a listening version with its own ending, run `uv run tools/score.py --mix "../Relay Six.mp3"`, then `npm run build`.
   - `bake.mjs` - bakes `nav.bin.gz`, `ao.bin.gz` and `roof.bin.gz` from the campus geometry (run `npm run bake` after changing buildings, trees or terrain)
   - `ptest.mjs` - drives the player through the campus and fuzzes movement against real collision
   - `aitest.mjs` - robots against a simulated player at ten sites: arrival, shooting, stucks, frame cost
