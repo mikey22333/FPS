@@ -11,6 +11,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { createMpServer } from '../server/app.js';
 import { MpNet } from '../src/mp/net.js';
 import { F, encodeInput, encodeFire } from '../shared/protocol.js';
+import { flightPath, advancePath } from './flypath.mjs';
 
 const [, , target, requested = '10', total, join] = process.argv;
 const bench = requested === 'profile', count = bench ? 1 : Number(requested);
@@ -114,18 +115,25 @@ function headroom() {
 // snapshots and aim above the camera so deaths don't interrupt the benchmark.
 async function joinShooter(code, hostId) {
   shooter = new MpNet(root.replace(/^http/,'ws') + '/ws');
-  let id, seq = 0, shots = 0, next = 0;
+  const SPOT = { x: 115, y: -5.62, z: -13 };
+  let id, seq = 0, shots = 0, next = 0, pos = null, path = null;
   shooter.on('welcome', m => { id = m.id; shooter.send({t:'ready',ready:true}); });
+  shooter.on('correct', m => {
+    if (!pos) return;
+    Object.assign(pos, { x: m.x, y: m.y, z: m.z });
+    path = flightPath(pos, SPOT);
+  });
   shooter.on('snap', ({players,tick}) => {
     const p = players.find(q => q.id === id)?.state, target = players.find(q => q.id === hostId)?.state;
     if (!p || !target) return;
-    const dx = 111-p.x, dy = -5.09-p.y, dz = -12.67-p.z, d = Math.hypot(dx,dy,dz);
-    const k = Math.min(1,1.5/d);
-    const x = target.x-p.x, y = target.y+target.eye+.5-p.y-p.eye, z = target.z-p.z, len = Math.hypot(x,y,z);
-    shooter.sendBin(encodeInput({ ...p, seq:++seq, x:p.x+dx*k, y:p.y+dy*k, z:p.z+dz*k,
+    if (!pos) { pos = { x: p.x, y: p.y, z: p.z }; path = flightPath(pos, SPOT); }
+    if (path.length) advancePath(pos, path, 1.5);
+    const d = Math.hypot(SPOT.x-p.x, SPOT.y-p.y, SPOT.z-p.z);
+    const x = target.x-pos.x, y = target.y+target.eye+.5-pos.y-p.eye, z = target.z-pos.z, len = Math.hypot(x,y,z);
+    shooter.sendBin(encodeInput({ ...p, seq:++seq, x:pos.x, y:pos.y, z:pos.z,
       yaw:Math.atan2(-x,-z), pitch:Math.asin(y/len), flags:F.ON|F.ADS }));
     if (d > .01 || tick < next) return;
-    shooter.sendBin(encodeFire({tick,x:p.x,y:p.y+p.eye,z:p.z,dx:x/len,dy:y/len,dz:z/len,weapon:0,ads:1,heat:0,seq:++shots}));
+    shooter.sendBin(encodeFire({tick,x:pos.x,y:pos.y+p.eye,z:pos.z,dx:x/len,dy:y/len,dz:z/len,weapon:0,ads:1,heat:0,seq:++shots}));
     if (shots%30 === 0) shooter.send({t:'reload',w:0});
     next = tick + (shots%30 === 0 ? 46 : 3);
   });

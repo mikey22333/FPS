@@ -2,12 +2,16 @@
 // WebSocket session against the real server. Run: node --test tools/mptest.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import os from 'node:os';
 import { WebSocket } from 'ws';
-import { MP, FFA, LIMITS, WORLD } from '../shared/config.js';
-import { MSG, F, encodeInput, decodeInput, encodeSnapshot, decodeSnapshot, sanitizeName, sanitizeCode, sanitizeChar, sanitizeMood } from '../shared/protocol.js';
+import { MP, FFA, LIMITS, WORLD, STAND_EYE } from '../shared/config.js';
+import { MSG, F, BIN, encodeInput, decodeInput, encodeSnapshot, decodeSnapshot, encodeFire, sanitizeName, sanitizeCode, sanitizeChar, sanitizeMood } from '../shared/protocol.js';
 import { validateState } from '../server/validate.js';
 import { RoomManager } from '../server/rooms.js';
 import { createMpServer } from '../server/app.js';
+import { loadWorld } from '../server/world.js';
+import { RAD, HT, STEP } from '../src/player.js';
 
 const baseState = (over = {}) => ({ seq: 1, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, ph: 0, eye: 1.0933, lift: 0, dip: 0, slide: 0, flags: F.ON, ...over });
 function fakeConn() {
@@ -87,6 +91,59 @@ test('validateState: accepts sane states, rejects bad numbers, staleness, speed,
   assert.equal(ok(baseState({ seq: 11, x: 62 }), p, t0, t0 + 500), false, 'allowance cap still rejects far teleports');
   assert.equal(ok(baseState({ seq: 11, x: 70 }), p, t0, t0 + 5000), false, 'allowance cap still rejects far teleports after a long gap');
   const r = validateState(baseState({ seq: 11, x: 100 }), p, t0, t0 + 50); assert.equal(r.reason, 'distance');
+});
+
+test('validateState: collision rejects overlapping endpoints and swept wall crossings', () => {
+  // A thin wall from x = 10 to 10.1. The tested capsule shrink is COLLISION_MARGIN (0.15 m), so
+  // the wall blocks any centre whose reduced radius (0.07 m) reaches it.
+  const wall = { hits: (x, y, z, r) => x + r > 10 && x - r < 10.1 };
+  const at = (seq, x, flags = F.ON) => baseState({ seq, x, y: 5, z: 0, flags });
+  const prev = at(1, 9.5);
+  assert.equal(validateState(at(2, 9.6), prev, 0, 50, LIMITS, WORLD, wall).ok, true, 'clear step accepted');
+  let r = validateState(at(2, 10.02), prev, 0, 50, LIMITS, WORLD, wall);
+  assert.equal(r.reason, 'collision', 'endpoint inside the wall rejected');
+  r = validateState(at(2, 10.4), prev, 0, 50, LIMITS, WORLD, wall);
+  assert.equal(r.reason, 'collision', 'swept crossing between two clear endpoints rejected');
+  assert.equal(validateState(at(2, 10.4), prev, 0, 50, LIMITS, WORLD, null).ok, true, 'without a loaded world movement is still relayed');
+  assert.equal(validateState(at(2, 10.6), at(1, 10.05), 0, 50, LIMITS, WORLD, wall).ok, true, 'overlapping previous pose may step back out');
+  // Wall only from chest height up: crouching passes under it, standing and jumping do not.
+  const beam = { hits: (x, y, z, r, h) => x + r > 10 && x - r < 10.1 && y + h > 6.0 };
+  assert.equal(validateState(at(2, 10.4, F.CROUCH), at(1, 9.5, F.CROUCH), 0, 50, LIMITS, WORLD, beam).ok, true, 'crouched passage under a low beam accepted');
+  assert.equal(validateState(at(2, 10.4), at(1, 9.5), 0, 50, LIMITS, WORLD, beam).reason, 'collision', 'standing passage blocked');
+});
+
+test('validateState: real campus BVH rejects wall crossings and below-ground poses', async () => {
+  const solid = await loadWorld();
+  assert.ok(solid, 'campus collision loaded');
+  const a = baseState({ seq: 1, x: 10.469, y: -0.9, z: -50.869 });
+  const b = baseState({ seq: 2, x: 9.55, y: -0.9, z: -49.95 });
+  assert.equal(solid.hits(a.x, a.y + STEP, a.z, RAD + .02, HT - STEP), false, 'crossing start is clear');
+  assert.equal(solid.hits(b.x, b.y + STEP, b.z, RAD + .02, HT - STEP), false, 'crossing end is clear');
+  assert.equal(validateState(b, a, 0, 50, LIMITS, WORLD, solid).reason, 'collision', 'campus wall crossing rejected');
+  assert.equal(validateState({ ...a, seq: 3 }, b, 0, 50, LIMITS, WORLD, solid).reason, 'collision', 'reverse crossing rejected');
+  assert.equal(validateState(baseState({ seq: 2, x: 10.6, y: -0.9, z: -51 }), a, 0, 50, LIMITS, WORLD, solid).ok, true, 'clear step on the near side accepted');
+  const sp = FFA.spawns[0], prev = baseState({ seq: 1, x: sp.x + .2, y: sp.y, z: sp.z });
+  assert.equal(validateState(baseState({ seq: 2, x: sp.x, y: sp.y - .05, z: sp.z }), prev, 0, 50, LIMITS, WORLD, solid).ok, true, 'spawn-level move accepted');
+  assert.equal(validateState(baseState({ seq: 2, x: sp.x, y: sp.y - .3, z: sp.z }), prev, 0, 50, LIMITS, WORLD, solid).reason, 'collision', 'floor penetration rejected');
+});
+
+
+test('rooms: wall-crossing input is rejected and corrected to the last valid pose', async () => {
+  let t = 200000; const mgr = new RoomManager({ now: () => t });
+  const solid = await mgr.world; assert.ok(solid, 'campus collision loaded');
+  const host = fakeConn(); const { room, player } = mgr.create(host, { name: 'Host' });
+  assert.equal(mgr.start(host).ok, true);
+  const p = room.players.get(player.id);
+  const valid = baseState({ seq: 1, x: 10.469, y: -0.9, z: -50.869 });
+  p.state = { ...valid }; p.stateAt = t;
+  t += 50;
+  assert.equal(mgr.input(host, baseState({ seq: 2, x: 9.55, y: -0.9, z: -49.95, vx: 6 })), false, 'wall crossing rejected');
+  assert.equal(p.lastReject, 'collision');
+  const corr = host.last(MSG.CORRECT); assert.ok(corr, 'sender is corrected');
+  assert.equal(corr.x, valid.x); assert.equal(corr.z, valid.z);
+  assert.equal(p.state.x, valid.x); assert.equal(p.state.z, valid.z, 'server keeps the last valid pose');
+  t += 50;
+  assert.equal(mgr.input(host, baseState({ seq: 3, x: 10.6, y: -0.9, z: -51, vx: 3 })), true, 'next clear step accepted');
 });
 
 test('rooms: create/join, unique ids, capacity 10, lobby ready and host start rules', () => {
@@ -193,8 +250,8 @@ async function waitFor(fn, label, ms = 3000) {
 }
 function wsClient(url) {
   const ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
-  const c = { ws, msgs: [], snaps: [], closed: null, send: o => ws.send(JSON.stringify(o)), input: s => ws.send(encodeInput(s)), open: new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; }) };
-  ws.onmessage = e => { if (typeof e.data === 'string') c.msgs.push(JSON.parse(e.data)); else c.snaps.push(decodeSnapshot(new Uint8Array(e.data))); };
+  const c = { ws, msgs: [], snaps: [], bins: [], closed: null, send: o => ws.send(JSON.stringify(o)), input: s => ws.send(encodeInput(s)), open: new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; }) };
+  ws.onmessage = e => { if (typeof e.data === 'string') c.msgs.push(JSON.parse(e.data)); else { const b = new Uint8Array(e.data); c.bins.push(b); c.snaps.push(decodeSnapshot(b)); } };
   ws.onclose = e => { c.closed = { code: e.code }; };
   c.last = t => [...c.msgs].reverse().find(m => m.t === t);
   return c;
@@ -266,6 +323,33 @@ test('live server: /health, two clients join, sync 20 Hz states, leave cleanup',
     a.ws.close(); o.ws.close();
     await waitFor(() => srv.rooms.playerCount() === 0, 'all players gone');
     h = await (await fetch(`http://${base}${MP.HEALTH_PATH}`)).json(); assert.equal(h.players, 0);
+  } finally { await srv.close(); }
+});
+
+test('live server: missing collision assets fail closed (health 503, shots refused)', async () => {
+  const missing = path.join(os.tmpdir(), `saintgits-fps-no-assets-${process.pid}-${Date.now()}`);
+  const srv = createMpServer({ worldRoot: missing, serveStatic: false });
+  const addr = await srv.listen(0, '127.0.0.1'); const base = `127.0.0.1:${addr.port}`, url = `ws://${base}${MP.PATH}`;
+  try {
+    assert.equal(await srv.rooms.world, null, 'world load resolves to null on missing assets');
+    assert.equal(srv.rooms.solid, null);
+    const res = await fetch(`http://${base}${MP.HEALTH_PATH}`);
+    assert.equal(res.status, 503, 'health reports unhealthy');
+    const h = await res.json(); assert.equal(h.ok, false); assert.equal(h.rooms, 0);
+    const c = wsClient(url); await c.open;
+    c.send({ t: MSG.CREATE, name: 'Solo', char: 'swat' });
+    const w = await waitFor(() => c.last(MSG.WELCOME), 'welcome');
+    c.send({ t: MSG.START }); await waitFor(() => c.last(MSG.START), 'match started');
+    const sp = FFA.spawns[0];
+    c.ws.send(encodeFire({ tick: 0, x: sp.x, y: sp.y + STAND_EYE, z: sp.z, dx: 0, dy: 0, dz: -1, weapon: 0, ads: 0, heat: 0, seq: 1 }));
+    const rej = await waitFor(() => c.last(MSG.REJECT), 'fire rejected without world collision');
+    assert.equal(rej.why, 'world');
+    await new Promise(r => setTimeout(r, 150));
+    assert.equal(c.bins.some(b => b[0] === BIN.SHOT), false, 'no shot is confirmed without collision geometry');
+    assert.ok(c.bins.some(b => b[0] === BIN.SNAPSHOT), 'room snapshots keep flowing');
+    const room = srv.rooms.rooms.get(w.room.code);
+    assert.ok(room && room.players.size === 1);
+    c.ws.close(); await waitFor(() => srv.rooms.playerCount() === 0, 'cleanup');
   } finally { await srv.close(); }
 });
 

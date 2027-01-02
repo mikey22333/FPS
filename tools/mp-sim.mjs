@@ -9,6 +9,8 @@ import { WebSocket } from 'ws';
 import { MSG, F, encodeInput, encodeFire, decodeSnapshot, decodeShot } from '../shared/protocol.js';
 import { FFA, STAND_EYE } from '../shared/config.js';
 import { loadWorld } from '../server/world.js';
+import { positionBlocked } from '../server/validate.js';
+import { flightPath, advancePath } from './flypath.mjs';
 
 const PORT = process.argv[2] || '8090';
 const URL = `ws://localhost:${PORT}/ws`;
@@ -19,15 +21,21 @@ const check = (name, ok, extra) => { results.push({ name, ok, extra }); console.
 const ORIGIN = { x: 121.7, y: -7.33, z: -18.1 };
 const EYE = STAND_EYE;
 
-// open direction from the front-lawn spawn (same discovery the combat unit tests use)
+// open direction from the front-lawn spawn: clear line of fire plus a full player capsule
+// lane for the bots to fly along without crossing walls or sinking into the rising lawn.
 async function openDir() {
   const solid = await loadWorld();
   const o = new THREE.Vector3(ORIGIN.x, ORIGIN.y + EYE, ORIGIN.z);
-  for (let i = 0; i < 256; i++) {
-    const a = i / 256 * Math.PI * 2, d = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+  for (let i = 0; i < 1440; i++) {
+    const a = i / 1440 * Math.PI * 2, d = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
     if (solid.ray(o, d, 90)) continue;
     const target = new THREE.Vector3(ORIGIN.x + d.x * 60, ORIGIN.y + .6, ORIGIN.z + d.z * 60);
-    if (!solid.ray(o, target.clone().sub(o).normalize(), 90)) return d;
+    if (solid.ray(o, target.clone().sub(o).normalize(), 90)) continue;
+    let clear = true;
+    for (let dist = 0; dist <= 13; dist += .1) {
+      if (positionBlocked(solid, { x: ORIGIN.x + d.x * dist, y: ORIGIN.y, z: ORIGIN.z + d.z * dist, flags: F.ON })) { clear = false; break; }
+    }
+    if (clear) return d;
   }
   throw new Error('no open direction from the front lawn');
 }
@@ -87,11 +95,15 @@ class Fighter {
     bot.onMsg = m => {
       if (m.t === MSG.START) this.onStart(m);
       else if (m.t === MSG.RESPAWN && m.id === bot.id) {
-        this.pos = { x: m.x, y: m.y, z: m.z }; this.dead = false;
-        this.protectUntil = Date.now() + FFA.protectMs + 60;
+        this.pos = { x: m.x, y: m.y, z: m.z }; this.path = flightPath(this.pos, this.slot);
+        this.dead = false; this.protectUntil = Date.now() + FFA.protectMs + 60;
+      } else if (m.t === MSG.CORRECT && !this.dead && this.pos) {
+        Object.assign(this.pos, { x: m.x, y: m.y, z: m.z });
       } else if (m.t === MSG.KILL) {
         if (m.v === bot.id) { this.dead = true; }
-        if (m.k !== bot.id) this.readyAt.set(m.v, Date.now() + FFA.protectMs + 60);
+        // Do not waste rounds on the victim while it is dead, respawning or spawn-protected:
+        // protection only starts when the server respawns it (respawnMs after the kill).
+        this.readyAt.set(m.v, Date.now() + FFA.respawnMs + FFA.protectMs + 150);
       } else if (m.t === MSG.AMMO) {
         this.mag = m.list[0][1]; this.shotsSinceAmmo = 0;
       }
@@ -100,7 +112,7 @@ class Fighter {
   }
   onStart(m) {
     const sp = FFA.spawns[m.players.find(p => p.id === this.b.id).spawn];
-    this.pos = { x: sp.x, y: sp.y, z: sp.z }; this.startAt = Date.now();
+    this.pos = { x: sp.x, y: sp.y, z: sp.z }; this.path = flightPath(this.pos, this.slot); this.startAt = Date.now();
     this.protectUntil = this.startAt + FFA.protectMs;
     if (!this.timer) this.timer = setInterval(() => this.tick(), 50);
   }
@@ -109,9 +121,9 @@ class Fighter {
   tick() {
     const b = this.b, p = this.pos; if (!p) return;
     if (this.dead) return;
-    // fly toward the assigned slot in server-valid steps (2.0 m cap per packet, 1.85 m used)
-    const dx = this.slot.x - p.x, dy = this.slot.y - p.y, dz = this.slot.z - p.z, d = Math.hypot(dx, dy, dz);
-    if (d > 1e-4) { const s = Math.min(1, 1.85 / d); p.x += dx * s; p.y += dy * s; p.z += dz * s; }
+    // fly from the spawn to the assigned slot: climb above the campus, cross, descend. Each
+    // packet moves at most 1.85 m (server allow is 2.2 m per 50 ms, minimum 2 m).
+    if (this.path.length) advancePath(p, this.path, 1.85);
     this.seq++;
     b.sendBin(encodeInput({
       seq: this.seq, x: p.x, y: p.y, z: p.z, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0,
@@ -125,7 +137,7 @@ class Fighter {
     for (const v of this.victims) {
       const st = this.b.snap.get(v.b.id); if (!st) continue;
       if (st.flags & F.DEAD) continue;
-      if (Math.hypot(st.x - v.slot.x, st.z - v.slot.z) > 0.25) continue;   // still flying back from a spawn
+      if (Math.hypot(st.x - v.slot.x, st.y - v.slot.y, st.z - v.slot.z) > 0.25) continue;   // still flying back from a spawn (incl. descent)
       if (now < (this.readyAt.get(v.b.id) || 0) + 120) continue;           // spawn protection
       const d = Math.hypot(v.slot.x - this.pos.x, v.slot.z - this.pos.z);
       if (d < bd) { bd = d; best = v; }
@@ -134,6 +146,7 @@ class Fighter {
   }
   killLoop() {
     const now = Date.now();
+    if (!this.atSlot()) return;                                          // wait at the firing slot
     if (now < this.startAt + FFA.protectMs + 150) return;                 // own spawn protection
     if (now < this.reloadAt) return;
     if (this.mag - this.shotsSinceAmmo <= 0) {                             // empty mag: ask the server to reload
@@ -189,7 +202,7 @@ async function main() {
   const fa = new Fighter(a, 'killer', K), fb = new Fighter(b, 'victim', S(0));
   const fc = new Fighter(c, 'killer', K), fd = new Fighter(d, 'victim', S(0));
   fa.victims = [fb]; fc.victims = [fd];
-  await until(() => fa.atSlot() && fb.atSlot() && fc.atSlot() && fd.atSlot(), 9000, 'bots reach slots');
+  await until(() => fa.atSlot() && fb.atSlot() && fc.atSlot() && fd.atSlot(), 25000, 'bots reach slots');
   await sleep(2300);                                    // spawn protection (2 s) expires
   check('all four bots reached their slots', fa.atSlot() && fb.atSlot() && fc.atSlot() && fd.atSlot());
 

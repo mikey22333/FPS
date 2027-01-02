@@ -139,17 +139,19 @@ async function aimAt(C, t) {
   return await C.ev(`new Promise(res=>{const p=G.pl;p.rec.set(0,0,0);p.recv.set(0,0,0);p.shake=0;p.roll=0;const c=G.C.position;const dx=${t.x}-c.x,dy=${t.y}-c.y,dz=${t.z}-c.z;p.yaw=Math.atan2(-dx,-dz);p.pitch=Math.atan2(dy,Math.hypot(dx,dz));let n=3;const s=()=>{if(--n>0)return requestAnimationFrame(s);p.rec.set(0,0,0);p.recv.set(0,0,0);p.shake=0;const f=new G.C.position.constructor(0,0,-1).applyQuaternion(G.C.quaternion);const L=Math.hypot(dx,dy,dz)||1;res(+((f.x*dx+f.y*dy+f.z*dz)/L).toFixed(5));};requestAnimationFrame(s);})`);
 }
 // Fly a browser player to a target point in steps the server's movement validator accepts:
-// climb to 16 m above the target, cross, then descend onto the floor there.
-async function flyTo(C, t) {
-  await C.ev(`window.__t = ${JSON.stringify(t)}`);
+// climb out of any spawn overhang, cross above the campus, then descend onto the target.
+async function flyTo(C, t, buildPath) {
+  const pos = await C.ev(`({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z})`);
+  await C.ev(`window.__fpath = ${JSON.stringify(buildPath(pos, t))}`);
   let arrived = false;
   for (let i = 0; i < 900 && !arrived; i++) {
-    arrived = await C.ev(`(()=>{const t=window.__t,p=G.pl.p,dx=t.x-p.x,dz=t.z-p.z,d=Math.hypot(dx,dz);
-      if(d>0.12){ if(p.y<t.y+16) p.y+=1.4; else { const s=Math.min(1.4,d); p.x+=dx/d*s; p.z+=dz/d*s; } }
-      else if(p.y>t.y+0.25) p.y-=1.0;
-      else if(p.y<t.y-0.25) p.y+=0.5;
-      else return true;
-      G.pl.v.x=0;G.pl.v.y=0;G.pl.v.z=0;return false;})()`);
+    arrived = await C.ev(`(()=>{const path=window.__fpath,p=G.pl.p;
+      if(!path.length)return true;
+      let left=1.3;
+      while(path.length&&left>1e-9){const t=path[0],dx=t.x-p.x,dy=t.y-p.y,dz=t.z-p.z,d=Math.hypot(dx,dy,dz);
+        if(d<=left+1e-9){p.x=t.x;p.y=t.y;p.z=t.z;left-=d;path.shift();}
+        else {const s=left/d;p.x+=dx*s;p.y+=dy*s;p.z+=dz*s;left=0;}}
+      G.pl.v.x=0;G.pl.v.y=0;G.pl.v.z=0;return path.length===0;})()`);
     if (!arrived) await sleep(65);
   }
   return arrived;
@@ -167,6 +169,8 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
   const { FFA, STAND_EYE } = await import('../shared/config.js');
   const THREE = await import('three');
   const { loadWorld } = await import('../server/world.js');
+  const { positionBlocked } = await import('../server/validate.js');
+  const { flightPath, advancePath } = await import('./flypath.mjs');
   const solid = await loadWorld();
 
   // Raw-WS victim bot: joins, readies, then flies to an assigned slot in server-valid steps
@@ -179,11 +183,12 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
           const me = m.players.find(p => p.id === bot.id); if (!me) return;
           const sp = FFA.spawns[me.spawn] || FFA.spawns[0];
           this.pos = { x: sp.x, y: sp.y, z: sp.z }; this.dead = false; this.stillSince = 0;
+          this.pathFor = null;
           if (!this.timer) this.timer = setInterval(() => this.tick(), 50);
         } else if (m.t === MSG.CORRECT && !this.dead) {
-          this.pos = { x: m.x, y: m.y, z: m.z }; this.stillSince = 0;
+          this.pos = { x: m.x, y: m.y, z: m.z }; this.stillSince = 0; this.pathFor = null;
         } else if (m.t === MSG.RESPAWN && m.id === bot.id) {
-          this.pos = { x: m.x, y: m.y, z: m.z }; this.dead = false; this.stillSince = 0;
+          this.pos = { x: m.x, y: m.y, z: m.z }; this.dead = false; this.stillSince = 0; this.pathFor = null;
         } else if (m.t === MSG.KILL && m.v === bot.id) {
           this.dead = true; this.stillSince = 0;
           this.readyAt = Date.now() + FFA.respawnMs + FFA.protectMs + 180;   // respawn + protection
@@ -200,12 +205,9 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     tick() {
       const p = this.pos; if (!p || this.dead) return;
       if (this.slot) {
-        // Leave headroom for coalesced packets on real connections. Approach from
-        // above so nearer standing players do not block a returning target.
-        const dx = this.slot.x - p.x, dz = this.slot.z - p.z;
-        const dy = this.slot.y + (Math.hypot(dx,dz) > .05 ? 3 : 0) - p.y;
-        const d = Math.hypot(dx, dy, dz);
-        if (d > 1e-4) { const s = Math.min(1, .60 / d); p.x += dx * s; p.y += dy * s; p.z += dz * s; }
+        // Climb out of any spawn overhang, cross above the campus, then descend onto the slot.
+        if (this.pathFor !== this.slot) { this.pathFor = this.slot; this.path = flightPath(p, this.slot); }
+        if (this.path?.length) advancePath(p, this.path, 1.2);
       }
       this.seq++;
       this.b.sendBin(encodeInput({ seq: this.seq, x: p.x, y: p.y, z: p.z, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, weapon: 0, flags: F.ON }));
@@ -256,11 +258,15 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
       for (let k = 0; k < 9 && ok; k++) {
         const dist = 3.0 + k * 0.55, x = bx + dx * dist, z = bz + dz * dist;
         const fy = solid.floor(x, by + 6, z, 14).y;
-        if (!(Math.abs(fy - by) < 1.2)) { ok = false; break; }
+        if (!(Math.abs(fy - by) < 1.2) || positionBlocked(solid, { x, y: fy, z, flags: F.ON })) { ok = false; break; }
         for (const ty of [fy + 0.62, fy + eye]) {
           const t = new THREE.Vector3(x, ty, z), dir = t.clone().sub(o), L = dir.length(); dir.normalize();
           const h = solid.ray(o, dir, L + 4);
           if (h && h.t < L + 1.0) { ok = false; break; }
+        }
+        // The slot must also have a clear vertical drop from the sky route.
+        if (ok) for (let cy = fy; cy <= 36.5; cy += .25) {
+          if (positionBlocked(solid, { x, y: cy, z, flags: F.ON })) { ok = false; break; }
         }
         if (ok) slots.push({ x, y: fy, z });
       }
@@ -313,7 +319,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     const fx = -Math.sin(a0.yaw), fz = -Math.cos(a0.yaw);
     const T = { x: a0.x + fx * 3.0, z: a0.z + fz * 3.0 };
     const floorB = solid.floor(T.x, a0.y + 3, T.z, 12).y;
-    const arrived = await flyTo(B, { x: T.x, y: floorB, z: T.z });
+    const arrived = await flyTo(B, { x: T.x, y: floorB, z: T.z }, flightPath);
     await sleep(800);   // settle on the ground
     const b0 = JSON.parse(await B.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,on:G.pl.on,eye:G.pl.eye,hp:G.pl.hp,dead:G.mp.dead})`));
     check('Bravo reached the spot 3 m ahead of Alpha and settled on the ground', arrived && Math.hypot(b0.x - T.x, b0.z - T.z) < 0.2 && Math.abs(b0.y - floorB) < 0.25 && b0.on && !b0.dead, `pos=(${b0.x.toFixed(2)},${b0.y.toFixed(2)},${b0.z.toFixed(2)}) floor=${floorB.toFixed(2)} on=${b0.on}`);
@@ -410,7 +416,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
 
     // ---------- reverse kill: once protection drops, Bravo flies back to the spot and kills Alpha ----------
     await sleep(2500);   // spawn protection (2 s from respawn) expires
-    const back = await flyTo(B, { x: T.x, y: floorB, z: T.z });
+    const back = await flyTo(B, { x: T.x, y: floorB, z: T.z }, flightPath);
     await sleep(900);    // settle on the ground so the server's position history follows
     const bBack = JSON.parse(await B.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,on:G.pl.on,hp:G.pl.hp,dead:G.mp.dead})`));
     check('Bravo flew back to the spot 3 m ahead of Alpha after respawning', back && Math.hypot(bBack.x - T.x, bBack.z - T.z) < 0.2 && Math.abs(bBack.y - floorB) < 0.25 && bBack.on && !bBack.dead, `pos=(${bBack.x.toFixed(2)},${bBack.y.toFixed(2)},${bBack.z.toFixed(2)}) floor=${floorB.toFixed(2)} on=${bBack.on}`);

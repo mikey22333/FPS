@@ -15,14 +15,16 @@ const send = (conn, raw) => { try { conn.send(raw); } catch { } };
 const fail = (conn, code) => send(conn, JSON.stringify({ t: MSG.ERROR, code, message: ERRORS[code] || code }));
 
 export class RoomManager {
-  constructor({ now = () => Date.now(), maxRooms = MP.MAX_ROOMS, tickMs = MP.TICK_MS, epoch = Date.now() } = {}) {
+  constructor({ now = () => Date.now(), maxRooms = MP.MAX_ROOMS, tickMs = MP.TICK_MS, epoch = Date.now(), worldRoot } = {}) {
     this.now = now; this.maxRooms = maxRooms; this.tickMs = tickMs; this.epoch = epoch;
     this.rooms = new Map(); this.liveIds = new Set(); this.tick = 0;
     this.tickTimes = new Map();
     this.nextId = crypto.randomInt(1, 0x7fffffff);
-    // World collision for server-side hit detection loads in the background (~1 s on first
-    // boot); combat refuses shots until it is ready so wall occlusion is never skipped.
-    this.world = loadWorld().then(s => this.solid = s).catch(e => { console.error('[mp] world collision failed:', e.message); return null; });
+    this.solid = null;
+    // World collision for server-side hit detection and movement validation loads in the
+    // background (~1 s on first boot); /health stays 503 and combat refuses shots until it is
+    // ready so wall occlusion and collision checks are never skipped.
+    this.world = loadWorld(worldRoot).then(s => this.solid = s).catch(e => { console.error('[mp] world collision failed:', e.message); return null; });
   }
   _newId() {
     for (let i = 0; i < 100000; i++) {
@@ -144,10 +146,10 @@ export class RoomManager {
     const now = this.now();
     if (p.dead) return false;
     if (now - p.lastInputAt < LIMITS.STATE_MIN_MS) return false;
-    const prev = p.state, v = validateState(state, prev, p.stateAt, now, LIMITS, WORLD);
+    const prev = p.state, v = validateState(state, prev, p.stateAt, now, LIMITS, WORLD, this.solid);
     if (!v.ok) {
       p.lastReject = v.reason;
-      if (v.reason === 'distance' || v.reason === 'bounds') this._correct(p, prev);
+      if (v.reason === 'distance' || v.reason === 'bounds' || v.reason === 'collision') this._correct(p, prev);
       return false;
     }
     state.flags &= ~F.DEAD; state.weapon = p.weapon;

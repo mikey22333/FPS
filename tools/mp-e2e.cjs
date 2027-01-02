@@ -125,19 +125,27 @@ async function launch(cdpPort) {
     check('HUD room/ping readout', !!hudStat, hudStat);
     await A.shot('2-a-ingame.png'); await B.shot('3-b-ingame.png');
 
-    // ---------- fly B over to A so the avatar shots are close-range and verifiable ----------
-    // (small server-accepted steps: <=1.5 m per packet, velocity zeroed, so the server keeps
-    // relaying B's state and A actually sees B arrive.)
-    const apos = JSON.parse(await A.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z})`));
-    await B.ev(`window.__t = ${JSON.stringify(apos)}`);
+    // ---------- fly B to a point 2.5 m ahead of A so the avatar shots are close-range ----------
+    // and A's forward walk meets B. Climb out of any spawn overhang, cross above the campus,
+    // then descend onto the floor (server-valid steps; velocity zeroed).
+    const solid = await (await import('../server/world.js')).loadWorld();
+    const { flightPath } = await import('./flypath.mjs');
+    const apos = JSON.parse(await A.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,yaw:G.pl.yaw})`));
+    const fx = -Math.sin(apos.yaw), fz = -Math.cos(apos.yaw);
+    const target = { x: apos.x + fx * 2.5, z: apos.z + fz * 2.5 };
+    target.y = solid.floor(target.x, apos.y + 4, target.z, 12).y;
+    const bstart = JSON.parse(await B.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z})`));
+    await B.ev(`window.__path = ${JSON.stringify(flightPath(bstart, target))}`);
     let arrived = false;
-    for (let i = 0; i < 260 && !arrived; i++) {
-      arrived = await B.ev(`(()=>{const t=window.__t,p=G.pl.p,dx=t.x-p.x,dz=t.z-p.z,d=Math.hypot(dx,dz);
-        if(d>3){ if(p.y<t.y+16) p.y+=1.4; else { p.x+=dx/d*1.5; p.z+=dz/d*1.5; } }
-        else if(p.y>t.y+1.2) p.y-=1.0;
-        else return true;
-        G.pl.v.x=0;G.pl.v.y=0;G.pl.v.z=0;return false;})()`);
-      await sleep(70);
+    for (let i = 0; i < 900 && !arrived; i++) {
+      arrived = await B.ev(`(()=>{const path=window.__path,p=G.pl.p;
+        if(!path.length)return true;
+        let left=1.3;
+        while(path.length&&left>1e-9){const t=path[0],dx=t.x-p.x,dy=t.y-p.y,dz=t.z-p.z,d=Math.hypot(dx,dy,dz);
+          if(d<=left+1e-9){p.x=t.x;p.y=t.y;p.z=t.z;left-=d;path.shift();}
+          else {const s=left/d;p.x+=dx*s;p.y+=dy*s;p.z+=dz*s;left=0;}}
+        G.pl.v.x=0;G.pl.v.y=0;G.pl.v.z=0;return path.length===0;})()`);
+      if (!arrived) await sleep(65);
     }
     check('B approached A in server-valid steps', arrived);
     // point each camera at the other player and verify the target lands on screen

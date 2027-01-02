@@ -10,6 +10,7 @@ import { MpSession } from '../src/mp/session.js';
 import { Remotes } from '../src/mp/remote.js';
 import { ORDER } from '../shared/arms.js';
 import { RAD } from '../src/player.js';
+import { flightPath, advancePath } from './flypath.mjs';
 
 const root = new URL(process.argv[2]).origin, clients = [], rtts = [];
 const added = Number(process.argv[3] || 0);
@@ -78,6 +79,8 @@ try {
   for (const [i,p] of roster.entries()) {
     p.pos = { ...FFA.spawns[start.players.find(q => q.id === p.id).spawn] };
     const [x,z] = slots[i]; p.target = { x: origin.x+x, y: origin.y, z: origin.z+z };
+    // Climb out of any spawn overhang, cross above the campus, then descend onto the firing slot.
+    p.path = flightPath(p.pos, p.target);
     if (i) { remotes.meta.set(p.id, {id:p.id}); remotes.avatars.set(p.id, {update(){}}); }
   }
   const state = p => host.latest?.players.find(q => q.id === p.id)?.state;
@@ -89,8 +92,11 @@ try {
       if (p.correction) {
         const { x,y,z } = p.correction; Object.assign(p.pos, { x,y,z }); p.correction = null;
       }
-      const d = distance(p.pos,p.target), f = d ? Math.min(1,1.2/d) : 0;
-      for (const k of ['x','y','z']) p.pos[k] += (p.target[k]-p.pos[k])*f;
+      if (p.path?.length) advancePath(p.pos, p.path, 1.2);
+      else {
+        const d = distance(p.pos,p.target), f = d ? Math.min(1,1.2/d) : 0;
+        for (const k of ['x','y','z']) p.pos[k] += (p.target[k]-p.pos[k])*f;
+      }
       p.sendBin(encodeInput({ ...p.pos, vx:p.vx || 0, seq: ++p.seq, eye: STAND_EYE, flags: F.ON }));
     }
   }, 50);

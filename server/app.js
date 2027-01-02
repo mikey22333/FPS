@@ -13,8 +13,8 @@ import { RoomManager } from './rooms.js';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.bin': 'application/octet-stream', '.gz': 'application/gzip', '.glb': 'model/gltf-binary', '.mp3': 'audio/mpeg' };
 
-export function createMpServer({ publicDir = path.join(ROOT, 'public'), tickMs = MP.TICK_MS, now = () => Date.now(), maxRooms = MP.MAX_ROOMS, serveStatic = true, tick = true } = {}) {
-  const rooms = new RoomManager({ now, maxRooms, tickMs });
+export function createMpServer({ publicDir = path.join(ROOT, 'public'), tickMs = MP.TICK_MS, now = () => Date.now(), maxRooms = MP.MAX_ROOMS, serveStatic = true, tick = true, worldRoot } = {}) {
+  const rooms = new RoomManager({ now, maxRooms, tickMs, worldRoot });
   const startedAt = now();
   const conns = new Set();
   const wss = new WebSocketServer({ noServer: true, maxPayload: MP.MAX_PAYLOAD, perMessageDeflate: false });
