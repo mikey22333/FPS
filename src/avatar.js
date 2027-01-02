@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { assetURL } from './textures.js';
-import { charById, driveGait, GUNS } from './character.js';
+import { charById, driveGait, GAIT_PHASE, GUNS } from './character.js';
 import { AvatarRig } from './avatar-rig.js';
 import { loadGunVisual, loadPistolVisual } from './vandal-visual.js';
 import { ORDER, ARMS } from './weapons.js';
@@ -75,7 +75,11 @@ export class PlayerAvatar {
   resetPose() {
     this.fall = this.run = this.ads = this.reload = this.reloadTime = this.swap = 0;
     this.fired = Infinity; this.shotDir = null;
-    if (this.st) { this.st.air = this.st.slide = this.st.steer = this.st.move = 0; this.st.turnRate = this.st.pivot = this.st.tph = 0; this.st.yaw = undefined; }
+    if (this.st) {
+      this.st.air = this.st.slide = this.st.steer = this.st.move = 0;
+      this.st.turnRate = this.st.pivot = this.st.tph = 0; this.st.yaw = undefined;
+      this.st.vy = this.st.land = this.st.idle = this.st.stride = 0; this.st.wasAir = false; this.st.legYaw = undefined;
+    }
   }
   fire(k, dir) {
     this.fired = 0; this.shotDir = dir; this.shotKey = k;
@@ -91,27 +95,35 @@ export class PlayerAvatar {
     this.reload = ease(this.reload, s.reload && !s.dead && !firing ? 1 : 0, 14);
     this.reloadTime = s.reload ? this.reloadTime + dt : 0;
     this.swap = Math.max(0, this.swap - dt * 5);
-    const step = Math.PI * s.ph * 1.5, stride = Math.min(1, this.st.move), steady = 1 - this.ads * .85;
+    const step = Math.PI * s.ph * GAIT_PHASE, stride = Math.min(1, this.st.move), steady = 1 - this.ads * .85;
     const bob = Math.sin(2 * step) * stride, sway = Math.cos(step) * stride;
     const kick = s.dead ? 0 : Math.exp(-t * 19) * w.flash;
     const crouch = clamp((1.64 - s.eye / K) / .66, 0, 1);
-    const lean = -.18 * this.run - .67 * crouch + .22 * this.st.slide + .02 * bob;
+    const st = this.st, idle = st.idle || 0, clock = st.clock || 0, land = st.land || 0, air = st.air || 0;
+    // lean into the run, crouch, slide, jump and landing compression; a little idle breath sways the vest
+    const lean = -.18 * this.run - .67 * crouch + .22 * st.slide + .02 * bob - .13 * land - .05 * air
+      + .010 * idle * Math.sin(clock * 1.0);
     Torso.rotation.order = 'YXZ'; Torso.rotation.x = lean + .025 * kick;
     const blade = lerp(...hold.blade, this.ads);
     Torso.rotation.y -= blade;
-    Torso.rotation.z = -.04 * this.st.steer + .018 * sway;
+    // roll into a strafe, follow the stride and shift weight gently while breathing
+    Torso.rotation.z = .075 * st.steer + .018 * sway + .010 * idle * Math.sin(clock * .8);
     const d = this.shotDir, weight = firing ? 1 - THREE.MathUtils.smoothstep(t, .045, .12) : 0;
     const delta = weight ? Math.atan2(-d.x, -d.z) - s.yaw : 0;
     const yaw = Math.atan2(Math.sin(delta), Math.cos(delta)) * weight;
     const pitch = weight ? lerp(s.pitch, Math.asin(clamp(d.y, -1, 1)), weight) : s.pitch;
-    Head.rotation.set(clamp(pitch - lean, -1.0, 1.15), blade + clamp(yaw, -.65, .65), 0, 'YXZ');
+    // the neck keeps the head level against torso roll so the gaze stays on target
+    Head.rotation.set(clamp(pitch - lean, -1.0, 1.15), blade + clamp(yaw, -.65, .65), -Torso.rotation.z * .55, 'YXZ');
     const ready = Math.max(this.ads, weight), lower = (.48 * (1 - ready) + this.run * .14 + this.swap * .35 + this.reload * .32) * (1 - weight);
-    this.aim.quaternion.setFromEuler(euler.set(clamp(pitch, -1.20, 1.20) - lower + .065 * kick + steady * .018 * bob,
+    this.aim.quaternion.setFromEuler(euler.set(clamp(pitch, -1.20, 1.20) - lower + .065 * kick + steady * .018 * bob - .05 * land,
       clamp(yaw, -.65, .65) + steady * sway * .016, -.32 * this.reload + .06 * this.run, 'YXZ'));
     const drop = .95 - this.parts.Hips.position.y - Torso.position.y;
     const origin = v.fromArray(hold.origin);
     origin.y += .055 * ready - drop - .12 * crouch - .08 * (1 - ready) - .04 * this.run;
     origin.z += .034 * kick; origin.y += .008 * bob;
+    // procedural weapon life: breathing floats the rifle with the chest, a landing compresses the hold
+    origin.x += .0035 * idle * Math.sin(clock * .9);
+    origin.y += .0025 * idle * Math.sin(clock * 1.7) - .028 * land;
     this.shoulders.copy(origin); this.shoulders.z -= .034 * kick;
     this.aim.position.copy(origin);
     const mv = this.guns[this.wkey].mv;
@@ -174,7 +186,8 @@ export function devRemote(G, dt) {
   t.ph += t.sp * dt / (1.72 * K);                         // same stride as Player.update
   // mirror the local body state so crouch, slide, jump and landing dips can be verified
   t.eye = p.eye; t.roll = p.roll || 0; t.pitch = p.pitch || 0; t.on = p.on; t.dead = !!p.dead;
-  t.slide = p.slide || 0; t.lift = p.lift || 0; t.by = p.by || 0; t.dip = p.dip || 0;
-  if (G.avfix) Object.assign(t, G.avfix);   // dev hook: force states the keyboard can't
+  t.slide = p.slide || 0; t.lift = p.lift || 0; t.by = p.by || 0; t.dip = p.dip || 0; t.v.y = p.v.y || 0;
+  // clone the vector fields so the orbit/planar updates above never write back into the hook
+  if (G.avfix) Object.assign(t, G.avfix, G.avfix.v ? { v: { ...G.avfix.v } } : null, G.avfix.p ? { p: { ...G.avfix.p } } : null);
   av.update(dt, t);
 }

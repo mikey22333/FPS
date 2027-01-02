@@ -32,6 +32,33 @@ const vector = () => new THREE.Vector3();
 const meshes = root => { const result = []; root.traverse(o => { if (o.isSkinnedMesh) result.push(o); }); return result; };
 const near = (a, b, tolerance, message) => assert.ok(Math.abs(a - b) <= tolerance, `${message}: ${a} vs ${b}`);
 
+const animatedFiles = ['swat_rig.glb', 'vandal.glb', 'shotgun.glb', 'sniper.glb', 'pistol.glb'];
+const animatedAssets = Object.fromEntries(animatedFiles.map(file =>
+  [file, 'data:model/gltf+json;base64,' + Buffer.from(file === 'swat_rig.glb' ? source : asset(file)).toString('base64')]));
+async function loadAvatar(t) {
+  const previous = globalThis.__ASSETS;
+  globalThis.__ASSETS = { ...animatedAssets };
+  t.after(() => { globalThis.__ASSETS = previous; });
+  const logger = { warnings: [] }, warn = console.warn;
+  console.warn = (...args) => logger.warnings.push(args.join(' '));
+  t.after(() => { console.warn = warn; });
+  const G = { S: new THREE.Scene(), opt: { char: 'swat' }, time: 2 };
+  const avatar = new PlayerAvatar(G);
+  await new Promise((resolve, reject) => {
+    const start = Date.now();
+    const poll = () => {
+      if (avatar.ready) resolve();
+      else if (Date.now() - start > 3000) reject(new Error('Avatar load timed out: ' + logger.warnings.join('; ')));
+      else setTimeout(poll, 5);
+    }; poll();
+  });
+  return avatar;
+}
+const walker = (extra = {}) => ({
+  p: { x: 5, y: -2, z: 8 }, yaw: 0, pitch: 0, roll: 0, on: true, sp: 0, v: { x: 0, y: 0, z: 0 },
+  ph: 0, slide: 0, dead: false, eye: 1.64 * K, weapon: 0, ...extra,
+});
+
 test('shipped SWAT skin retains its UVs, normalized weights and exact bind pose', () => {
   const rig = new AvatarRig(template);
   assert.equal(Object.keys(rig.bones).length, 65);
@@ -189,6 +216,123 @@ test('remote pose updates keep wrists attached through weapon, stance and yaw ch
   }
   for (const [key, value] of [...corrections].sort((a, b) => b[1] - a[1]).slice(0, 8)) t.diagnostic(`${key} correction ${value.toFixed(4)}m`);
   assert.ok(maxError < .02, `hands stay on weapon within 2cm, worst ${maxError.toFixed(3)}m in ${worst}`);
+});
+
+test('procedural gait plants the support boot across walk, strafe, backpedal, crouch and sprint', async t => {
+  const avatar = await loadAvatar(t);
+  const dt = 1 / 60, foot = side => avatar.rig.bones[side + 'Foot'].getWorldPosition(vector());
+  function measure(label, { speed, stride, vx = 0, vz = 0, sprint = false, crouch = false }) {
+    avatar.resetPose();
+    const state = walker({
+      sp: speed, sprint, crouch, eye: crouch ? .98 * K : 1.64 * K, v: { x: vx, y: 0, z: vz },
+    });
+    const start = { x: state.p.x, z: state.p.z };
+    let previous = null, previousLift = [0, 0], slip = 0, contact = 0, samples = 0;
+    for (let frame = 0; frame < 200; frame++) {
+      state.p.x += vx * dt; state.p.z += vz * dt;
+      state.ph += (speed / K) / stride * dt;
+      avatar.update(dt, state);
+      const current = [foot('Left'), foot('Right')];
+      const lift = [avatar.st.fl.lift, avatar.st.fr.lift];
+      if (frame >= 80 && previous) for (let side = 0; side < 2; side++) {
+        if (lift[side] === 0 && previousLift[side] === 0) {
+          slip += Math.hypot(current[side].x - previous[side].x, current[side].z - previous[side].z);
+          contact += dt; samples++;
+        }
+      }
+      previous = current.map(point => point.clone()); previousLift = lift;
+    }
+    const travelled = Math.hypot(state.p.x - start.x, state.p.z - start.z);
+    const slipSpeed = slip / contact;
+    t.diagnostic(`${label}: support slip ${slipSpeed.toFixed(2)} m/s over ${samples} frames, travelled ${travelled.toFixed(1)}m`);
+    assert.ok(travelled > 2, `${label} actually moved`);
+    assert.ok(samples > 80, `${label} sampled planted boots (${samples} frames)`);
+    assert.ok(slipSpeed < .35, `${label} support boot stays planted (${slipSpeed.toFixed(2)} m/s slip)`);
+  }
+  measure('walk', { speed: 4.7 * K, stride: 1.72, vz: -4.7 * K });
+  measure('backpedal', { speed: 4.7 * K, stride: 1.72, vz: 4.7 * K });
+  measure('strafe right', { speed: 4.7 * K, stride: 1.72, vx: 4.7 * K });
+  measure('strafe left', { speed: 4.7 * K, stride: 1.72, vx: -4.7 * K });
+  measure('diagonal', { speed: Math.hypot(3, 3) * K, stride: 1.72, vx: 3 * K, vz: -3 * K });
+  measure('crouch walk', { speed: 2.3 * K, stride: 1.25, vz: -2.3 * K, crouch: true });
+  measure('sprint', { speed: 7.1 * K, stride: 2.35, vz: -7.1 * K, sprint: true });
+});
+
+test('idle breathing and strafe lean animate the torso while both boots stay planted', async t => {
+  const avatar = await loadAvatar(t);
+  const dt = 1 / 60, state = walker();
+  const foot = side => avatar.rig.bones[side + 'Foot'].getWorldPosition(vector());
+  for (let frame = 0; frame < 60; frame++) avatar.update(dt, state);
+  const baseFoot = [foot('Left').y, foot('Right').y];
+  let pitchMin = Infinity, pitchMax = -Infinity, rollMin = Infinity, rollMax = -Infinity;
+  let hipMin = Infinity, hipMax = -Infinity, footDeviation = 0;
+  for (let frame = 0; frame < 240; frame++) {
+    avatar.update(dt, state);
+    const torso = avatar.parts.Torso.rotation;
+    pitchMin = Math.min(pitchMin, torso.x); pitchMax = Math.max(pitchMax, torso.x);
+    rollMin = Math.min(rollMin, torso.z); rollMax = Math.max(rollMax, torso.z);
+    hipMin = Math.min(hipMin, avatar.parts.Hips.position.y); hipMax = Math.max(hipMax, avatar.parts.Hips.position.y);
+    footDeviation = Math.max(footDeviation, Math.abs(foot('Left').y - baseFoot[0]), Math.abs(foot('Right').y - baseFoot[1]));
+  }
+  t.diagnostic(`idle torso pitch ${(pitchMax - pitchMin).toFixed(3)} rad, roll ${(rollMax - rollMin).toFixed(3)} rad, hip ${((hipMax - hipMin) * K).toFixed(3)}m, boots ${footDeviation.toFixed(4)}m`);
+  assert.ok(avatar.st.idle > .95, 'idle weight settles in');
+  assert.ok(pitchMax - pitchMin > .01 && rollMax - rollMin > .008, 'idle breathing is visible in the torso');
+  assert.ok(hipMax - hipMin > .003 && hipMax - hipMin < .012, 'breathing gently lowers and lifts the pelvis');
+  assert.ok(footDeviation < .002, `idle boots remain planted (${footDeviation.toFixed(4)}m)`);
+
+  // steady strafe right: torso rolls into the movement while the neck keeps the head level
+  avatar.resetPose();
+  const strafe = walker({ sp: 4.7 * K, v: { x: 4.7 * K, y: 0, z: 0 } });
+  for (let frame = 0; frame < 90; frame++) {
+    strafe.p.x += 4.7 * K * dt; strafe.ph += 4.7 / 1.72 * dt;
+    avatar.update(dt, strafe);
+  }
+  const torsoRoll = avatar.parts.Torso.rotation.z, headRoll = avatar.parts.Head.rotation.z;
+  t.diagnostic(`strafe right: steer ${avatar.st.steer.toFixed(2)}, torso roll ${torsoRoll.toFixed(3)}, head counter-roll ${headRoll.toFixed(3)}`);
+  assert.ok(avatar.st.steer < -.6, 'hips lead into the strafe');
+  assert.ok(torsoRoll < -.02, 'torso leans into the strafe');
+  assert.ok(Math.abs(headRoll + torsoRoll * .55) < 1e-6, 'head counters most of the torso roll');
+});
+
+test('jump tucks on the rise, reaches on the fall and landing compresses then recovers', async t => {
+  const avatar = await loadAvatar(t);
+  const dt = 1 / 60, ground = -2, state = walker();
+  const foot = side => avatar.rig.bones[side + 'Foot'].getWorldPosition(vector());
+  for (let frame = 0; frame < 60; frame++) avatar.update(dt, state);
+  const standingHip = avatar.parts.Hips.position.y;
+  const footHeight = () => ((foot('Left').y + foot('Right').y) * .5 - state.p.y) / K;
+  const standingFoot = footHeight();
+  state.on = false; state.v.y = 6 * K;
+  let riseFoot = -Infinity, fallFoot = Infinity, peak = 0, landed = -1;
+  let landingHipDrop = 0, landingTorso = 0, recoveredDrop = 1, minAir = 1;
+  for (let frame = 0; frame < 150; frame++) {
+    if (!state.on) {
+      state.v.y -= 17.5 * K * dt; state.p.y += state.v.y * dt;
+      if (state.v.y <= 0 && state.p.y <= ground) { state.p.y = ground; state.v.y = 0; state.on = true; landed = frame; }
+    }
+    avatar.update(dt, state);
+    for (const bone of Object.values(avatar.rig.bones)) assert.ok(bone.matrixWorld.elements.every(Number.isFinite), 'finite jump pose');
+    if (!state.on) {
+      peak = Math.max(peak, state.p.y - ground);
+      minAir = Math.min(minAir, avatar.st.air);
+      if (state.v.y > 1 * K) riseFoot = Math.max(riseFoot, footHeight());
+      if (state.v.y < -1 * K) fallFoot = Math.min(fallFoot, footHeight());
+    } else if (landed >= 0) {
+      const since = frame - landed;
+      if (since === 0) {
+        landingHipDrop = (standingHip - avatar.parts.Hips.position.y) * K;
+        landingTorso = avatar.parts.Torso.rotation.x;
+      }
+      if (since === 90) recoveredDrop = (standingHip - avatar.parts.Hips.position.y) * K;
+    }
+  }
+  t.diagnostic(`jump peak ${peak.toFixed(2)}m, boots rise ${(riseFoot - standingFoot).toFixed(3)}m then reach ${(fallFoot - standingFoot).toFixed(3)}m, landing dip ${landingHipDrop.toFixed(3)}m, lean ${landingTorso.toFixed(2)}, recovered ${recoveredDrop.toFixed(4)}m`);
+  assert.ok(peak > .4, 'jump leaves the ground');
+  assert.ok(riseFoot - fallFoot > .03, 'rising legs tuck above the falling reach');
+  assert.ok(minAir < .2, 'air blend reaches the jump pose');
+  assert.ok(landingHipDrop > .03, 'landing compresses the knees');
+  assert.ok(landingTorso < -.05, 'landing folds the torso forward');
+  assert.ok(Math.abs(recoveredDrop) < .01, 'body recovers after the landing');
 });
 
 test('a stationary avatar lifts and alternates both legs while turning its view', async t => {
