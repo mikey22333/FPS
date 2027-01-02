@@ -104,10 +104,12 @@ try {
   await wait(500);
   console.log('10 WebSocket clients, median RTT', percentile(.5), 'ms');
 
-  // Everyone starts with the pistol only. Collect the map's weapon chests (each holds one
-  // random gun) so the host owns other weapons, then return to the firing lane.
+  // Everyone starts with the pistol only. Each weapon chest holds one random gun: open it
+  // (OPEN -> OFFER preview), then confirm with TAKE. The carry limit is two guns, so a fresh
+  // third gun swaps out the previously collected one (it drops at the host's feet).
   const C2 = FFA.chests.find(c => c.id === 'c2'), C2_OUT = { x: 3.07, y: 0.26, z: -14.36 };
   const C5 = FFA.chests.find(c => c.id === 'c5'), C5_OUT = { x: 10.31, y: -12.95, z: 152.26 };
+  const cap = FFA.carryLimit;
   const line = (a, b) => { const n = Math.max(1, Math.ceil(distance(a, b) / 1.0)), pts = []; for (let i = 1; i <= n; i++) { const t = i / n; pts.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }); } return pts; };
   const inC2 = p => Math.hypot(p.x - C2.x, p.z - C2.z) < 2.5 && Math.abs(p.y - C2.y) < 3;
   const flyTo = async (p, to, label, timeout = 45000) => {
@@ -121,20 +123,35 @@ try {
     await wait(140);
   };
   const home = { x: origin.x, y: origin.y, z: origin.z };
-  let takenCount = 0;
+  let takenCount = 0, ownGun = null, carried = new Set([3]), rolled = new Set([3]);
   for (const c of FFA.chests) {
     const to = c.id === 'c2' ? C2 : c.id === 'c5' ? C5_OUT : { x: c.x, y: c.y, z: c.z };
     await flyTo(host, to, 'chest ' + c.id);
-    host.send('pickup', { id: c.id });
-    await until(() => { const i = host.messages.findIndex(m => m.t === 'taken' && m.id === c.id); if (i < 0) return false; host.messages.splice(i, 1); return true; }, 'taken ' + c.id, 6000);
+    host.send('open', { id: c.id });
+    const offer = await host.next('offer');
+    assert.equal(offer.id, c.id); assert.equal(offer.cap, cap);
+    assert.deepEqual([...offer.own].sort((a, b) => a - b), [...carried].sort((a, b) => a - b));
+    rolled.add(offer.w);
+    // A fresh gun when full needs a swap; leave the previous extra gun behind ahead of the chest.
+    const msg = { t: 'take', id: c.id };
+    const fresh = !carried.has(offer.w);
+    if (fresh && carried.size >= cap) msg.swap = [...carried].find(i => i !== 3);
+    host.send('take', msg);
+    const taken = await host.next('taken');
+    assert.equal(taken.id, c.id); assert.equal(taken.w, offer.w);
+    assert.equal(taken.out, msg.swap ?? -1);
+    if (fresh) { if (msg.swap !== undefined) carried.delete(msg.swap); carried.add(offer.w); if (offer.w !== 3) ownGun = offer.w; }
     takenCount++; await wait(180);
   }
   await flyTo(host, home, 'return to firing lane');
+  // Drop any stale AMMO messages from the tour and read the server's final carried list.
   const ammoList = [...host.messages].reverse().find(m => m.t === 'ammo')?.list || [];
   const owned = new Set(ammoList.map(e => e[0]));
-  console.log(`Collected ${takenCount}/${FFA.chests.length} weapon chests; owned: ${[...owned].map(i => ORDER[i]).join(', ')}`);
+  console.log(`Collected ${takenCount}/${FFA.chests.length} weapon chests (rolled: ${[...rolled].map(i => ORDER[i]).join(', ')}); carrying: ${[...owned].map(i => ORDER[i]).join(', ')}`);
   assert.ok(owned.has(3), 'Expected the starting pistol to remain owned');
-  for (const w of [0, 1, 2]) if (!owned.has(w)) console.log(`NOTE: the chest rolls did not include ${ORDER[w]}; skipping its check this run`);
+  assert.ok(owned.size <= cap, `Carry limit ${cap} exceeded: ${owned.size}`);
+  assert.deepEqual([...owned].sort((a, b) => a - b), [...carried].sort((a, b) => a - b));
+  for (const w of [0, 1, 2]) if (!owned.has(w)) console.log(`NOTE: the tour did not end carrying ${ORDER[w]}; skipping its check this run`);
 
   const fire = async (weapon, p) => {
     G.arms.cur = ORDER[weapon]; host.send('weapon', { w: weapon });

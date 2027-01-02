@@ -8,8 +8,11 @@ export const MSG = Object.freeze({
   // Stage 4 combat (JSON control messages; shots themselves are binary)
   RELOAD: 'reload', WEAPON: 'weapon', KILL: 'kill', DMG: 'dmg', RESPAWN: 'respawn',
   AMMO: 'ammo', MATCH: 'match', REJECT: 'reject',
-  // FFA loot: weapon chests, dropped guns and pickups
+  // FFA loot: weapon chests, dropped guns and pickups. PICKUP is the legacy no-preview
+  // take used by older clients; OPEN shows a preview (OFFER), TAKE confirms it with an
+  // optional swapped-out gun, CANCEL dismisses it.
   PICKUP: 'pickup', LOOT: 'loot', TAKEN: 'taken',
+  OPEN: 'open', OFFER: 'offer', TAKE: 'take', CANCEL: 'cancel',
 });
 export const BIN = Object.freeze({ INPUT: 0x10, SNAPSHOT: 0x20, FIRE: 0x30, SHOT: 0x31 });
 // State flags bitfield

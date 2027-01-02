@@ -109,7 +109,7 @@ export class Combat {
     p.weapon = 3;
     p.ammo = { [sidearm]: { m: ARMS[sidearm].mag, r: ARMS[sidearm].res } };
     p.reload = null; p.nextFireAt = now; p.fireSeq = 0;
-    p.nextRejectAt = 0; p.nextPickupAt = 0; p.ammoPending = false;
+    p.nextRejectAt = 0; p.nextPickupAt = 0; p.nextOpenAt = 0; p.ammoPending = false; p.preview = null;
     p.fireTok = FFA.fireBurst; p.fireRefillAt = now;
     p.hist = [];
     if (p.state) { p.state.flags &= ~F.DEAD; p.state.weapon = 3; }
@@ -179,27 +179,113 @@ export class Combat {
   }
 
   // ---------- weapon chests and dropped guns ----------
-  // The server owns each chest's random gun roll and every dropped-gun item. A pickup is
-  // accepted only when the item still exists and sits within reach of the player's state.
+  // The server owns each chest's random gun roll and every dropped-gun item. Opening an item
+  // only offers a preview (OFFER) — nothing is removed and the chest keeps its roll until the
+  // player confirms with TAKE. A take is accepted only when the item still exists, sits within
+  // reach of the player's state, and respects the carry limit (a third gun needs a swap).
+  _item(id) {
+    const ci = this.chests.findIndex(c => c.id === id);
+    if (ci >= 0) return { chest: true, idx: ci, item: this.chests[ci] };
+    const li = this.loot.findIndex(l => l.id === id);
+    if (li >= 0) return { chest: false, idx: li, item: this.loot[li] };
+    return null;
+  }
+  _inReach(st, at) {
+    return Math.hypot(st.x - at.x, st.z - at.z) <= 2.4 && Math.abs(st.y - at.y) <= 2.6;
+  }
+  _spawnLoot(w, x, y, z) {
+    const item = { id: 'l' + (++this.lootSeq), w, x, y, z };
+    this.loot.push(item);
+    return { id: item.id, w: item.w, x: item.x, y: item.y, z: item.z };
+  }
+  _offer(p, id) {
+    const f = this._item(id);
+    if (!f) { p.preview = null; this._send(p, { t: MSG.OFFER, id: null }); return false; }
+    p.preview = { id, w: f.item.w };
+    this._send(p, {
+      t: MSG.OFFER, id, w: f.item.w, own: this.ownList(p), cap: FFA.carryLimit,
+      src: f.chest ? 'chest' : 'loot', at: f.chest ? f.item.name : null,
+    });
+    return true;
+  }
+  // Show the preview for a chest or dropped gun without consuming it.
+  open(p, id) {
+    if (!this.active || this.over || this.room.state !== 'playing' || p.dead) return false;
+    if (typeof id !== 'string' || !id || id.length > 24) return false;
+    const now = this.now();
+    if (now < (p.nextOpenAt || 0)) return false;
+    p.nextOpenAt = now + 120;
+    const st = p.state; if (!st || !p.own) return false;
+    const f = this._item(id);
+    if (!f) { p.preview = null; this._send(p, { t: MSG.OFFER, id: null }); return false; }
+    const w = f.item.w;
+    if (!Number.isInteger(w) || w < 0 || w >= ORDER.length || !this._inReach(st, f.item)) {
+      p.preview = null;
+      this._send(p, { t: MSG.OFFER, id: null });
+      return false;
+    }
+    return this._offer(p, id);
+  }
+  // Confirm the open preview, optionally naming the carried gun (ORDER index) to leave behind.
+  take(p, id, swap) {
+    if (!this.active || this.over || this.room.state !== 'playing' || p.dead) return false;
+    if (typeof id !== 'string' || !id || id.length > 24) return false;
+    if (!p.preview || p.preview.id !== id) { this._send(p, { t: MSG.OFFER, id: null }); return false; }
+    const st = p.state; if (!st || !p.own) return false;
+    const f = this._item(id);
+    if (!f || f.item.w !== p.preview.w || !this._inReach(st, f.item)) {
+      p.preview = null;
+      this._send(p, { t: MSG.OFFER, id: null });
+      return false;
+    }
+    const now = this.now();
+    if (now < (p.nextPickupAt || 0)) return false;
+    const ok = this._take(p, id, swap, now);
+    if (ok) p.nextPickupAt = now + 150;   // refused swaps do not consume the cooldown
+    return ok;
+  }
+  cancel(p, id) {
+    if (!p.preview) return;
+    if (id !== undefined && id !== null && p.preview.id !== id) return;
+    p.preview = null;
+  }
+  // Legacy no-preview pickup (kept for older tabs). New clients use OPEN then TAKE.
   pickup(p, id) {
     if (!this.active || this.over || this.room.state !== 'playing' || p.dead) return false;
     if (typeof id !== 'string' || !id || id.length > 24) return false;
     const now = this.now();
     if (now < (p.nextPickupAt || 0)) return false;
     p.nextPickupAt = now + 150;
+    return this._take(p, id, null, now);
+  }
+  _take(p, id, swap, now) {
     const st = p.state; if (!st || !p.own) return false;
-    let at = null, w = -1, ci = -1, li = -1;
-    ci = this.chests.findIndex(c => c.id === id);
-    if (ci >= 0) { at = this.chests[ci]; w = at.w; }
-    else {
-      li = this.loot.findIndex(l => l.id === id);
-      if (li < 0) return false;
-      at = this.loot[li]; w = at.w;
-    }
-    if (Math.hypot(st.x - at.x, st.z - at.z) > 2.4 || Math.abs(st.y - at.y) > 2.6) return false;
+    const f = this._item(id); if (!f || !this._inReach(st, f.item)) return false;
+    const w = f.item.w;
     if (!Number.isInteger(w) || w < 0 || w >= ORDER.length) return false;
-    if (ci >= 0) this.chests.splice(ci, 1); else this.loot.splice(li, 1);
     const k = ORDER[w], arm = ARMS[k], fresh = !p.own.has(k);
+    let out = -1;
+    if (fresh && p.own.size >= FFA.carryLimit) {
+      // Full loadout: the player must name one carried gun to leave behind on the ground.
+      if (!Number.isInteger(swap) || swap < 0 || swap >= ORDER.length || swap === w || !p.own.has(ORDER[swap])) {
+        this._reject(p, 'carry');
+        if (p.preview?.id === id) this._offer(p, id);
+        return false;
+      }
+      out = swap;
+    }
+    if (f.chest) this.chests.splice(f.idx, 1); else this.loot.splice(f.idx, 1);
+    p.preview = null;
+    let dropped = null;
+    if (out >= 0) {
+      const ok = ORDER[out];
+      p.own.delete(ok); delete p.ammo[ok];
+      if (p.weapon === out) { p.weapon = 3; if (p.state) p.state.weapon = 3; }
+      p.reload = null;
+      // the replaced gun falls at the player's feet, slightly ahead so it is easy to see
+      const fx = -Math.sin(st.yaw || 0), fz = -Math.cos(st.yaw || 0);
+      dropped = this._spawnLoot(out, st.x + fx * .55, st.y, st.z + fz * .55);
+    }
     if (fresh) {
       // a new gun arrives with a full magazine and reserve, and is equipped at once
       p.own.add(k); p.ammo[k] = { m: arm.mag, r: arm.res };
@@ -210,7 +296,12 @@ export class Combat {
       if (am) { am.m = arm.mag; am.r = Math.min(arm.max, am.r + arm.res); }
       else p.ammo[k] = { m: arm.mag, r: arm.res };
     }
-    this._bcast({ t: MSG.TAKEN, id, by: p.id, w });
+    this._bcast({ t: MSG.TAKEN, id, by: p.id, w, out });
+    if (dropped) this._bcast({ t: MSG.LOOT, items: [dropped], by: p.id, swap: true });
+    // anyone else previewing the same item loses it too
+    for (const q of this.room.players.values()) if (q !== p && q.preview?.id === id) {
+      q.preview = null; this._send(q, { t: MSG.CANCEL, id });
+    }
     this._ammo(p);
     return true;
   }
@@ -390,6 +481,7 @@ export class Combat {
     victim.dead = true;
     victim.hp = 0;
     victim.reload = null;
+    victim.preview = null;
     victim.respawnAt = now + FFA.respawnMs;
     if (victim.state) victim.state.flags |= F.DEAD;        // corpses fall over in every snapshot
     this._dropLoot(victim);                                // the victim's guns fall where they died
@@ -420,7 +512,7 @@ export class Combat {
     const sidearm = ORDER[3];
     p.own = new Set([sidearm]); p.weapon = 3;
     p.ammo = { [sidearm]: { m: ARMS[sidearm].mag, r: ARMS[sidearm].res } };
-    p.reload = null; p.nextFireAt = now; p.nextPickupAt = 0;
+    p.reload = null; p.nextFireAt = now; p.nextPickupAt = 0; p.nextOpenAt = 0; p.preview = null;
     const prevSeq = p.state ? p.state.seq : 0;
     p.state = {
       seq: prevSeq, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: 0, roll: 0,
@@ -456,7 +548,10 @@ export class Combat {
     this.room.updatedAt = now;
     this.room.startAt = 0;
     this.chests = []; this.loot = [];
-    for (const p of this.room.players.values()) p.ready = false;
+    for (const p of this.room.players.values()) {
+      p.ready = false;
+      if (p.preview) { p.preview = null; this._send(p, { t: MSG.OFFER, id: null }); }
+    }
     const raw = JSON.stringify({ t: MSG.ROOM, room: this.mgr.view(this.room) });
     for (const p of this.room.players.values()) try { p.conn.send(raw); } catch { }
   }

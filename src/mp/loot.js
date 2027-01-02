@@ -99,8 +99,13 @@ export class LootView {
       l.base.rotation.y += dt * 1.3;
       l.ring.rotation.y -= dt * .8;
     }
-    const G = this.G, p = G.pl, mp = G.mp;
-    if (G.mode?.id !== 'ffa' || !mp?.playing || !p || p.dead) { if (this.near) { this.near = null; this._hideAsk(); } this.used = false; return; }
+    const G = this.G, p = G.pl, mp = G.mp, hold = !!mp?.offer;
+    if (G.mode?.id !== 'ffa' || !mp?.playing || !p || p.dead || hold) {
+      if (this.near) { this.near = null; this._hideAsk(); }
+      // While the preview is open (or just closed) keep the key latched until it is released.
+      if (hold) this.used = true; else if (!G.use) this.used = false;
+      return;
+    }
     if (!G.use) this.used = false;
     let near = null, nd = REACH * REACH;
     for (const c of this.chests.values()) {
@@ -118,6 +123,7 @@ export class LootView {
       if (near) { this.prompting = true; G.hud?.ask('E', near.label); }
       else this._hideAsk();
     }
-    if (this.near && G.use && !this.used) { this.used = true; mp.pickup(this.near.id); }
+    // KeyE only asks the server for a preview; nothing is taken until the player confirms it.
+    if (this.near && G.use && !this.used) { this.used = true; mp.openItem(this.near.id); }
   }
 }

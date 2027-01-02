@@ -186,6 +186,12 @@ async function launch(cdpPort) {
       if (!arrived) await sleep(65);
     }
     check('B approached A in server-valid steps', arrived);
+    // Random spawns can put B far away; wait until A's authoritative snapshot shows B at the
+    // flight target so the contact test starts from a synced pair.
+    const peerAt = `(()=>{const b=G.mp.remotes.buf.at(-1);if(!b)return null;for(const [id,q] of b.m)if(id!==G.mp.id)return q.state;return null;})()`;
+    const synced = await A.until(`(()=>{const s=${peerAt};return s&&Math.hypot(s.x-(${target.x}),s.z-(${target.z}))<0.25&&Math.abs(s.y-(${target.y}))<0.5})()`, 6000, 100).then(() => true).catch(() => false);
+    const syncDiag = JSON.parse(await A.ev(`JSON.stringify((()=>{const s=${peerAt};return {s:s?{x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2)}:null,target:${JSON.stringify(target)}}})())`));
+    check('A snapshot shows B at the flight target', synced, JSON.stringify(syncDiag));
     // point each camera at the other player and verify the target lands on screen
     const aim = `(()=>{const av=[...G.mp.remotes.avatars.values()][0];if(!av)return false;const t=av.root.position,p=G.pl.p;G.pl.pitch=0;G.pl.yaw=Math.atan2(-(t.x-p.x),-(t.z-p.z));return true;})()`;
     const probe = C => C.ev(`(()=>{const av=[...G.mp.remotes.avatars.values()][0];if(!av)return JSON.stringify({err:'no-avatar'});const v=av.root.position.clone();v.y+=1;v.project(G.C);return JSON.stringify({x:+v.x.toFixed(2),y:+v.y.toFixed(2),z:+v.z.toFixed(3),d:+G.C.position.distanceTo(av.root.position).toFixed(1)});})()`);
@@ -256,7 +262,11 @@ async function launch(cdpPort) {
     const separation = Math.hypot(after.x - apos.x, after.z - apos.z);
     const blocker = await B.ev(`({x:G.pl.p.x,z:G.pl.p.z})`);
     const gap = Math.hypot(after.x - blocker.x, after.z - blocker.z);
-    check('walking into another player stops at contact', gap >= .43 && gap < .5 && separation < Math.hypot(apos.x - blocker.x, apos.z - blocker.z), `gap=${gap.toFixed(3)}m`);
+    let contactDiag = '';
+    if (gap < .43 || gap >= .5) {
+      contactDiag = await A.ev(`JSON.stringify((()=>{const s=${peerAt};return {serv:s?{x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2)}:null,after:${JSON.stringify(after)},blocker:${JSON.stringify(blocker)},before:${JSON.stringify(before)},dead:G.pl.dead,playing:G.mp.playing,offer:!!G.mp.offer}})())`);
+    }
+    check('walking into another player stops at contact', gap >= .43 && gap < .5 && separation < Math.hypot(apos.x - blocker.x, apos.z - blocker.z), `gap=${gap.toFixed(3)}m${contactDiag ? ' ' + contactDiag : ''}`);
     await A.ev(aim); await B.ev(aim); await sleep(400);
     await B.shot('6-b-sees-a-moved.png');
 
@@ -304,7 +314,13 @@ async function launch(cdpPort) {
       await sleep(250);
       await A.until(`G.loot?.near?.id === ${JSON.stringify(c.id)}`, 4000);
       await A.ev(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyE'}))`);
-      await A.until(`!G.loot.chests.has(${JSON.stringify(c.id)})`, 5000);
+      // KeyE opens a preview first; nothing is removed or equipped until the player confirms.
+      await A.until(`G.offerOpen && !document.getElementById('offer').hidden && !!document.getElementById('of-take')`, 5000);
+      const prev = JSON.parse(await A.ev(`JSON.stringify({name:document.getElementById('of-name').textContent,chestStill:G.loot.chests.has(${JSON.stringify(c.id)}),own:[...G.arms.own],take:!!document.getElementById('of-take'),stats:document.querySelectorAll('#of-stats>div').length,cap:document.querySelector('#of-carry .of-cap b')?.textContent||''})`));
+      if (opened === 0) check('KeyE opens a gun preview before taking', prev.chestStill && prev.take && prev.name.length > 0 && prev.own.length === 1 && prev.stats === 6 && prev.cap.startsWith('1'), JSON.stringify(prev));
+      if (opened === 0) await A.shot('8-a-chest-preview.png');
+      await A.ev(`document.getElementById('of-take').click()`);
+      await A.until(`!G.loot.chests.has(${JSON.stringify(c.id)}) && !G.offerOpen`, 5000);
       await sleep(120);
       await A.ev(`window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyE'}))`);
       opened++;
@@ -324,6 +340,48 @@ async function launch(cdpPort) {
     check(`B avatar shows the ${got} mount`, gun.w === got && gun.vis === true, JSON.stringify(gun));
     await B.ev(aim); await sleep(600);
     await B.shot('9-b-sees-picked-gun.png');
+
+    // ---------- full inventory: a fresh chest previews the swap chooser; swapping drops the old gun ----------
+    const { ORDER: ORDER_CFG } = await import('../shared/arms.js');
+    const remaining = chests.slice();
+    let swapGun = null, cancelChecked = false;
+    while (!swapGun && remaining.length) {
+      const aNow = JSON.parse(await A.ev(`JSON.stringify({x:G.pl.p.x,z:G.pl.p.z})`));
+      remaining.sort((p, q) => Math.hypot(p.x - aNow.x, p.z - aNow.z) - Math.hypot(q.x - aNow.x, q.z - aNow.z));
+      const c = remaining.shift();
+      const ok = await flyBrowser(A, { x: c.x, y: c.y, z: c.z });
+      if (!ok) throw new Error('could not fly A to chest ' + c.id);
+      await sleep(250);
+      await A.until(`G.loot?.near?.id === ${JSON.stringify(c.id)}`, 4000);
+      await A.ev(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyE'}))`);
+      await A.until(`G.offerOpen && !document.getElementById('offer').hidden && G.mp.offer && G.mp.offer.id === ${JSON.stringify(c.id)}`, 5000);
+      await A.ev(`window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyE'}))`);
+      const full = JSON.parse(await A.ev(`JSON.stringify({w:G.mp.offer.w,own:G.mp.offer.own,cap:document.querySelector('#of-carry .of-cap b')?.textContent||'',swap:[...document.querySelectorAll('#of-acts .of-swap')].map(b=>Number(b.dataset.swap)),note:document.getElementById('of-note').textContent,hasTake:!!document.getElementById('of-take')})`));
+      const idxGot = ORDER_CFG.indexOf(got);
+      if (full.w !== 3 && !full.own.includes(full.w)) {
+        check('full inventory: preview offers swap buttons instead of Take', full.cap === '2/2' && full.hasTake === false && full.swap.length === 2 && full.swap.includes(3) && full.swap.includes(idxGot) && /Inventory full/.test(full.note), JSON.stringify(full));
+        await A.shot('8-b-swap-preview.png');
+        await A.ev(`document.getElementById('of-swap-${idxGot}').click()`);
+        swapGun = ORDER_CFG[full.w];
+        await A.until(`!G.offerOpen && G.arms.cur === ${JSON.stringify(swapGun)} && [...G.loot.loot.values()].some(l => l.w === ${idxGot})`, 5000);
+        await sleep(120);
+        const sw = JSON.parse(await A.ev(`JSON.stringify({own:[...G.arms.own].sort(),cur:G.arms.cur,loot:[...G.loot.loot.values()].map(l=>l.w),chest:G.loot.chests.has(${JSON.stringify(c.id)})})`));
+        check(`swapping in the ${swapGun} drops the ${got} at A's feet`, sw.cur === swapGun && sw.own.join() === ['pistol', swapGun].sort().join() && sw.loot.includes(idxGot) && !sw.chest, JSON.stringify(sw));
+        await B.until(`[...G.mp.remotes.avatars.values()][0] && [...G.mp.remotes.avatars.values()][0].wkey === ${JSON.stringify(swapGun)}`, 8000);
+        check(`B sees A swap to the ${swapGun}`, true);
+        await B.until(`[...G.loot.loot.values()].some(l => l.w === ${idxGot})`, 4000);
+        check('B sees the swapped-out gun as world loot', true);
+      } else {
+        await A.ev(`document.getElementById('of-cancel').click()`);
+        await A.until(`!G.offerOpen`, 4000);
+        const kept = await A.ev(`G.loot.chests.has(${JSON.stringify(c.id)})`);
+        if (!cancelChecked) check('leaving a preview keeps the chest in the world', kept);
+        cancelChecked = true;
+      }
+      await sleep(220);
+    }
+    check('a reachable fresh chest offered the swap chooser', !!swapGun, swapGun || 'none');
+
     await A.ev(`G.arms.pick('pistol')`);
     await A.until(`G.arms.cur === 'pistol'`, 5000);
     await B.until(`[...G.mp.remotes.avatars.values()][0] && [...G.mp.remotes.avatars.values()][0].wkey === 'pistol'`, 8000);

@@ -621,7 +621,7 @@ test('match start: random distinct spawns, pistol only, and chests whose content
   assert.ok(seen.size > 1, 'spawns are shuffled per match, not fixed to join order');
 });
 
-test('chest pickup: one random gun per chest, equipped with full ammo, then the chest is gone', async () => {
+test('chest preview: OPEN offers the gun without consuming the chest; TAKE equips it and removes the chest', async () => {
   const { mgr, conns, clock, room } = await match();
   const [A, B] = conns;
   assert.equal(room.combat.chests.length, FFA.chests.length);
@@ -634,7 +634,15 @@ test('chest pickup: one random gun per chest, equipped with full ammo, then the 
   const at = FFA.chests.find(f => f.id === c.id);
   A.player.state.x = at.x; A.player.state.y = at.y; A.player.state.z = at.z;
   if (c.w === 3) A.player.ammo.pistol.m = 1;       // force the duplicate-pistol restock branch
-  assert.equal(room.combat.pickup(A.player, c.id), true);
+  // Opening only previews: the chest and its roll stay in the world and nothing is equipped yet.
+  assert.equal(room.combat.open(A.player, c.id), true);
+  assert.deepEqual(A.last(MSG.OFFER), { t: MSG.OFFER, id: c.id, w: c.w, own: [3], cap: FFA.carryLimit, src: 'chest', at: c.name });
+  assert.equal(B.last(MSG.OFFER), undefined, 'the preview is private to the player who opened it');
+  assert.ok(room.combat.chests.some(x => x.id === c.id), 'opening does not consume the chest');
+  assert.deepEqual([...A.player.own], ['pistol']);
+  assert.equal(A.player.weapon, 3);
+  // TAKE confirms straight away (the open throttle never blocks the confirmation).
+  assert.equal(room.combat.take(A.player, c.id), true);
   const k = ORDER[c.w];
   if (c.w === 3) {
     assert.deepEqual([...A.player.own], ['pistol'], 'a pistol chest adds no duplicate weapon');
@@ -648,13 +656,15 @@ test('chest pickup: one random gun per chest, equipped with full ammo, then the 
   assert.equal(room.combat.chests.length, FFA.chests.length - 1, 'the chest is consumed');
   assert.ok(!room.combat.chests.some(x => x.id === c.id));
   const taken = A.last(MSG.TAKEN);
-  assert.deepEqual(taken, { t: MSG.TAKEN, id: c.id, by: A.player.id, w: c.w });
+  assert.deepEqual(taken, { t: MSG.TAKEN, id: c.id, by: A.player.id, w: c.w, out: -1 });
   assert.deepEqual(B.last(MSG.TAKEN), taken, 'everyone sees who took what');
   const ammo = A.last(MSG.AMMO);
   assert.deepEqual(ammo.list.find(e => e[0] === c.w), [c.w, ARMS[k].mag, ARMS[k].res]);
   // The chest cannot be opened twice, even from right on top of it.
   clock.t += 200;
   const mag = A.player.ammo[k].m;
+  assert.equal(room.combat.open(A.player, c.id), false);
+  assert.deepEqual(A.last(MSG.OFFER), { t: MSG.OFFER, id: null }, 'a stale preview is dismissed');
   assert.equal(room.combat.pickup(A.player, c.id), false);
   assert.equal(A.player.ammo[k].m, mag);
 });
@@ -665,7 +675,6 @@ test('kill drops: every gun the victim carried falls as pickable loot, and respa
   arm(B, 1); arm(B, 2);                            // B is carrying shotgun + sniper + pistol
   equip(mgr, A, 2);
   shoot(mgr, A, bodyAim(A.player, B.player));      // sniper kill
-  const pick = (conn, id) => room.combat.pickup(conn.player, id);
   assert.ok(B.player.dead);
   assert.deepEqual([...B.player.own], []);
   assert.deepEqual(B.player.ammo, {});
@@ -678,50 +687,85 @@ test('kill drops: every gun the victim carried falls as pickable loot, and respa
     assert.ok(room.combat.loot.some(l => l.id === d.id && l.w === d.w));
   }
   assert.equal(new Set(drops.map(d => d.id)).size, 3);
-  // The dead victim cannot pick anything up.
-  const shotgun = drops.find(d => d.w === 1), sniper = drops.find(d => d.w === 2);
+  // The dead victim cannot preview or pick anything up.
+  const shotgun = drops.find(d => d.w === 1), sniper = drops.find(d => d.w === 2), pistolDrop = drops.find(d => d.w === 3);
   A.player.state.x = shotgun.x; A.player.state.y = shotgun.y; A.player.state.z = shotgun.z;
-  assert.equal(pick(B, shotgun.id), false, 'dead players cannot pick up loot');
-  // A walks over the shotgun: full gun, equipped, broadcast, ammo pushed.
-  assert.equal(pick(A, shotgun.id), true);
-  assert.ok(A.player.own.has('shotgun'));
+  clock.t += 200;
+  assert.equal(room.combat.open(B.player, shotgun.id), false, 'dead players cannot open loot');
+  assert.equal(room.combat.take(B.player, shotgun.id), false, 'dead players cannot take loot');
+  assert.equal(room.combat.pickup(B.player, shotgun.id), false, 'dead players cannot pick up loot');
+  // A opens the shotgun drop (preview only), then confirms it by leaving the sniper behind.
+  assert.equal(room.combat.open(A.player, shotgun.id), true);
+  assert.equal(A.last(MSG.OFFER).src, 'loot');
+  assert.ok(room.combat.loot.some(l => l.id === shotgun.id), 'the preview leaves the drop in the world');
+  assert.equal(room.combat.take(A.player, shotgun.id, 2), true);
+  assert.deepEqual([...A.player.own].sort(), ['pistol', 'shotgun']);
   assert.equal(A.player.weapon, 1);
   assert.deepEqual(A.player.ammo.shotgun, { m: ARMS.shotgun.mag, r: ARMS.shotgun.res });
-  assert.deepEqual(A.last(MSG.TAKEN), { t: MSG.TAKEN, id: shotgun.id, by: A.player.id, w: 1 });
+  assert.deepEqual(A.last(MSG.TAKEN), { t: MSG.TAKEN, id: shotgun.id, by: A.player.id, w: 1, out: 2 });
   assert.deepEqual(B.last(MSG.TAKEN), A.last(MSG.TAKEN));
   assert.equal(room.combat.loot.some(l => l.id === shotgun.id), false);
-  // Throttled within 150 ms, and out of reach from across the lawn.
-  assert.equal(pick(A, sniper.id), false);
-  clock.t += 160;
-  A.player.state.x = sniper.x + 6;
-  assert.equal(pick(A, sniper.id), false, 'too far from the sniper drop');
-  assert.ok(room.combat.loot.some(l => l.id === sniper.id), 'a refused pickup leaves the item in the world');
-  A.player.state.x = sniper.x; A.player.state.y = sniper.y; A.player.state.z = sniper.z;
-  clock.t += 160;
-  assert.equal(pick(A, sniper.id), true);
-  assert.equal(A.player.weapon, 1, 'a duplicate gun restocks without swapping off the shotgun');
-  assert.equal(A.player.ammo.sniper.m, ARMS.sniper.mag, 'duplicate pickup refills the magazine');
-  assert.equal(room.combat.loot.length, 1, 'only the pistol drop is left');
-  assert.equal(room.combat.loot[0].w, 3);
-  // B respawns with the pistol only; the pistol drop is still there for anyone to collect.
+  const swap1 = A.last(MSG.LOOT);
+  assert.equal(swap1.swap, true);
+  assert.equal(swap1.items[0].w, 2, 'the sniper A was carrying drops at A\'s feet');
+  // OPEN has its own throttle, separate from TAKE: once the 120 ms open cooldown has passed,
+  // previewing the sniper drop works while confirming inside the 150 ms pickup cooldown is ignored.
+  clock.t += 130;
+  assert.equal(room.combat.open(A.player, sniper.id), true);
+  assert.equal(room.combat.take(A.player, sniper.id, 1), false);
+  clock.t += 30;
+  // A is at the carry limit (pistol + shotgun), so the fresh sniper needs a swap.
+  assert.equal(room.combat.take(A.player, sniper.id), false);
+  assert.equal(A.last(MSG.REJECT).why, 'carry');
+  assert.deepEqual([...A.player.own], ['pistol', 'shotgun'], 'a refused take leaves the loadout unchanged');
+  assert.ok(room.combat.loot.some(l => l.id === sniper.id), 'the sniper stays on the ground');
+  assert.equal(A.last(MSG.OFFER).id, sniper.id, 'the preview is re-sent after a refused swap');
+  // Swap out the shotgun (slot 1): it drops slightly ahead of A and the sniper is equipped.
+  assert.equal(room.combat.take(A.player, sniper.id, 1), true);
+  assert.deepEqual([...A.player.own].sort(), ['pistol', 'sniper']);
+  assert.equal(A.player.weapon, 2);
+  assert.equal(A.player.ammo.shotgun, undefined);
+  assert.deepEqual(A.player.ammo.sniper, { m: ARMS.sniper.mag, r: ARMS.sniper.res });
+  assert.deepEqual(A.last(MSG.TAKEN), { t: MSG.TAKEN, id: sniper.id, by: A.player.id, w: 2, out: 1 });
+  const swap = A.last(MSG.LOOT);
+  assert.equal(swap.swap, true);
+  assert.equal(swap.items.length, 1);
+  assert.equal(swap.items[0].w, 1, 'the swapped-out shotgun drops');
+  const yaw = A.player.state.yaw || 0;
+  assert.ok(Math.hypot(swap.items[0].x - (A.player.state.x - Math.sin(yaw) * .55), swap.items[0].z - (A.player.state.z - Math.cos(yaw) * .55)) < 1e-9);
+  assert.ok(room.combat.loot.some(l => l.id === swap.items[0].id && l.w === 1));
+  // Duplicate gun (the victim's dropped pistol) restocks without changing the loadout or equipped gun.
+  A.player.state.x = pistolDrop.x; A.player.state.y = pistolDrop.y; A.player.state.z = pistolDrop.z;
+  A.player.ammo.pistol = { m: 2, r: 1 };
+  clock.t += 200;
+  assert.equal(room.combat.open(A.player, pistolDrop.id), true);
+  assert.equal(A.last(MSG.OFFER).own.join(), '2,3');
+  assert.equal(room.combat.take(A.player, pistolDrop.id), true);
+  assert.deepEqual(A.last(MSG.TAKEN), { t: MSG.TAKEN, id: pistolDrop.id, by: A.player.id, w: 3, out: -1 });
+  assert.deepEqual([...A.player.own].sort(), ['pistol', 'sniper'], 'a duplicate adds no third gun');
+  assert.equal(A.player.weapon, 2, 'a duplicate restock keeps the equipped gun');
+  assert.deepEqual(A.player.ammo.pistol, { m: ARMS.pistol.mag, r: 1 + ARMS.pistol.res }, 'duplicate pickup refills the magazine and reserve');
+  assert.deepEqual(room.combat.loot.map(l => l.w).sort(), [1, 2], 'only the two swapped-out guns are left');
+  // B respawns with the pistol only; the swapped drops are still there for anyone to collect.
   clock.t += 3000; room.combat.tick(); B.player.protectUntil = 0;
   assert.equal(B.player.dead, false);
   assert.deepEqual([...B.player.own], ['pistol']);
   assert.equal(B.player.weapon, 3);
-  assert.equal(room.combat.loot.length, 1);
-  assert.equal(room.combat.loot[0].w, 3);
+  assert.deepEqual(room.combat.loot.map(l => l.w).sort(), [1, 2]);
 });
 
-test('pickup rules: duplicates restock up to the reserve cap, bad ids and unknown items are ignored', async () => {
+test('loot rules: duplicates restock up to the reserve cap; full loadouts need a valid swap; bad ids are ignored', async () => {
   const { mgr, conns, clock, room } = await match();
   const [A] = conns, pick = id => room.combat.pickup(A.player, id);
-  arm(A, 1);                                       // already owns the shotgun, not selected
+  arm(A, 1);                                       // owns pistol + shotgun (at the carry limit), shotgun not selected
   A.player.ammo.shotgun = { m: 2, r: 5 };
   const chest = room.combat.chests[5];
   chest.w = 1;                                     // force the roll so the test is deterministic
   const at = FFA.chests.find(f => f.id === chest.id);
   A.player.state.x = at.x; A.player.state.y = at.y; A.player.state.z = at.z;
-  assert.equal(pick(chest.id), true);
+  assert.equal(room.combat.open(A.player, chest.id), true);
+  assert.deepEqual(A.last(MSG.OFFER).own, [1, 3]);
+  assert.equal(room.combat.take(A.player, chest.id), true);
   assert.equal(A.player.weapon, 3, 'a duplicate pickup keeps the equipped gun');
   assert.deepEqual(A.player.ammo.shotgun, { m: ARMS.shotgun.mag, r: 5 + ARMS.shotgun.res });
   // Another shotgun at the player's feet, with the reserve now high enough to test the cap.
@@ -730,12 +774,111 @@ test('pickup rules: duplicates restock up to the reserve cap, bad ids and unknow
   clock.t += 200;
   assert.equal(pick('lt1'), true);
   assert.equal(A.player.ammo.shotgun.r, ARMS.shotgun.max, 'reserve capped at the gun maximum');
+  // A fresh gun cannot be taken without a swap while the loadout is full, even via legacy pickup.
+  room.combat.loot.push({ id: 'lt2', w: 2, x: at.x, y: at.y, z: at.z });
+  clock.t += 200;
+  assert.equal(pick('lt2'), false);
+  assert.equal(A.last(MSG.REJECT).why, 'carry');
+  assert.ok(room.combat.loot.some(l => l.id === 'lt2'), 'the refused item stays in the world');
   // Unknown, malformed and already-taken ids never grant anything.
   for (const [i, id] of [undefined, '', 'nope', 'x'.repeat(40), 42].entries()) {
     clock.t += 200;
     assert.equal(pick(id), false);
+    assert.equal(room.combat.open(A.player, id), false);
   }
   assert.deepEqual([...A.player.own], ['pistol', 'shotgun']);
+});
+
+test('carry limit: a third gun needs a swap, the replaced gun drops ahead and the new one is equipped full', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A] = conns;
+  const c1 = room.combat.chests[0], c2 = room.combat.chests[1];
+  c1.w = 0; c2.w = 1;
+  const a1 = FFA.chests.find(f => f.id === c1.id), a2 = FFA.chests.find(f => f.id === c2.id);
+  const go = at => { A.player.state.x = at.x; A.player.state.y = at.y; A.player.state.z = at.z; };
+  go(a1);
+  assert.equal(room.combat.open(A.player, c1.id), true);
+  assert.equal(room.combat.take(A.player, c1.id), true);
+  assert.deepEqual([...A.player.own], ['pistol', 'carbine']);
+  assert.equal(A.player.weapon, 0);
+  clock.t += 200; go(a2);
+  A.player.state.yaw = Math.PI / 2;              // facing -X, so "ahead" is -X
+  assert.equal(room.combat.open(A.player, c2.id), true);
+  const offer = A.last(MSG.OFFER);
+  assert.equal(offer.w, 1); assert.equal(offer.cap, FFA.carryLimit);
+  assert.deepEqual(offer.own, [0, 3]);
+  // Every invalid swap is refused with a refreshed preview and no change to the loadout.
+  for (const bad of [undefined, null, 1, 2, '0', 1.5]) {
+    clock.t += 200;
+    assert.equal(room.combat.take(A.player, c2.id, bad), false, `swap=${String(bad)} refused`);
+    assert.equal(A.last(MSG.REJECT).why, 'carry');
+    assert.ok(room.combat.chests.some(c => c.id === c2.id));
+    assert.deepEqual([...A.player.own], ['pistol', 'carbine']);
+    assert.equal(A.last(MSG.OFFER).id, c2.id);
+  }
+  // Swap out the carbine (slot 0), which was the equipped gun: the shotgun takes over.
+  clock.t += 200;
+  assert.equal(room.combat.take(A.player, c2.id, 0), true);
+  assert.deepEqual([...A.player.own].sort(), ['pistol', 'shotgun']);
+  assert.equal(A.player.weapon, 1, 'the new gun is equipped');
+  assert.equal(A.player.ammo.carbine, undefined);
+  assert.deepEqual(A.player.ammo.shotgun, { m: ARMS.shotgun.mag, r: ARMS.shotgun.res });
+  assert.deepEqual(A.last(MSG.TAKEN), { t: MSG.TAKEN, id: c2.id, by: A.player.id, w: 1, out: 0 });
+  const drop = A.last(MSG.LOOT);
+  assert.equal(drop.swap, true);
+  assert.equal(drop.items.length, 1);
+  assert.equal(drop.items[0].w, 0, 'the replaced carbine drops');
+  assert.ok(Math.abs(drop.items[0].x - (a2.x - Math.sin(Math.PI / 2) * .55)) < 1e-9, 'the drop sits 0.55 m ahead');
+  assert.ok(Math.abs(drop.items[0].z - a2.z) < 1e-9);
+  assert.deepEqual(A.last(MSG.AMMO).list, [[1, ARMS.shotgun.mag, ARMS.shotgun.res], [3, ARMS.pistol.mag, ARMS.pistol.res]], 'AMMO lists only the two carried guns');
+  // The swapped-out carbine is real world loot: preview it and take it back by swapping the pistol.
+  clock.t += 200; A.player.state.yaw = 0; go(drop.items[0]);
+  assert.equal(room.combat.open(A.player, drop.items[0].id), true);
+  assert.equal(A.last(MSG.OFFER).src, 'loot');
+  assert.equal(A.last(MSG.OFFER).w, 0);
+  assert.equal(room.combat.take(A.player, drop.items[0].id, 3), true);
+  assert.deepEqual([...A.player.own].sort(), ['carbine', 'shotgun']);
+  assert.equal(A.player.weapon, 0);
+  assert.equal(A.last(MSG.TAKEN).out, 3);
+  assert.equal(room.combat.chests.length, FFA.chests.length - 2, 'both opened chests are gone');
+});
+
+test('preview lifecycle: CANCEL clears the preview without taking, and a rival take cancels it too', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A, B] = conns;
+  const c = room.combat.chests[0]; c.w = 0;
+  const at = FFA.chests.find(f => f.id === c.id);
+  for (const C of [A, B]) { C.player.state.x = at.x; C.player.state.y = at.y; C.player.state.z = at.z; }
+  // Open throttle: a second OPEN inside 120 ms is ignored; after it a fresh OPEN succeeds.
+  assert.equal(room.combat.open(A.player, c.id), true);
+  assert.equal(room.combat.open(A.player, c.id), false);
+  assert.equal(A.player.preview?.id, c.id);
+  clock.t += 150;
+  room.combat.cancel(A.player, 'not-this-one');
+  assert.equal(A.player.preview?.id, c.id, 'a cancel for another item is ignored');
+  room.combat.cancel(A.player, c.id);
+  assert.equal(A.player.preview, null);
+  clock.t += 200;
+  assert.equal(room.combat.take(A.player, c.id), false, 'taking without a live preview is refused');
+  assert.deepEqual(A.last(MSG.OFFER), { t: MSG.OFFER, id: null });
+  assert.ok(room.combat.chests.some(x => x.id === c.id), 'the chest is still there');
+  // Out of reach: a preview is refused and dismissed.
+  clock.t += 200;
+  const sx = A.player.state.x; A.player.state.x = sx + 6;
+  assert.equal(room.combat.open(A.player, c.id), false);
+  assert.deepEqual(A.last(MSG.OFFER), { t: MSG.OFFER, id: null });
+  A.player.state.x = sx;
+  // Both players open the same chest; the first to confirm takes it and the other preview closes.
+  clock.t += 200;
+  assert.equal(room.combat.open(A.player, c.id), true);
+  assert.equal(room.combat.open(B.player, c.id), true);
+  assert.equal(room.combat.take(A.player, c.id), true);
+  assert.deepEqual(B.last(MSG.CANCEL), { t: MSG.CANCEL, id: c.id });
+  assert.equal(B.player.preview, null);
+  clock.t += 200;
+  assert.equal(room.combat.take(B.player, c.id), false);
+  assert.deepEqual(B.last(MSG.OFFER), { t: MSG.OFFER, id: null });
+  assert.deepEqual([...B.player.own], ['pistol']);
 });
 
 test('respawn placement: the server picks the furthest validated spawn from living opponents', async () => {
@@ -790,7 +933,7 @@ function liveFrame(player, over = {}) {
   const h = headOf(player);
   return { tick: 0, x: h.x, y: h.y, z: h.z, dx: 0, dy: 0, dz: -1, weapon: player.weapon, ads: 1, heat: 0, seq: ++LIVE_SEQ, ...over };
 }
-async function bootPair() {
+async function bootPair({ grantGuns = true } = {}) {
   const clock = { t: 9_000_000 };
   const srv = createMpServer({ now: () => clock.t, serveStatic: false });
   const { port } = await srv.listen(0, '127.0.0.1');
@@ -806,7 +949,7 @@ async function bootPair() {
   room.combat.solid = await srv.rooms.world;
   const [pa, pb] = [...room.players.values()];
   place(pa, 0); place(pb, 5);
-  grant(pa, 0); grant(pa, 2); room.combat.setWeapon(pa, 0);   // the live shooter carries a carbine and a sniper
+  if (grantGuns) { grant(pa, 0); grant(pa, 2); room.combat.setWeapon(pa, 0); }   // the live shooter carries a carbine and a sniper
   return { clock, srv, A, B, pa, pb, room };
 }
 
@@ -860,6 +1003,77 @@ test('live combat: rifle hit, reload rejection, sniper kill and timed respawn ov
     assert.equal(pb.ammo.sniper, undefined, 'respawn took the sniper away');
     const ammo = await until(() => j(B, 'ammo'));
     assert.deepEqual(ammo.d.list, [[3, ARMS.pistol.mag, ARMS.pistol.res]]);
+  } finally { await srv.close(); }
+});
+
+test('live loot: OPEN returns a private OFFER, TAKE equips, and a full loadout must swap', async () => {
+  const { clock, srv, A, B, pa, room } = await bootPair({ grantGuns: false });
+  try {
+    const c1 = room.combat.chests[0], c2 = room.combat.chests[1];
+    c1.w = 0; c2.w = 1;
+    const a1 = FFA.chests.find(f => f.id === c1.id), a2 = FFA.chests.find(f => f.id === c2.id);
+    const offers = () => A.msgs.filter(m => !m.bin && m.d.t === 'offer');
+    const lastOffer = id => until(() => { const o = offers().at(-1); return o && o.d.id === id ? o : null; });
+
+    // OPEN shows the chest's gun to the opener only; the chest stays in the world.
+    Object.assign(pa.state, { x: a1.x, y: a1.y, z: a1.z });
+    send(A, { t: MSG.OPEN, id: c1.id });
+    const off1 = await lastOffer(c1.id);
+    assert.deepEqual([off1.d.id, off1.d.w, off1.d.cap, off1.d.src, off1.d.at], [c1.id, 0, FFA.carryLimit, 'chest', c1.name]);
+    assert.deepEqual(off1.d.own, [3]);
+    assert.equal(j(B, MSG.OFFER), undefined, 'the offer is not broadcast');
+    assert.ok(room.combat.chests.some(c => c.id === c1.id), 'nothing is consumed by OPEN');
+    assert.equal(pa.preview?.id, c1.id);
+
+    // TAKE confirms the preview and equips the carbine with full ammo.
+    send(A, { t: MSG.TAKE, id: c1.id });
+    const taken1 = await until(() => A.msgs.find(m => !m.bin && m.d.t === MSG.TAKEN && m.d.id === c1.id));
+    assert.deepEqual(taken1.d, { t: MSG.TAKEN, id: c1.id, by: pa.id, w: 0, out: -1 });
+    assert.deepEqual([...pa.own], ['pistol', 'carbine']);
+    assert.equal(pa.weapon, 0);
+
+    // Second chest: the loadout is full (pistol + carbine). A take without a swap is refused
+    // with reason 'carry' and a fresh OFFER; no swap is consumed by the refusal.
+    Object.assign(pa.state, { x: a2.x, y: a2.y, z: a2.z });
+    clock.t += 300;
+    send(A, { t: MSG.OPEN, id: c2.id });
+    const off2 = await lastOffer(c2.id);
+    assert.equal(off2.d.w, 1);
+    assert.deepEqual(off2.d.own, [0, 3]);
+    send(A, { t: MSG.TAKE, id: c2.id });
+    const rej = await until(() => A.msgs.find(m => !m.bin && m.d.t === MSG.REJECT));
+    assert.equal(rej.d.why, 'carry');
+    await until(() => offers().length >= 3 && offers().at(-1).d.id === c2.id);
+    assert.deepEqual([...pa.own], ['pistol', 'carbine']);
+    assert.ok(room.combat.chests.some(c => c.id === c2.id), 'the chest survives a refused take');
+
+    // A valid swap names the carried gun to leave behind (carbine = slot 0): it drops in the
+    // world, the shotgun takes its place, and everyone is told about both.
+    send(A, { t: MSG.TAKE, id: c2.id, swap: 0 });
+    const taken2 = await until(() => A.msgs.find(m => !m.bin && m.d.t === MSG.TAKEN && m.d.id === c2.id));
+    assert.deepEqual(taken2.d, { t: MSG.TAKEN, id: c2.id, by: pa.id, w: 1, out: 0 });
+    assert.deepEqual([...pa.own].sort(), ['pistol', 'shotgun']);
+    assert.equal(pa.weapon, 1);
+    const drop = await until(() => B.msgs.find(m => !m.bin && m.d.t === MSG.LOOT && m.d.swap));
+    assert.equal(drop.d.items.length, 1);
+    assert.equal(drop.d.items[0].w, 0, 'the swapped-out carbine is broadcast as loot');
+    const ammo = await until(() => A.msgs.filter(m => !m.bin && m.d.t === MSG.AMMO).at(-1));
+    assert.deepEqual(ammo.d.list.map(e => e[0]), [1, 3], 'AMMO lists only the two carried guns');
+
+    // CANCEL dismisses a preview without consuming the chest; a later TAKE has no preview.
+    const c3 = room.combat.chests.find(c => c.id !== c1.id && c.id !== c2.id); c3.w = 2;
+    Object.assign(pa.state, { x: c3.x, y: c3.y, z: c3.z });
+    clock.t += 300;
+    send(A, { t: MSG.OPEN, id: c3.id });
+    await lastOffer(c3.id);
+    send(A, { t: MSG.CANCEL, id: c3.id });
+    await until(() => pa.preview === null);
+    assert.ok(room.combat.chests.some(c => c.id === c3.id), 'CANCEL leaves the chest in place');
+    clock.t += 300;
+    send(A, { t: MSG.TAKE, id: c3.id });
+    await lastOffer(null);
+    assert.deepEqual([...pa.own].sort(), ['pistol', 'shotgun']);
+    assert.ok(room.combat.chests.some(c => c.id === c3.id));
   } finally { await srv.close(); }
 });
 

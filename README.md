@@ -37,7 +37,7 @@ The M4A1 climbs during sustained fire. Fire in short bursts to let the sights se
 
 Use Node 24. Run `npm ci`, `npm run build`, then `npm run mp`. Open `http://localhost:8090` (or the server's address), select **Multiplayer**, create a room and share the four-character code. Guests join and mark themselves ready. The host starts the round. The same process serves the site and `/ws`; HTTPS pages automatically use WSS.
 
-Free-for-all supports up to ten players. First to 30 kills wins, or the highest score after ten minutes. A dropped connection reserves its slot for 20 seconds. Keep the game tab open for automatic recovery. The host role passes to another connected player. Leaving explicitly releases the slot; fresh players wait for the next lobby. A restart clears all rooms and returns active clients to the menu.
+Free-for-all supports up to ten players. First to 30 kills wins, or the highest score after ten minutes. Every match shuffles the spawn points, and everyone starts and respawns with only the sidearm. Fourteen weapon chests each hold one random gun, and eliminated players drop every gun they were carrying. Opening a chest or a dropped gun shows a preview before anything changes: confirm with `E` to take it or restock a gun you already carry, or when already carrying two guns choose which one to swap out (it drops at your feet). `Esc` leaves the item untouched. A dropped connection reserves its slot for 20 seconds. Keep the game tab open for automatic recovery. The host role passes to another connected player. Leaving explicitly releases the slot; fresh players wait for the next lobby. A restart clears all rooms and returns active clients to the menu.
 
 Clients send movement at up to 30 Hz. The server sends snapshots at 20 Hz. Opponents animate between snapshots with a 38–82 ms buffer that adapts to jitter and shrinks further when ping consumes the rewind window. The client can project observed motion up to 32 ms ahead for display. Collision and hit checks still use server positions.
 
@@ -95,7 +95,7 @@ Painterly "Arcane" treatment over the whole campus: the world renders into an HD
 
 ## Controls
 
-`WASD` move, mouse look, left click fire, right click aim, `Shift` sprint, `C` crouch (slide while sprinting), `Space` jump, `R` reload, `1-4`/wheel weapons, `Q` last weapon, `G` frag grenade, `V` melee, `E` use, `M` map, `Esc`/`P` pause.
+`WASD` move, mouse look, left click fire, right click aim, `Shift` sprint, `C` crouch (slide while sprinting), `Space` jump, `R` reload, `1-4`/wheel weapons, `Q` last weapon, `G` frag grenade, `V` melee, `E` use (take or restock in a loot preview, `1`–`4` swaps a carried gun, `Esc` leaves it), `M` map, `Esc`/`P` pause.
 
 ## Project layout
 

@@ -65,6 +65,7 @@ export const FFA = Object.freeze({
   killLimit: 30,            // first player to reach this many kills wins the match
   timeLimit: 600,           // seconds; standings decide the winner when the clock expires
   health: 100,
+  carryLimit: 2,            // guns a player may carry at once (the pistol counts); extras require a swap
   respawnMs: 3000,          // dead players wait this long before respawning
   protectMs: 2000,          // spawn protection: no damage dealt or taken
   hsMult: 1.5,              // headshot damage multiplier

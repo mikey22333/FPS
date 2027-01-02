@@ -196,6 +196,24 @@ export class RoomManager {
     room.combat.pickup(p, id);
     return true;
   }
+  open(conn, id) {
+    const p = conn.player, room = conn.room;
+    if (!p || !room || room.state !== 'playing') return false;
+    room.combat.open(p, id);
+    return true;
+  }
+  take(conn, id, swap) {
+    const p = conn.player, room = conn.room;
+    if (!p || !room || room.state !== 'playing') return false;
+    room.combat.take(p, id, swap);
+    return true;
+  }
+  cancel(conn, id) {
+    const p = conn.player, room = conn.room;
+    if (!p || !room || room.state !== 'playing') return false;
+    room.combat.cancel(p, id);
+    return true;
+  }
 
   setPing(conn, rtt) { if (conn.player) conn.player.ping = Math.max(0, Math.min(65535, Math.round(rtt))); }
 
@@ -232,6 +250,7 @@ export class RoomManager {
     conn.player = null; conn.room = null;
     if (!p || !room) return { ok: false };
     room.players.delete(p.id); room.updatedAt = this.now();
+    if (!reserve && p.preview) p.preview = null;
     if (reserve && p.token) {
       p.conn = null; p.expires = room.updatedAt + MP.RESUME_MS;
       p.score = room.combat.scores.get(p.id); room.away.set(p.id, p);
@@ -272,10 +291,18 @@ export class RoomManager {
       room.combat.tick(); // finish any respawn or reload due during the outage
     } else p.ready = false;
     const items = playing ? room.combat.items() : { chests: [], loot: [] };
+    // A player who dropped while a preview was open gets the same preview back, unless
+    // someone else already took the item (or a respawn cleared it) during the outage.
+    let offer = null;
+    if (playing && p.preview && room.combat._item(p.preview.id)) {
+      const chest = room.combat.chests.find(c => c.id === p.preview.id);
+      offer = { id: p.preview.id, w: p.preview.w, own: room.combat.ownList(p), cap: FFA.carryLimit,
+        src: chest ? 'chest' : 'loot', at: chest ? chest.name : null };
+    } else p.preview = null;
     send(conn, JSON.stringify({ t: MSG.RESUMED, id, room: this.view(room), state: p.state,
       hp: p.hp, dead: p.dead, respawnMs: Math.max(0, p.respawnAt - now), fireSeq: p.fireSeq,
       reloadMs: p.reload ? Math.max(0, (p.reload.end ?? p.reload.next) - now) : 0,
-      weapon: p.weapon, own: playing ? room.combat.ownList(p) : [], chests: items.chests, loot: items.loot }));
+      weapon: p.weapon, own: playing ? room.combat.ownList(p) : [], chests: items.chests, loot: items.loot, offer }));
     if (room.state === 'playing') {
       const raw = JSON.stringify({ t: MSG.PEER_BACK, player: { id, name: p.name, char: p.char, spawn: p.spawn } });
       for (const q of room.players.values()) if (q !== p) send(q.conn, raw);

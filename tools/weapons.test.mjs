@@ -154,7 +154,7 @@ test('multiplayer respawn clears recoil and heat only for the local player', () 
     this.am = { pistol: { m: ARMS.pistol.mag, r: ARMS.pistol.res } };
     this.heat = this.kz = this.kr = 0; this.st = 'idle'; this.t = 0; this.a = 0; this.cd = 0; this.tN = 0; this.tM = 0; this.off = false;
   };
-  const session = { id: 1, playing: true, G: { pl, arms } };
+  const session = { id: 1, playing: true, offer: null, _closeOffer() {}, G: { pl, arms } };
   const spawn = id => MpSession.prototype._respawn.call(session, { id, hp: 100, x: 2, y: 0, z: 2, yaw: 1 });
   arms.fire(); pl.recover(.04);
   spawn(2);

@@ -102,6 +102,9 @@ export function createMpServer({ publicDir = path.join(ROOT, 'public'), tickMs =
         case MSG.RELOAD: rooms.reload(conn, Number(msg.w)); break;
         case MSG.WEAPON: rooms.setWeapon(conn, Number(msg.w)); break;
         case MSG.PICKUP: rooms.pickup(conn, msg.id); break;
+        case MSG.OPEN: rooms.open(conn, msg.id); break;
+        case MSG.TAKE: rooms.take(conn, msg.id, msg.swap); break;
+        case MSG.CANCEL: rooms.cancel(conn, msg.id); break;
         case MSG.PING:
           // Client clock stamp is echoed untouched; the client measures RTT, the server only measures its own ping RTT.
           conn.send(JSON.stringify({ t: MSG.PONG, id: msg.id ?? null, c: typeof msg.c === 'number' ? msg.c : null, now: now() }));

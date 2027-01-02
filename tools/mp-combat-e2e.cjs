@@ -525,8 +525,13 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
           if (spot) {
             const okFly = await flyTo(B, spot, flightPath);
             await sleep(260);
+            const pre = JSON.parse(await B.ev(`JSON.stringify({state:G.state,dead:G.mp.dead,offer:!!G.mp.offer,offerOpen:G.offerOpen,near:G.loot.near,use:G.use,own:[...G.arms.own],p:{x:+G.pl.p.x.toFixed(2),y:+G.pl.p.y.toFixed(2),z:+G.pl.p.z.toFixed(2)},k:[...G.I.k]})`));
             await B.ev(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyE'}))`);
-            const got = await B.until(`G.arms.am.pistol.m >= 15 && G.arms.am.pistol.r > 26`, 3000, 30).then(() => true).catch(() => false);
+            const offered = await B.until(`G.offerOpen && !document.getElementById('offer').hidden && !!document.getElementById('of-take')`, 2000, 30).then(() => true).catch(() => false);
+            const post = JSON.parse(await B.ev(`JSON.stringify({state:G.state,dead:G.mp.dead,offer:!!G.mp.offer,offerOpen:G.offerOpen,offerId:G.mp.offer&&G.mp.offer.id,w:G.mp.offer&&G.mp.offer.w,near:G.loot.near,use:G.use,used:G.loot.used,elHidden:document.getElementById('offer').hidden,acts:document.getElementById('of-acts').textContent.slice(0,80)})`));
+            if (offered) await B.ev(`document.getElementById('of-take').click()`);
+            const got = offered && await B.until(`G.arms.am.pistol.m >= 15 && G.arms.am.pistol.r > 26`, 3000, 30).then(() => true).catch(() => false);
+            if (!(okFly && got)) console.log('  restock debug fly=' + okFly + ' spot=' + JSON.stringify(spot) + ' l=' + JSON.stringify(l) + '\n    pre=' + JSON.stringify(pre) + '\n    post=' + JSON.stringify(post));
             await sleep(100);
             await B.ev(`window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyE'}))`);
             await sleep(200);

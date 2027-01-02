@@ -34,6 +34,8 @@ export class MpSession {
     this.dead = false; this.respawnAt = 0;
     this.ms = FFA.timeLimit * 1000; this.scores = [];
     this.wantW = -1; this.wantAt = 0; this.resyncW = false;
+    // FFA loot preview: the server offers one gun (OFFER) before anything is equipped.
+    this.offer = null;            // { id, w, own, cap, src, at }
     this.e = {
       status: $('#mp-status'), room: $('#mp-room'), rcode: $('#mp-rcode'), list: $('#mp-list'),
       ready: $('#mp-ready'), start: $('#mp-start'), code: $('#mp-code'), name: $('#mp-name'),
@@ -48,7 +50,117 @@ export class MpSession {
     this.e.ready.addEventListener('click', () => this.toggleReady());
     this.e.start.addEventListener('click', () => this.net?.send({ t: MSG.START }));
     $('#mp-back').addEventListener('click', () => this.close());
+    $('#of-acts')?.addEventListener('click', e => {
+      const b = e.target.closest('button[data-act]'); if (!b || !this.offer) return;
+      const act = b.dataset.act;
+      if (act === 'take') this.takeItem(this.offer.id);
+      else if (act === 'swap') this.takeItem(this.offer.id, Number(b.dataset.swap));
+      else if (act === 'cancel') this.cancelOffer();
+    });
     this.render();
+  }
+
+  // ---------- loot preview overlay ----------
+  // Opening a chest or dropped gun only asks the server for a preview. The overlay lists the
+  // offered gun's stats and the carried guns; nothing is equipped until the player confirms.
+  _offer(m) {
+    if (!this.playing) return;
+    if (!m) return;
+    if (m.id == null) { this._closeOffer(false); return; }
+    if (this.dead || this.G.state !== 'play') {
+      if (this.net?.open) this.net.send({ t: MSG.CANCEL, id: m.id });
+      return;
+    }
+    const o = this.offer;
+    if (o && o.id === m.id) {
+      // a refreshed offer (e.g. after a refused swap) keeps the overlay open
+      o.w = m.w; o.own = Array.isArray(m.own) ? m.own : o.own; o.cap = m.cap || o.cap;
+      o.src = m.src || o.src; o.at = m.at ?? o.at;
+    } else {
+      this.offer = { id: m.id, w: m.w, own: Array.isArray(m.own) ? m.own : [], cap: m.cap || FFA.carryLimit, src: m.src || 'chest', at: m.at || null };
+    }
+    this._drawOffer();
+    this.G.hud?.ask();
+    this.G.onOffer?.(true);
+  }
+  // relock=false for closes the player did not trigger (server CANCEL, death, match end): the
+  // mouse is only grabbed again after a user action, so the browser accepts the lock request.
+  _closeOffer(relock = true) {
+    if (!this.offer) return;
+    this.offer = null;
+    const el = $('#offer'); if (el) el.hidden = true;
+    this.G.onOffer?.(false, relock);
+  }
+  _drawOffer() {
+    const o = this.offer, el = $('#offer'); if (!o || !el) return;
+    const A = this.G.arms, w = ARMS[ORDER[o.w]]; if (!w) { this._closeOffer(); return; }
+    const esc2 = esc;
+    const own = [...new Set(o.own)].filter(i => ORDER[i]).sort((a, b) => a - b);
+    const cap = o.cap > 0 ? o.cap : FFA.carryLimit;
+    const full = own.length >= cap, owned = own.includes(o.w), name = w.n;
+    $('#of-kind').textContent = o.src === 'loot' ? 'Dropped weapon' : o.at ? `Weapon chest · ${o.at}` : 'Weapon chest';
+    $('#of-name').textContent = name;
+    $('#of-by').textContent = `Dept. of ${w.by}`;
+    const stat = (k, v, u = '') => `<div><dt>${k}</dt><dd>${v}${u ? `<small>${u}</small>` : ''}</dd></div>`;
+    const dmg = w.pel ? `${w.dmg} × ${w.pel}` : `${w.dmg}`;
+    $('#of-stats').innerHTML = [
+      stat('Damage', dmg, w.pel ? 'pellets' : w.scope ? 'per round' : ''),
+      stat('Fire rate', `${w.rpm}`, 'rpm'),
+      stat('Magazine', `${w.mag}`),
+      stat('Reserve', `${w.res}`),
+      stat('Reload', `${w.shell ? w.rl.toFixed(2) + ' s / shell' : w.rl.toFixed(2).replace(/0$/, '') + ' s'}`),
+      stat('Falloff', `${w.full}–${w.fade}`, 'm'),
+    ].join('');
+    $('#of-carry').innerHTML = `<div class="of-cap"><span>Carried</span><b>${own.length}<small>/${cap}</small></b></div><div class="of-slots">${own.map(i => {
+      const k = ORDER[i], c = ARMS[k];
+      return `<span class="of-slot${A?.cur === k ? ' on' : ''}"><kbd>${i + 1}</kbd><b>${esc2(c.n)}</b><small>${c.dmg}${c.pel ? '×' + c.pel : ''} dmg · ${c.rpm} rpm</small></span>`;
+    }).join('') || '<span class="of-slot">Empty</span>'}</div>`;
+    const note = $('#of-note'), acts = $('#of-acts'), keys = $('#of-keys');
+    if (owned) {
+      note.textContent = `Already carried — taking this restocks its magazine and reserve ammo.`;
+      acts.innerHTML = `<button type="button" class="go" id="of-take" data-act="take"><kbd>E</kbd> Restock ${esc2(name)}</button><button type="button" class="of-alt" id="of-cancel" data-act="cancel">Leave it</button>`;
+      keys.innerHTML = `<kbd>E</kbd> restock · <kbd>Esc</kbd> leave it`;
+    } else if (!full) {
+      note.textContent = `New weapon — it joins your loadout with a full magazine and is equipped right away.`;
+      acts.innerHTML = `<button type="button" class="go" id="of-take" data-act="take"><kbd>E</kbd> Take ${esc2(name)}</button><button type="button" class="of-alt" id="of-cancel" data-act="cancel">Leave it</button>`;
+      keys.innerHTML = `<kbd>E</kbd> take · <kbd>Esc</kbd> leave it`;
+    } else {
+      note.textContent = `Inventory full — you already carry ${own.length} guns. Choose one to swap out; it drops at your feet.`;
+      acts.innerHTML = own.map(i => {
+        const k = ORDER[i], c = ARMS[k];
+        return `<button type="button" class="of-swap" id="of-swap-${i}" data-act="swap" data-swap="${i}"><kbd>${i + 1}</kbd><span>Swap out <b>${esc2(c.n)}</b><small>${c.dmg}${c.pel ? '×' + c.pel : ''} dmg · ${c.rpm} rpm</small></span></button>`;
+      }).join('') + `<button type="button" class="of-alt" id="of-cancel" data-act="cancel">Leave it</button>`;
+      keys.innerHTML = `<kbd>1</kbd>–<kbd>4</kbd> swap out a carried gun · <kbd>Esc</kbd> leave it`;
+    }
+    el.hidden = false;
+  }
+  openItem(id) {
+    if (!this.playing || this.retry || this.dead || !this.net?.open || this.offer) return;
+    this.net.send({ t: MSG.OPEN, id });
+  }
+  takeItem(id, swap) {
+    if (!this.playing || this.retry || this.dead || !this.net?.open) return;
+    if (!this.offer || this.offer.id !== id) return;
+    const m = { t: MSG.TAKE, id };
+    if (swap !== undefined && swap !== null) m.swap = swap;
+    this.net.send(m);
+  }
+  cancelOffer(send = true) {
+    const o = this.offer; if (!o) return;
+    if (send && this.playing && this.net?.open) this.net.send({ t: MSG.CANCEL, id: o.id });
+    this._closeOffer();
+  }
+  // Keyboard shortcuts while the overlay is open (E/Enter confirms when there is room).
+  offerPrimary() {
+    const o = this.offer; if (!o) return;
+    const own = o.own || [], owned = own.includes(o.w), full = own.length >= (o.cap || FFA.carryLimit);
+    if (owned || !full) this.takeItem(o.id);
+  }
+  offerSlot(i) {
+    const o = this.offer; if (!o) return;
+    const own = o.own || [], owned = own.includes(o.w), full = own.length >= (o.cap || FFA.carryLimit);
+    if (!owned && full) { if (own.includes(i)) this.takeItem(o.id, i); }
+    else if (owned || !full) { if (i === o.w) this.offerPrimary(); }
   }
 
   // ---------- lobby ----------
@@ -122,6 +234,8 @@ export class MpSession {
     net.on(MSG.REJECT, m => this._reject(m));
     net.on(MSG.LOOT, m => { if (this.playing && Array.isArray(m.items)) this.G.loot?.addLoot(m.items); });
     net.on(MSG.TAKEN, m => this._taken(m));
+    net.on(MSG.OFFER, m => this._offer(m));
+    net.on(MSG.CANCEL, m => { if (this.offer && (!m || m.id == null || m.id === this.offer.id)) this._closeOffer(false); });
     net.on('_close', () => {
       if (this.net !== net) return;
       if (this.room && this.token) this._retry(net);
@@ -175,6 +289,7 @@ export class MpSession {
     this.wantAt = 0; this.resyncW = false; this.lastPickup = 0;
     this.remotes.setRoster(m.room.players, this.id);
     this._items(m);
+    if (m.offer) this._offer(m.offer); else this._closeOffer(false);
     this._cancelRetry(); this._stat(); this.G.hud.say('Reconnected', `Room ${m.room.code}`, 1.5);
   }
 
@@ -229,6 +344,7 @@ export class MpSession {
   _start(m) {
     const me = m.players.find(p => p.id === this.id);
     if (!me) return;
+    this._closeOffer(false);
     this.playing = true; this.info = m; this.mood = m.mood;
     this.spawn = FFA.spawns[me.spawn] || FFA.spawns[0];
     this.seq = 0; this.sendT = 0; this.statT = 0;
@@ -285,7 +401,7 @@ export class MpSession {
 
   // ---------- combat uplink (called from Arsenal; a no-op outside an FFA match) ----------
   onFire(o, f, ads, heat) {
-    if (!this.playing || this.retry || this.dead || this.G.mode?.id !== 'ffa' || !this.net?.open) return;
+    if (!this.playing || this.retry || this.dead || this.offer || this.G.mode?.id !== 'ffa' || !this.net?.open) return;
     const A = this.G.arms;
     // Echo the pose actually displayed, up to the remaining rewind budget. A slow
     // link can consume that budget by itself; don't add interpolation age twice.
@@ -299,21 +415,15 @@ export class MpSession {
     }));
   }
   onWeapon(w) {
-    if (!this.playing || this.retry || !this.net?.open) return;
+    if (!this.playing || this.retry || this.offer || !this.net?.open) return;
     this.wantW = w; this.wantAt = performance.now();
     this.net.send({ t: MSG.WEAPON, w });
   }
   onReload(w) {
-    if (!this.playing || this.retry || !this.net?.open) return;
+    if (!this.playing || this.retry || this.offer || !this.net?.open) return;
     this.net.send({ t: MSG.RELOAD, w });
   }
-  pickup(id) {
-    if (!this.playing || this.retry || this.dead || !this.net?.open) return;
-    const now = performance.now();
-    if (now - (this.lastPickup || 0) < 160) return;
-    this.lastPickup = now;
-    this.net.send({ t: MSG.PICKUP, id });
-  }
+  pickup(id) { this.openItem(id); }
 
   // ---------- server events ----------
   // The local viewmodel already fired. Only other players need third-person effects.
@@ -348,6 +458,7 @@ export class MpSession {
   _die(m) {
     const G = this.G, p = G.pl;
     this.dead = true; this.respawnAt = performance.now() + FFA.respawnMs;
+    this._closeOffer(false);
     if (p) { p.dead = true; p.hp = 0; p.shake = Math.min(1, p.shake + .35); }
     G.snd('down', { v: .5, r: .6 });
     G.hud?.say('You were taken out', `by ${m.kn}${m.head ? ' · headshot' : ''}`, 2.2);
@@ -356,6 +467,7 @@ export class MpSession {
     if (!this.playing || m.id !== this.id) return;
     const G = this.G, p = G.pl, A = G.arms;
     this.dead = false; this.respawnAt = 0;
+    this._closeOffer(false);
     if (p) { p.dead = false; p.hp = m.hp; p.armor = 0; p.hurtT = 9; p.shake = 0; p.put(m.x, m.y + .1, m.z, m.yaw); }
     // Respawns restart with the pistol only (or whatever the server's RESPAWN payload lists).
     const own = Array.isArray(m.own) ? m.own.map(i => ORDER[i]).filter(Boolean) : ['pistol'];
@@ -379,7 +491,11 @@ export class MpSession {
     if (!changed) for (const k of own) if (!A.own.has(k)) { changed = true; break; }
     if (changed) {
       A.own = own;
-      if (!own.has(A.cur)) { const k = [...own][0] || 'pistol'; A.own.add(k); A.pick(k, true); }
+      if (!own.has(A.cur)) {
+        // Prefer the gun we were already raising (a fresh pickup) over an arbitrary slot.
+        const k = A.want && own.has(A.want) ? A.want : [...own][0] || 'pistol';
+        A.own.add(k); A.pick(k, true);
+      }
     }
     this.G.hud?.weapon(A);
   }
@@ -387,23 +503,29 @@ export class MpSession {
   _taken(m) {
     if (!this.playing) return;
     this.G.loot?.remove?.(m.id);
+    if (this.offer?.id === m.id) this._closeOffer(m.by === this.id);
     if (m.by !== this.id) return;
     const G = this.G, A = G.arms, k = ORDER[m.w];
     if (!k || !A) return;
+    const had = A.own.has(k), swapped = Number.isInteger(m.out) && m.out >= 0;
+    // The server already removed the swapped-out gun from our inventory; mirror that here
+    // before adding the new one so the HUD never flashes three carried guns.
+    if (swapped && ORDER[m.out]) { A.own.delete(ORDER[m.out]); delete A.am[ORDER[m.out]]; }
     A.acquire(k);
-    G.hud?.feed(`Picked up <b>${esc(ARMS[k].n)}</b>`);
+    G.hud?.feed(`${swapped ? 'Swapped in' : had ? 'Restocked' : 'Picked up'} <b>${esc(ARMS[k].n)}</b>`);
     G.snd('pick', { v: .5 });
   }
   _match(m) {
     if (Array.isArray(m.scores)) this.scores = m.scores;
     this.ms = m.ms | 0;
-    if (m.over === 1) { this.playing = false; this.G.mpEnd?.(m); return; }
+    if (m.over === 1) { this.playing = false; this._closeOffer(false); this.G.mpEnd?.(m); return; }
     this._hud();
   }
   _reject(m) {
     if (!this.playing) return;
     if (m.why === 'weapon') this.resyncW = true;
     else if (m.why === 'protect') this.G.hud?.say('Spawn protection', 'your shield drops in a moment', 1.4);
+    else if (m.why === 'carry') this.G.hud?.say('Inventory full', 'choose a gun to swap out, or leave it', 1.8);
   }
 
   // Match HUD: clock, personal K/D and the respawn countdown share the objective line.
@@ -425,6 +547,7 @@ export class MpSession {
   _drop(msg) {
     if (!this.playing) return;
     this.playing = false;
+    this._closeOffer(false);
     this.G.hud?.say(msg, 'Returning to the menu', 3);
     this.e.stat.textContent = `${msg} · returning to menu`;
     this.dropTimer = setTimeout(() => { if (this.G.mode?.id === 'ffa') this.G.toMenu?.(); }, 2600);
@@ -435,6 +558,7 @@ export class MpSession {
   // stay=true keeps the connection and room (after a match ends, back to the lobby sheet).
   toMenu(stay = false) {
     clearTimeout(this.dropTimer); this._cancelRetry();
+    this._closeOffer(false);
     if (!stay || !this.net?.open) {
       if (this.net?.open && this.room) this.net.send({ t: MSG.LEAVE });
       this.room = null; this.id = 0; this.token = null;

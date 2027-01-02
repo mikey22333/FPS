@@ -150,6 +150,46 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 #mp-ready:hover{background:#ffffff1f}
 #mp-ready.on{background:var(--bus);color:var(--ink);border-color:transparent}
 
+/* free-for-all loot preview: shown after opening a chest or dropped gun, before equipping */
+#offer{position:fixed;inset:0;z-index:16;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(ellipse at center,#090b1080,#090b10d8);font-family:var(--b);color:var(--chalk)}
+#offer .of{position:relative;width:min(500px,100%);max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain;background:var(--board);padding:28px 28px 22px;display:flex;flex-direction:column;gap:15px;box-shadow:0 24px 70px #000b;scrollbar-width:thin;scrollbar-color:#ffffff55 transparent}
+#offer .of::before{content:"";position:absolute;inset:9px;border:1px solid #f6f1e64d;pointer-events:none}
+#offer .of>*{position:relative}
+.of-tag{display:block;font:600 14px/1 var(--c);letter-spacing:.09em;text-transform:uppercase;color:var(--bus);margin-bottom:7px}
+#of-name{font:700 clamp(34px,5.6vh,46px)/.95 var(--c)}
+#of-by{font-size:15px;color:#f6f1e6c4;margin-top:5px}
+#of-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:#f6f1e63d;border:1px solid #f6f1e63d;margin:0}
+#of-stats div{background:var(--board2);padding:9px 11px 10px}
+#of-stats dt{font:500 12.5px/1 var(--c);letter-spacing:.08em;text-transform:uppercase;color:#f6f1e6a8}
+#of-stats dd{font:700 25px/1 var(--c);margin-top:4px;font-variant-numeric:tabular-nums}
+#of-stats dd small{font:500 12.5px/1 var(--c);color:#f6f1e6a8;margin-left:.35em;letter-spacing:.04em}
+.of-cap{display:flex;align-items:baseline;justify-content:space-between;font:600 15px/1 var(--c);letter-spacing:.08em;text-transform:uppercase;color:#f6f1e6b8}
+.of-cap b{font:700 24px/1 var(--c);color:var(--chalk)}
+.of-cap b small{font-size:.6em;color:#f6f1e6a8}
+.of-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+.of-slot{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:8px 10px;background:#ffffff0d;border:1px solid #f6f1e62e;min-width:0}
+.of-slot.on{border-color:#f6f1e64d;background:#ffffff16}
+.of-slot kbd{font:700 15px/1 var(--c);background:#f6f1e62e;color:var(--chalk);padding:3px 6px 4px}
+.of-slot b{font:600 19px/1 var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.of-slot small{flex-basis:100%;font:400 12.5px/1.2 var(--b);color:#f6f1e6a8}
+.of-note{font-size:15px;line-height:1.38;color:#f6f1e6d9}
+.of-acts{display:flex;flex-direction:column;gap:9px}
+#offer .go{display:flex;align-items:center;justify-content:center;gap:11px;font-size:26px;padding:14px 16px 15px;width:100%}
+#offer .go kbd{font:700 .8em/1 var(--c);background:#17120f;color:var(--chalk);padding:.14em .45em .18em}
+.of-alt{align-self:center;font:500 19px/1 var(--c);padding:6px 2px;border-bottom:1px solid #f6f1e666;color:var(--chalk)}
+.of-alt:hover{color:var(--bus);border-color:var(--bus)}
+.of-swap{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 13px 12px;border:1px solid #f6f1e659;background:#ffffff0f;transition:background .15s,border-color .15s}
+.of-swap:hover{background:#ffffff1c;border-color:var(--bus)}
+.of-swap kbd{flex:none;font:700 22px/1 var(--c);background:var(--chalk);color:var(--ink);padding:5px 10px 6px}
+.of-swap span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.of-swap span b{font:600 22px/1.05 var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.of-swap span small{font:400 13px/1.2 var(--b);color:#f6f1e6a8}
+.of-keys{font:500 13.5px/1.3 var(--b);color:#f6f1e6a8;text-align:center}
+.of-keys kbd{font:600 14px/1 var(--c);background:#f6f1e62e;color:var(--chalk);padding:2px 6px 3px;margin:0 2px}
+@media (max-width:640px){#offer .of{padding:22px 20px 18px;gap:12px}#of-stats dd{font-size:22px}}
+@media (max-height:620px){#offer .of{padding-top:20px;gap:10px}#of-stats div{padding:6px 9px 7px}}
+.tch #offer .of-keys{display:none}
+
 #map{position:fixed;inset:0;background:#15110ef2;z-index:12;display:flex;align-items:center;justify-content:center}
 #map canvas{height:min(94vh,calc(96vw*1.256));aspect-ratio:656/824;display:block}
 #map p{position:absolute;left:26px;top:22px;font:600 26px/1.1 var(--c);max-width:12em}#map p span{display:block;font:400 15px/1.4 var(--b);margin-top:8px;color:#f6f1e6cc}
@@ -323,6 +363,14 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
 </div>
 
 <div id="map" hidden><canvas width="1312" height="1648"></canvas><p>Campus map<span></span></p></div>
+<div id="offer" hidden role="dialog" aria-modal="true" aria-labelledby="of-name"><div class="of">
+  <div class="of-head"><span class="of-tag" id="of-kind">Weapon chest</span><h2 id="of-name"></h2><p id="of-by"></p></div>
+  <dl id="of-stats"></dl>
+  <div id="of-carry"></div>
+  <p class="of-note" id="of-note"></p>
+  <div class="of-acts" id="of-acts"></div>
+  <p class="of-keys" id="of-keys"></p>
+</div></div>
 <div id="touch" hidden><div class="st"><i></i></div></div>
 <div id="fade"></div>
 
@@ -405,7 +453,7 @@ table{border-collapse:collapse;width:100%;font-size:17px}td{padding:8px 0;border
     <kbd>W A S D</kbd><span>Move</span><kbd>Mouse</kbd><span>Look</span><kbd>Left click</kbd><span>Fire</span><kbd>Right click</kbd><span>Aim down sights</span>
     <kbd>Shift</kbd><span>Sprint</span><kbd>C</kbd><span>Crouch. While sprinting: slide</span><kbd>Space</kbd><span>Jump</span><kbd>R</kbd><span>Reload</span>
     <kbd>1 2 3 4</kbd><span>Weapons, or mouse wheel</span><kbd>Q</kbd><span>Last weapon</span><kbd>G</kbd><span>Frag grenade: bounces, then blasts</span><kbd>V</kbd><span>Rifle butt</span>
-    <kbd>E</kbd><span>Use relays and supply crates</span><kbd>M</kbd><span>Campus map</span><kbd>Esc or P</kbd><span>Pause</span>
+    <kbd>E</kbd><span>Use relays and supply crates. Open weapon chests and dropped guns</span><kbd>M</kbd><span>Campus map</span><kbd>Esc or P</kbd><span>Pause</span>
   </div>
   <button class="go" data-close>Back</button>
 </div></section>
