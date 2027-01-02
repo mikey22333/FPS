@@ -2,52 +2,26 @@
 // and the guns dropped by eliminated players. The server owns the contents and who picked
 // what; this class only draws the world items, the "pick up" prompt and the KeyE request.
 import * as THREE from 'three';
-import { PB } from '../geo.js';
+import { loadGunProp } from '../vandal-visual.js';
+import { GUNS } from '../character.js';
 import { ARMS, ORDER } from '../weapons.js';
-import { K } from '../scale.js';
 
 const COL = ['#7fd0ff', '#ffb14a', '#c79bff', '#ffe066'];
 const REACH = 2.3; // planar pickup reach in metres (matches the server's validation radius)
-
-// Small extruded side-profile silhouettes so each dropped gun reads at a glance.
-function gunGeo(k) {
-  const b = new PB();
-  if (k === 'carbine') {
-    b.box(.070, .095, .50, .012, 'dark', { p: [0, 0, .02] });
-    b.box(.026, .026, .34, .006, 'steel', { p: [0, .025, -.40] });
-    b.box(.060, .085, .20, .010, 'poly', { p: [0, -.02, .40] });
-    b.box(.045, .17, .07, .008, 'dark', { p: [0, -.12, .04], r: [.22, 0, 0] });
-    b.box(.040, .11, .055, .008, 'poly', { p: [0, -.10, .15], r: [-.28, 0, 0] });
-    b.box(.018, .035, .24, .004, 'black', { p: [0, .06, -.02] });
-  } else if (k === 'shotgun') {
-    b.box(.030, .030, .70, .006, 'steel', { p: [0, .030, -.34] });
-    b.box(.042, .042, .56, .008, 'dark', { p: [0, -.020, -.34] });
-    b.box(.062, .060, .20, .010, 'wood', { p: [0, -.030, -.16] });
-    b.box(.060, .100, .30, .012, 'wood', { p: [0, -.035, .38], r: [.16, 0, 0] });
-    b.box(.045, .050, .10, .008, 'dark', { p: [0, .005, .02] });
-  } else if (k === 'sniper') {
-    b.box(.026, .026, .86, .006, 'steel', { p: [0, .020, -.42] });
-    b.box(.055, .080, .40, .010, 'olive', { p: [0, -.005, .08] });
-    b.box(.060, .110, .34, .012, 'wood', { p: [0, -.030, .42], r: [.12, 0, 0] });
-    b.cyl(.034, .034, .30, 12, 'black', { p: [0, .095, .04] });
-    b.cyl(.018, .018, .36, 10, 'dark', { p: [0, .095, .04] });
-    b.box(.030, .050, .06, .006, 'dark', { p: [0, .040, -.02] });
-    b.box(.045, .060, .08, .006, 'dark', { p: [0, -.08, .14], r: [-.25, 0, 0] });
-  } else {
-    b.box(.050, .068, .24, .008, 'dark', { p: [0, .045, -.03] });
-    b.box(.022, .022, .06, .004, 'steel', { p: [0, .045, -.17] });
-    b.box(.054, .150, .075, .010, 'poly', { p: [0, -.060, .07], r: [-.24, 0, 0] });
-    b.box(.020, .020, .05, .004, 'black', { p: [0, .085, -.11] });
-  }
-  return b.build();
-}
+// Slightly larger than life so a pickup reads from a few metres away, sized per real gun.
+const GUN_SCALE = { carbine: 1.15, shotgun: 1.05, sniper: 1.0, pistol: 1.5 };
 
 export class LootView {
   constructor(G) {
     this.G = G;
     this.chests = new Map(); this.loot = new Map();
     this.t = 0; this.near = null; this.used = false; this.prompting = false;
-    this.gg = ORDER.map(k => gunGeo(k));
+    // Dropped guns use the assembled GLB models players carry, loaded once and cloned per item.
+    this.gg = {};
+    for (const k of ORDER) loadGunProp(GUNS[k].file).then(m => {
+      this.gg[k] = m;
+      for (const l of this.loot.values()) if (ORDER[l.w] === k) this._mountGun(l);
+    }).catch(e => console.warn('Could not load dropped gun model', k, e));
     this.ringGeo = new THREE.RingGeometry(.60, .76, 28); this.ringGeo.rotateX(-Math.PI / 2);
     this.ringM = COL.map(c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: .62, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
     this.chestM = new THREE.MeshBasicMaterial({ color: '#f3b61f', transparent: true, opacity: .58, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
@@ -66,11 +40,18 @@ export class LootView {
     const g = new THREE.Group();
     g.position.set(l.x, l.y, l.z);
     const base = new THREE.Group(); base.position.y = .55;
-    const m = new THREE.Mesh(this.gg[l.w] || this.gg[3], this.G.props.M);
-    m.scale.setScalar(1.55); m.castShadow = true; base.add(m); g.add(base);
     const ring = new THREE.Mesh(this.ringGeo, this.ringM[l.w] || this.ringM[3]); ring.scale.setScalar(.62); ring.position.y = .03; g.add(ring);
+    g.add(base);
+    const item = { id: l.id, w: l.w, x: l.x, y: l.y, z: l.z, g, base, ring, ph: (this.loot.size % 7) * .9, model: null };
+    this._mountGun(item);
     this.G.S.add(g);
-    return { id: l.id, w: l.w, x: l.x, y: l.y, z: l.z, g, base, ring, ph: (this.loot.size % 7) * .9 };
+    return item;
+  }
+  _mountGun(l) {
+    const k = ORDER[l.w], tpl = k && this.gg[k];
+    if (l.model || !tpl) return;
+    const m = new THREE.Group(); m.scale.setScalar(GUN_SCALE[k] ?? 1); m.add(tpl.clone(true));
+    l.base.add(m); l.model = m;
   }
 
   _dropItem(it) {

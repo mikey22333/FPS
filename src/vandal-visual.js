@@ -183,6 +183,30 @@ function useArms(ar, arms) {
   set(ar.gl, arms.ArmL_cup);
 }
 
+// Complete assembled gun for a dropped world pickup, in gun-local space (metres, -z forward,
+// y up) and centred on its bounding box so it can spin in place. The whole GLB scene is kept
+// intact (frame, slide, magazine, pump, bolt, shell sit in their authored rest poses), unlike
+// the view-model loaders which lift moving nodes out onto separate rigs. Every call returns a
+// clone sharing the parsed geometry, textures and materials.
+const propGuns = new Map();
+export function loadGunProp(file) {
+  if (!propGuns.has(file)) {
+    propGuns.set(file, gunModel(file).then(model => {
+      model.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; } });
+      const fit = new THREE.Group();
+      fit.name = 'GunProp_' + file.replace('.glb', '');
+      fit.rotation.x = Math.PI / 2;          // undo the exporter's y-up axis swap
+      fit.add(model);
+      fit.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(fit), c = box.getCenter(new THREE.Vector3());
+      fit.position.copy(c).negate();         // local origin -> middle of the gun
+      fit.updateMatrixWorld(true);
+      return fit;
+    }).catch(error => { propGuns.delete(file); throw error; }));
+  }
+  return propGuns.get(file).then(fit => fit.clone(true));
+}
+
 export function loadVandalVisual(slot) { loadGunVisual(slot, 'vandal.glb'); }
 export function loadSniperVisual(slot) { loadGunVisual(slot, 'sniper.glb'); }
 export function loadShotgunVisual(slot) { loadGunVisual(slot, 'shotgun.glb'); }
