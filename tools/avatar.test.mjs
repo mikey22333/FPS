@@ -190,3 +190,57 @@ test('remote pose updates keep wrists attached through weapon, stance and yaw ch
   for (const [key, value] of [...corrections].sort((a, b) => b[1] - a[1]).slice(0, 8)) t.diagnostic(`${key} correction ${value.toFixed(4)}m`);
   assert.ok(maxError < .02, `hands stay on weapon within 2cm, worst ${maxError.toFixed(3)}m in ${worst}`);
 });
+
+test('a stationary avatar lifts and alternates both legs while turning its view', async t => {
+  const previousAssets = globalThis.__ASSETS;
+  globalThis.__ASSETS = {};
+  for (const file of ['swat_rig.glb', 'vandal.glb', 'shotgun.glb', 'sniper.glb', 'pistol.glb']) {
+    globalThis.__ASSETS[file] = 'data:model/gltf+json;base64,' + Buffer.from(file === 'swat_rig.glb' ? source : asset(file)).toString('base64');
+  }
+  t.after(() => { globalThis.__ASSETS = previousAssets; });
+  const G = { S: new THREE.Scene(), opt: { char: 'swat' }, time: 2 };
+  const avatar = new PlayerAvatar(G);
+  await new Promise((resolve, reject) => {
+    const start = Date.now();
+    const poll = () => {
+      if (avatar.ready) resolve();
+      else if (Date.now() - start > 3000) reject(new Error('Avatar load timed out'));
+      else setTimeout(poll, 5);
+    }; poll();
+  });
+  const state = {
+    p: { x: 5, y: -2, z: 8 }, yaw: 0, pitch: 0, roll: 0, on: true, sp: 0, v: { x: 0, z: 0 },
+    ph: 0, slide: 0, dead: false, eye: 1.64 * K, weapon: 0,
+  };
+  const footY = side => avatar.rig.bones[side + 'Foot'].getWorldPosition(vector()).y;
+  for (let i = 0; i < 40; i++) avatar.update(1 / 60, state);
+  const baseL = footY('Left'), baseR = footY('Right'), baseThighL = avatar.parts.ThighL.rotation.x, baseThighR = avatar.parts.ThighR.rotation.x;
+  const thighL = () => Math.abs(avatar.parts.ThighL.rotation.x - baseThighL), thighR = () => Math.abs(avatar.parts.ThighR.rotation.x - baseThighR);
+  // standing still with a fixed view plants both boots
+  let idleDeviation = 0;
+  for (let i = 0; i < 30; i++) {
+    avatar.update(1 / 60, state);
+    idleDeviation = Math.max(idleDeviation, Math.abs(footY('Left') - baseL), Math.abs(footY('Right') - baseR));
+  }
+  // turn 90 degrees in half a second (3.14 rad/s) without moving
+  let liftL = 0, liftR = 0, peakL = -1, peakR = -1, legTravel = 0;
+  for (let i = 0; i < 30; i++) {
+    state.yaw = (Math.PI / 2) * (i + 1) / 30;
+    avatar.update(1 / 60, state);
+    const dl = footY('Left') - baseL, dr = footY('Right') - baseR;
+    if (dl > liftL) { liftL = dl; peakL = i; }
+    if (dr > liftR) { liftR = dr; peakR = i; }
+    legTravel = Math.max(legTravel, thighL(), thighR());
+  }
+  // hold the new facing: the step finishes and both boots settle back on the ground
+  let settle = 0;
+  for (let i = 0; i < 90; i++) avatar.update(1 / 60, state);
+  settle = Math.max(Math.abs(footY('Left') - baseL), Math.abs(footY('Right') - baseR));
+  const liftWorldL = liftL / K, liftWorldR = liftR / K;
+  t.diagnostic(`turn step lifts left ${liftWorldL.toFixed(3)}m right ${liftWorldR.toFixed(3)}m, peaks ${peakL}/${peakR}`);
+  assert.ok(idleDeviation < .002, `no legs moving while standing still (${idleDeviation.toFixed(4)}m)`);
+  assert.ok(liftWorldL > .02 && liftWorldR > .02, `both boots lift while turning (${liftWorldL.toFixed(3)}m, ${liftWorldR.toFixed(3)}m)`);
+  assert.ok(Math.abs(peakL - peakR) >= 3, `left and right steps alternate (peaks at frame ${peakL} and ${peakR})`);
+  assert.ok(legTravel > .08, `thighs swing while turning (${legTravel.toFixed(3)} rad)`);
+  assert.ok(settle < .004, `boots return to the ground after the turn (${settle.toFixed(4)}m)`);
+});

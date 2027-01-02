@@ -30,6 +30,9 @@ const bump = (a, b, c, t) => ss(a, b, t) * (1 - ss(b, c, t));
 // When the eye drops relative to the hips (crouch, slide, landing dip, bob) the torso slides down
 // the rest of the way so the collar keeps its standing clearance under the camera.
 const TORSO_SLIDE = .52;
+// Turning on the spot: one pivot step per this much view rotation, and the smoothed
+// turn rate (rad/s) at which the steps reach full weight.
+const TURN_STEP = .62;
 
 // Two-bone IK in the sagittal plane: positive rotation.x swings a leg forward (-z).
 function solveLeg(hipY, ankleY, ankleZ, o) {
@@ -43,6 +46,13 @@ function solveLeg(hipY, ankleY, ankleZ, o) {
 function footPath(u, S, h, o) {
   if (u < .5) { const v = u * 2; o.z = -S + 2 * S * v; o.lift = 0; o.swing = 0; }
   else { const v = (u - .5) * 2, s = Math.sin(Math.PI * v); o.z = S - 2 * S * v; o.lift = h * s; o.swing = s; }
+  return o;
+}
+// One pivot step: the supporting boot stays planted while the free boot lifts, swings
+// forward and comes back down on its line, then the two swap.
+function turnStep(u, S, h, o) {
+  if (u < .5) { o.z = 0; o.lift = 0; o.swing = 0; }
+  else { const v = (u - .5) * 2, s = Math.sin(Math.PI * v); o.z = -S * s; o.lift = h * s; o.swing = s; }
   return o;
 }
 // Highest hip the leg can have with its foot at (z, lift) while the knee stays bent.
@@ -66,6 +76,7 @@ const PIVOT = new THREE.Vector3();
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _qh = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _qt = new THREE.Quaternion();
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _eye = new THREE.Vector3();
 const _ph = new THREE.Vector3(), _pa = new THREE.Vector3(), _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _zero = new THREE.Vector3();
+const _tfl = { z: 0, lift: 0, swing: 0 }, _tfr = { z: 0, lift: 0, swing: 0 };
 
 function flashTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'); x.translate(64, 64);
@@ -241,6 +252,30 @@ export function driveGait(dt, p, st, d, av, fp) {
   // so world-space eye height, speeds and velocity are divided by K before driving the pose.
   const eyeY = (p.eye + (p.lift || 0) + (p.by || 0) + (p.dip || 0)) / K, sp = p.sp / K;
   const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw), k = r => 1 - Math.exp(-dt * r);
+  // Rotating the view without translating: a third-person avatar has to step its feet
+  // around under the new facing. Track the view's turn rate and advance an alternating
+  // pivot-step phase by the angle actually turned, so quick turns take several steps and
+  // a small correction is one short shuffle. Respawns and snapshot jumps are ignored.
+  let turn = 0, tw = 0, dyaw = 0;
+  if (av) {
+    if (st.yaw === undefined) st.yaw = p.yaw;
+    dyaw = p.yaw - st.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    st.yaw = p.yaw;
+    if (!(dt > 1e-4) || Math.abs(dyaw) > 1) dyaw = 0;
+    const rate = clamp(dyaw / dt, -6, 6);
+    st.turnRate = (st.turnRate || 0) + (rate - (st.turnRate || 0)) * k(18);
+    turn = st.turnRate;
+    const slow = 1 - clamp((sp - .8) / 2.2, 0, 1);
+    const want = clamp((Math.abs(turn) - .22) / 1.1, 0, 1) * slow * (p.on ? 1 : 0) * (p.slide > 0 ? 0 : 1) * (p.dead ? 0 : 1);
+    st.pivot = (st.pivot || 0) + (want - (st.pivot || 0)) * k(15);
+    tw = st.pivot;
+    if (tw > .002) {
+      // steps advance with the angle turned; once the turn stops, the step already in
+      // the air finishes at the same cadence instead of freezing mid-lift
+      const adv = Math.min(Math.abs(dyaw), 3.2 * dt) + (tw > .02 && dt > 0 ? Math.max(0, 1 - Math.abs(dyaw) / (1.2 * dt)) * 1.6 * dt : 0);
+      st.tph = ((st.tph || 0) + adv / TURN_STEP) % 2;
+    }
+  }
   st.air += ((p.on ? 0 : 1) - st.air) * k(10);
   st.slide += ((p.slide > 0 ? clamp(p.slide / .55, 0, 1) : 0) - st.slide) * k(16);
   // the eye drops with crouch, slide, landing dip and camera bob; the hips follow most of it
@@ -284,17 +319,29 @@ export function driveGait(dt, p, st, d, av, fp) {
     zl = lerp(zl, lerp(-.055, -.32, crouch), settled);
     zr = lerp(zr, lerp(.045, .30, crouch), settled);
   }
+  if (av && tw > .002) {
+    // alternate the boots: each half cycle one lifts and shuffles forward while the
+    // other carries the pivot, then they swap. Bigger/faster turns step wider and higher.
+    const tu = ((st.tph || 0) / 2) % 1, power = clamp(Math.abs(turn) / 3, 0, 1);
+    turnStep(tu, .095 + .035 * power, .07 + .02 * power, _tfl);
+    turnStep((tu + .5) % 1, .095 + .035 * power, .07 + .02 * power, _tfr);
+    zl += _tfl.z * tw; zr += _tfr.z * tw;
+    ll += _tfl.lift * tw; lr += _tfr.lift * tw;
+    swl += _tfl.swing * tw; swr += _tfr.swing * tw;
+  }
   zl = lerp(zl, -.12, ai); zr = lerp(zr, .05, ai); ll = lerp(ll, .07, ai); lr = lerp(lr, .11, ai);
   // the hips sit as low as the lower foot needs, so both shoes stay on the ground
   const hipY = lerp(Math.min(HIP_Y - dropG, reach(zl, ll), reach(zr, lr)), HIP_Y - .05, ai), drop = HIP_Y - hipY;
   const cg = Math.cos(phase * Math.PI) * gk;
+  // the pelvis trails the view slightly during a pivot while the shoulders stay on target
+  const plead = av ? -clamp(turn * .07, -.30, .30) * tw : 0, hipYaw = st.steer + plead - cg * .07;
   // the hips roll with the camera around the hip pivot (rolling the root at the feet would swing
   // the body sideways relative to the eye during slides and strafes)
-  d.Hips.position.set(0, HIPS_Y - drop, .005); d.Hips.rotation.set(0, st.steer - cg * .07, (p.roll || 0) - cg * .028);
+  d.Hips.position.set(0, HIPS_Y - drop, .005); d.Hips.rotation.set(0, hipYaw, (p.roll || 0) - cg * .028);
   // slide the torso down with the eye so the collar keeps its standing clearance under the camera;
   // counter the hip steer so the vest stays square to the view while strafing
   d.Torso.position.y = d.Torso.userData.y0 - clamp(REST_EYE - eyeY - drop, 0, av ? (fp ? .18 : .08) : TORSO_SLIDE);
-  d.Torso.rotation.y = -(st.steer - cg * .07);
+  d.Torso.rotation.y = -hipYaw;
   if (d.Head) d.Head.rotation.x = p.pitch || 0;
   solveLeg(hipY, ANKLE_Y + ll, ANKLE_Z + zl, st.L); solveLeg(hipY, ANKLE_Y + lr, ANKLE_Z + zr, st.R);
   const leg = (side, o, swing) => {

@@ -75,7 +75,7 @@ export class PlayerAvatar {
   resetPose() {
     this.fall = this.run = this.ads = this.reload = this.reloadTime = this.swap = 0;
     this.fired = Infinity; this.shotDir = null;
-    if (this.st) this.st.air = this.st.slide = this.st.steer = this.st.move = 0;
+    if (this.st) { this.st.air = this.st.slide = this.st.steer = this.st.move = 0; this.st.turnRate = this.st.pivot = this.st.tph = 0; this.st.yaw = undefined; }
   }
   fire(k, dir) {
     this.fired = 0; this.shotDir = dir; this.shotKey = k;
