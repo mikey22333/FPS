@@ -3,18 +3,19 @@
 // on any failure.
 //   node tools/mp-combat-e2e.cjs [port|https://host]   (default 8090)
 //
-//   Phase 1  two browsers (Alpha, Bravo) play an FFA match. Checks: combat HUD (health, ammo,
-//            objective clock/K-D), a miss leaves no hit marker, a body hit only after the
-//            server's SHOT frame (28 dmg, HUD 72, ammo 28), a rapid triple-fire that the
-//            server trims to one round and resyncs the magazine, a headshot kill (42 dmg),
-//            kill feed on both screens, death UI + respawn countdown, 3 s respawn with full
-//            health/ammo at a valid spawn, spawn protection refusing a shot (ammo resynced),
-//            the dead client sending no FIRE frame, then the reverse kill on the other
-//            browser, and leaving the match.
-//   Phase 2  the Bravo browser + nine raw-WS victims play to the 30-kill limit: the browser
-//            itself lands all 30 kills (aimed shots through G.arms.fire -> FIRE -> server
-//            hitscan), the end board shows Victory + the 10-row final standings, and
-//            "Back to lobby" returns to the lobby sheet with the room intact.
+//   Phase 1  two browsers (Alpha, Bravo) play an FFA match. Checks: combat HUD (health, pistol
+//            ammo, checklist of world chests), a miss leaves no hit marker, a body hit only
+//            after the server's SHOT frame (36 dmg, HUD 64, ammo 13), a rapid triple-fire
+//            that the server trims to one round and resyncs the magazine, a headshot kill
+//            (54 dmg) with a world loot drop, kill feed on both screens, death UI + respawn
+//            countdown, 3 s respawn with full health and pistol-only ammo at a valid spawn,
+//            spawn protection refusing a shot (ammo resynced), the dead client sending no
+//            FIRE frame, then the reverse kill on the other browser, and leaving the match.
+//   Phase 2  the Bravo browser (pistol only) + nine raw-WS victims play to the 30-kill limit:
+//            the browser itself lands all 30 kills (aimed shots through G.arms.fire -> FIRE
+//            -> server hitscan), the end board shows Victory + the 10-row final standings,
+//            every dropped gun is present in the browser loot view, and "Back to lobby"
+//            returns to the lobby sheet with the room intact.
 //   Phase 3  single-player walk mode still works in the same browser after multiplayer.
 // Screenshots land in <tmp>/mp-shots. Chrome is expected at the default Windows path.
 const fs = require('fs');
@@ -57,10 +58,10 @@ async function launch(cdpPort) {
   let n = 0;
   const pending = new Map();
   ws.addEventListener('message', e => { const m = JSON.parse(e.data); const h = pending.get(m.id); if (h) { pending.delete(m.id); h(m); } });
-  const ask = (method, params = {}) => new Promise((res, rej) => {
+  const ask = (method, params = {}, timeout = 70000) => new Promise((res, rej) => {
     const id = ++n; pending.set(id, res);
     ws.send(JSON.stringify({ id, method, params }));
-    setTimeout(() => { if (pending.delete(id)) rej(new Error('timeout ' + method)); }, 70000);
+    setTimeout(() => { if (pending.delete(id)) rej(new Error('timeout ' + method)); }, timeout);
   });
   const ev = async expr => {
     const r = await ask('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
@@ -78,7 +79,14 @@ async function launch(cdpPort) {
       await sleep(every);
     }
   };
-  const shot = async name => { const s = await ask('Page.captureScreenshot', { format: 'png' }); const f = path.join(SHOT, name); fs.writeFileSync(f, Buffer.from(s.result.data, 'base64')); console.log('  shot', f); };
+  // Screenshots are diagnostic artifacts; a slow headless compositor must never fail the run.
+  const shot = async name => {
+    try {
+      const s = await ask('Page.captureScreenshot', { format: 'png' }, 8000);
+      if (!s.result?.data) throw new Error('empty capture');
+      const f = path.join(SHOT, name); fs.writeFileSync(f, Buffer.from(s.result.data, 'base64')); console.log('  shot', f);
+    } catch (e) { console.log('  (screenshot skipped: ' + name + ' - ' + e.message + ')'); }
+  };
   return { ev, until, shot, kill, ws };
 }
 
@@ -210,7 +218,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
         if (this.path?.length) advancePath(p, this.path, 1.2);
       }
       this.seq++;
-      this.b.sendBin(encodeInput({ seq: this.seq, x: p.x, y: p.y, z: p.z, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, weapon: 0, flags: F.ON }));
+      this.b.sendBin(encodeInput({ seq: this.seq, x: p.x, y: p.y, z: p.z, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, weapon: 3, flags: F.ON }));
     }
     // alive, standing on its slot long enough that the server's rewind window is at the slot too,
     // and past its respawn protection
@@ -309,9 +317,10 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     check('Alpha created room, Bravo joined, host started the FFA match', /^[A-Z0-9]{4}$/.test(code || ''), code);
 
     // ---------- initial combat HUD (server-owned numbers) ----------
-    const hud0 = JSON.parse(await A.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,hpHidden:G.hud.e.hp.hidden,gun:G.hud.e.gun.querySelector('.m').textContent,gunHidden:G.hud.e.gun.hidden,ot:G.hud.e.obj.children[0].textContent,os:G.hud.e.obj.children[1].textContent,cur:G.arms.cur,state:G.state})`));
-    check('HUD: health 100 + carbine 30/150 visible in FFA', hud0.hp === 100 && hud0.hpTxt === '100' && !hud0.hpHidden && hud0.gun === '30150' && !hud0.gunHidden && hud0.cur === 'carbine', JSON.stringify(hud0));
+    const hud0 = JSON.parse(await A.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,hpHidden:G.hud.e.hp.hidden,gun:G.hud.e.gun.querySelector('.m').textContent,gunHidden:G.hud.e.gun.hidden,ot:G.hud.e.obj.children[0].textContent,os:G.hud.e.obj.children[1].textContent,cur:G.arms.cur,own:[...G.arms.own],chests:G.loot?.chests?.size,state:G.state})`));
+    check('HUD: health 100 + pistol 15/75 visible in FFA (pistol-only start)', hud0.hp === 100 && hud0.hpTxt === '100' && !hud0.hpHidden && hud0.gun === '1575' && !hud0.gunHidden && hud0.cur === 'pistol' && hud0.own.length === 1 && hud0.own[0] === 'pistol', JSON.stringify(hud0));
     check('HUD: objective line shows clock, personal K/D and kill limit', hud0.ot === 'Free-for-all' && /\d+:\d\d left/.test(hud0.os) && /you 0 \/ 0/.test(hud0.os) && /first to 30/.test(hud0.os), hud0.ot + ' | ' + hud0.os);
+    check('loot view: every map chest is placed and visible in the browser', hud0.chests === FFA.chests.length, 'chests=' + hud0.chests);
 
     // ---------- fly Bravo to a spot 3 m in front of Alpha in server-valid steps ----------
     await sleep(2700);   // spawn protection (2 s) expires
@@ -332,9 +341,9 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     // ---------- a deliberate miss: no hit marker, no damage, one round spent ----------
     const dotM = await fireAt(A, { x: b0.x, y: b0.y + 40, z: b0.z });
     await sleep(350);
-    const sm = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),m:G.arms.am.carbine.m,rej:window.__rej.slice(),tx:window.__tx.fire})`));
+    const sm = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),m:G.arms.am.pistol.m,rej:window.__rej.slice(),tx:window.__tx.fire})`));
     const bm = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hits:window.__hits.length})`));
-    check('miss into the sky: no hit marker, no damage, ammo 29 (no client-side prediction)', sm.hits.length === 0 && sm.rej.length === 0 && sm.m === 29 && sm.tx === 1 && bm.hp === 100 && bm.hits === 0, `dot=${dotM} ` + JSON.stringify(sm));
+    check('miss into the sky: no hit marker, no damage, ammo 14 (no client-side prediction)', sm.hits.length === 0 && sm.rej.length === 0 && sm.m === 14 && sm.tx === 1 && bm.hp === 100 && bm.hits === 0, `dot=${dotM} ` + JSON.stringify(sm));
 
     // ---------- shot 1: body hit confirmed by the server ----------
     await aimAt(B, { x: a0.x, y: a0.y + .87, z: a0.z });
@@ -349,43 +358,36 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     check('shooter does not see duplicate remote FX', await A.ev(`!__flashes.length && !__paths.length`));
     await A.until(`window.__hits.length >= 1`, 2000, 35);
     await sleep(250);
-    const s1 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),m:G.arms.am.carbine.m,gun:G.hud.e.gun.querySelector('.m').textContent,rej:window.__rej.slice(),tx:window.__tx.fire})`));
+    const s1 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),m:G.arms.am.pistol.m,gun:G.hud.e.gun.querySelector('.m').textContent,rej:window.__rej.slice(),tx:window.__tx.fire})`));
     const b1 = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,taken:G.taken,hurtT:+G.hud.hurtT.toFixed(2),hits:window.__hits.length})`));
     check('body hit: hit marker shown only after the server SHOT frame', s1.hits.length === 1 && s1.hits[0] === 0 && s1.hm[0] === '' && dot1 > 0.9999, `dot=${dot1} hits=${JSON.stringify(s1.hits)}`);
-    check('body hit: server dealt 28 (Bravo hp 100 -> 72, HUD 72, G.taken 28)', b1.hp === 72 && b1.hpTxt === '72' && b1.taken === 28 && b1.hits === 0, JSON.stringify(b1));
-    check('body hit: magazine 29 -> 28 on the HUD (miss + hit = two rounds)', s1.m === 28 && s1.gun === '28150' && s1.tx === 2, `m=${s1.m} gun=${s1.gun}`);
+    check('body hit: server dealt 36 (Bravo hp 100 -> 64, HUD 64, G.taken 36)', b1.hp === 64 && b1.hpTxt === '64' && b1.taken === 36 && b1.hits === 0, JSON.stringify(b1));
+    check('body hit: magazine 14 -> 13 on the HUD (miss + hit = two rounds)', s1.m === 13 && s1.gun === '1375' && s1.tx === 2, `m=${s1.m} gun=${s1.gun}`);
 
     // ---------- rapid triple fire: the server accepts one round, rejects two, resyncs ammo ----------
     await aimAt(A, chest);
     await A.ev(`G.arms.fire(); G.arms.fire(); G.arms.fire(); true`);
     await A.until(`window.__rej.includes('rate')`, 2000, 35);
     await sleep(350);
-    const s2 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),m:G.arms.am.carbine.m,gun:G.hud.e.gun.querySelector('.m').textContent,rej:window.__rej.slice(),tx:window.__tx.fire})`));
+    const s2 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),m:G.arms.am.pistol.m,gun:G.hud.e.gun.querySelector('.m').textContent,rej:window.__rej.slice(),tx:window.__tx.fire})`));
     const b2 = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent})`));
     check('rapid triple fire: server accepted 1 round, rejected the rest as rate', s2.tx === 5 && s2.rej.filter(x => x === 'rate').length >= 1 && s2.hits.length === 2, `tx=${s2.tx} rej=${JSON.stringify(s2.rej)} hits=${JSON.stringify(s2.hits)}`);
-    check('rapid triple fire: ammo resynced from the server (28 -> 27, not 26)', s2.m === 27 && s2.gun === '27150', `m=${s2.m} gun=${s2.gun}`);
-    check('rapid triple fire: only one extra hit landed (Bravo 72 -> 44)', b2.hp === 44 && b2.hpTxt === '44', JSON.stringify(b2));
+    check('rapid triple fire: ammo resynced from the server (13 -> 12, not 11)', s2.m === 12 && s2.gun === '1275', `m=${s2.m} gun=${s2.gun}`);
+    check('rapid triple fire: only one extra hit landed (Bravo 64 -> 28)', b2.hp === 28 && b2.hpTxt === '28', JSON.stringify(b2));
     check('rejected shots do not produce remote flashes', await B.ev(`__flashes.length === 3`));
 
-    // ---------- shot 3: body hit (44 -> 16) ----------
-    await sleep(450);
-    const dot3 = await fireAt(A, chest);
-    await A.until(`window.__hits.length >= 3`, 2000, 35);
-    await sleep(200);
-    const b3 = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,taken:G.taken})`));
-    check('third body hit: Bravo 44 -> 16, G.taken 84', b3.hp === 16 && b3.hpTxt === '16' && b3.taken === 84 && dot3 > 0.9999, JSON.stringify(b3));
-
-    // ---------- shot 4: headshot kill (16 - 42 -> 0) ----------
+    // ---------- headshot kill (28 - 54 -> 0) ----------
     await sleep(1300);   // let heat / recoil fully decay so the cone fits inside the head sphere
     const dot4 = await fireAt(A, head);
-    await A.until(`window.__hits.length >= 4`, 2000, 35);
+    await A.until(`window.__hits.length >= 3`, 2000, 35);
     await B.until(`G.mp.dead === true && G.hud.e.obj.children[1].textContent.includes('you 0 / 1')`, 1500, 30).catch(() => {});
     await sleep(200);
-    const s4 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',nfeed:G.hud.e.feed.children.length,m:G.arms.am.carbine.m,rej:window.__rej.slice(),state:G.state,playing:G.mp.playing})`));
-    const b4 = JSON.parse(await B.ev(`JSON.stringify({dead:G.mp.dead,pdead:G.pl.dead,hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],os:G.hud.e.obj.children[1].textContent,state:G.state,hits:window.__hits.length})`));
-    check('headshot kill: kill hit marker (class k) after the confirmed SHOT frame', dot4 > 0.9999 && s4.hits.length === 4 && s4.hits[3] === 2 && s4.hm[3] === 'k' && s4.rej.length === 1, `dot=${dot4} hits=${JSON.stringify(s4.hits)} hm=${JSON.stringify(s4.hm)} rej=${JSON.stringify(s4.rej)}`);
-    check('kill feed on killer: "You M4A1 [headshot] Bravo"', /^You M4A1 \u2316 Bravo$/.test(s4.feed) && s4.nfeed >= 1, s4.feed);
-    check('kill feed on victim: "Alpha M4A1 [headshot] You"', /^Alpha M4A1 \u2316 You$/.test(b4.feed), b4.feed);
+    const s4 = JSON.parse(await A.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',nfeed:G.hud.e.feed.children.length,m:G.arms.am.pistol.m,rej:window.__rej.slice(),state:G.state,playing:G.mp.playing})`));
+    const b4 = JSON.parse(await B.ev(`JSON.stringify({dead:G.mp.dead,pdead:G.pl.dead,hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],os:G.hud.e.obj.children[1].textContent,state:G.state,hits:window.__hits.length,loot:G.loot?.loot?.size})`));
+    check('headshot kill: kill hit marker (class k) after the confirmed SHOT frame', dot4 > 0.9999 && s4.hits.length === 3 && s4.hits[2] === 2 && s4.hm[2] === 'k' && s4.rej.length === 1, `dot=${dot4} hits=${JSON.stringify(s4.hits)} hm=${JSON.stringify(s4.hm)} rej=${JSON.stringify(s4.rej)}`);
+    check('kill feed on killer: "You SIG Sauer P226 [headshot] Bravo"', /^You SIG Sauer P226 \u2316 Bravo$/.test(s4.feed) && s4.nfeed >= 1, s4.feed);
+    check('kill feed on victim: "Alpha SIG Sauer P226 [headshot] You"', /^Alpha SIG Sauer P226 \u2316 You$/.test(b4.feed), b4.feed);
+    check('kill drop: the victim\'s pistol appears as world loot for both clients', b4.loot === 1 && await A.ev(`G.loot?.loot?.size === 1`), 'B loot=' + b4.loot);
     check('death UI: Bravo dead, hp 0, "You were taken out / by Alpha . headshot"', b4.dead && b4.pdead && b4.hp === 0 && b4.hpTxt === '0' && b4.say[0] === 'You were taken out' && /^by Alpha . headshot$/.test(b4.say[1]) && b4.hits === 0, JSON.stringify(b4.say) + ' hp=' + b4.hpTxt);
     check('death UI: respawn countdown + 0/1 on the objective line, match still running', /respawning in \d\.\d s/.test(b4.os) && /you 0 \/ 1/.test(b4.os) && b4.state === 'play' && s4.state === 'play', b4.os);
     const tDead = Date.now();
@@ -402,17 +404,17 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     await B.until(`G.mp.dead === false && G.pl.hp === 100`, 7000, 40);
     const dtResp = Date.now() - tDead;
     await sleep(150);
-    const br = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,gun:G.hud.e.gun.querySelector('.m').textContent,am:G.arms.am.carbine,dead:G.mp.dead,pdead:G.pl.dead,x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],os:G.hud.e.obj.children[1].textContent,hits:window.__hits.length,rej:window.__rej.slice()})`));
+    const br = JSON.parse(await B.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,gun:G.hud.e.gun.querySelector('.m').textContent,am:G.arms.am.pistol,own:[...G.arms.own],dead:G.mp.dead,pdead:G.pl.dead,x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],os:G.hud.e.obj.children[1].textContent,hits:window.__hits.length,rej:window.__rej.slice()})`));
     const atSpawn = FFA.spawns.some(s => Math.hypot(s.x - br.x, s.z - br.z) < 0.3);
-    check('respawn after ~3 s: alive, hp 100, ammo 30/150, placed at a spawn point', dtResp > 2300 && dtResp < 4500 && br.hp === 100 && br.hpTxt === '100' && br.gun === '30150' && br.am.m === 30 && br.am.r === 150 && atSpawn && !br.dead && !br.pdead && br.say[0] === 'Respawned' && br.hits === 0, `dt=${dtResp}ms hp=${br.hpTxt} gun=${br.gun} say=${JSON.stringify(br.say)} atSpawn=${atSpawn}`);
+    check('respawn after ~3 s: alive, hp 100, pistol-only 15/75, placed at a spawn point', dtResp > 2300 && dtResp < 4500 && br.hp === 100 && br.hpTxt === '100' && br.gun === '1575' && br.am.m === 15 && br.am.r === 75 && br.own.length === 1 && br.own[0] === 'pistol' && atSpawn && !br.dead && !br.pdead && br.say[0] === 'Respawned' && br.hits === 0, `dt=${dtResp}ms hp=${br.hpTxt} gun=${br.gun} own=${JSON.stringify(br.own)} say=${JSON.stringify(br.say)} atSpawn=${atSpawn}`);
 
     // inside the 2 s protection window: fire is refused with 'protect' and ammo is resynced
     const nrej = br.rej.length;
     await B.ev(`G.arms.fire(); true`);
     await B.until(`window.__rej.slice(${nrej}).includes('protect')`, 1500, 30);
     await sleep(150);
-    const bp = JSON.parse(await B.ev(`JSON.stringify({rej:window.__rej.slice(${nrej}),am:G.arms.am.carbine,gun:G.hud.e.gun.querySelector('.m').textContent,say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],hits:window.__hits.length})`));
-    check('spawn protection: protected shooter refused (protect), ammo resynced to 30/150', bp.rej.includes('protect') && bp.am.m === 30 && bp.am.r === 150 && bp.gun === '30150' && bp.say[0] === 'Spawn protection' && bp.hits === 0, JSON.stringify(bp));
+    const bp = JSON.parse(await B.ev(`JSON.stringify({rej:window.__rej.slice(${nrej}),am:G.arms.am.pistol,gun:G.hud.e.gun.querySelector('.m').textContent,say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],hits:window.__hits.length})`));
+    check('spawn protection: protected shooter refused (protect), ammo resynced to 15/75', bp.rej.includes('protect') && bp.am.m === 15 && bp.am.r === 75 && bp.gun === '1575' && bp.say[0] === 'Spawn protection' && bp.hits === 0, JSON.stringify(bp));
 
     // ---------- reverse kill: once protection drops, Bravo flies back to the spot and kills Alpha ----------
     await sleep(2500);   // spawn protection (2 s from respawn) expires
@@ -430,7 +432,7 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
     const hpAfter = [];
     await aimAt(A, { x:bBack.x, y:bBack.y + .87, z:bBack.z });
     await A.ev(`window.__captureAt = .035`);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       if (i) await sleep(380);
       await fireAt(B, aChest);
       if (!i) {
@@ -441,22 +443,22 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
       await sleep(180);
       hpAfter.push(JSON.parse(await A.ev(`JSON.stringify({hp:G.pl.hp,txt:G.hud.e.hp.children[0].textContent,taken:G.taken})`)));
     }
-    check('Bravo damages Alpha: server hp 72 -> 44 -> 16 and Alpha HUD follows', [72,44,16].every((hp,i) => hpAfter[i].hp === hp && hpAfter[i].txt === String(hp)) && hpAfter[2].taken === 84, hpAfter.map(h => h.hp + '/' + h.txt + '/t' + h.taken).join(' '));
-    check('Alpha sees three incoming rounds from Bravo', await A.ev(`__flashes.length === 3 && __paths.length === 3 && __paths.every(p=>p.to < .8)`));
+    check('Bravo damages Alpha: server hp 64 -> 28 and Alpha HUD follows', [64,28].every((hp,i) => hpAfter[i].hp === hp && hpAfter[i].txt === String(hp)) && hpAfter[1].taken === 72, hpAfter.map(h => h.hp + '/' + h.txt + '/t' + h.taken).join(' '));
+    check('Alpha sees two incoming rounds from Bravo', await A.ev(`__flashes.length === 2 && __paths.length === 2 && __paths.every(p=>p.to < .8)`));
     await sleep(1300);
     await fireAt(B, aHead);
-    await B.until(`window.__hits.length >= 4`, 2000, 35);
+    await B.until(`window.__hits.length >= 3`, 2000, 35);
     await A.until(`G.mp.dead === true`, 2000, 40);
     await sleep(200);
     const aDead = JSON.parse(await A.ev(`JSON.stringify({dead:G.mp.dead,hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:'',say:[G.hud.e.say.children[0].textContent,G.hud.e.say.children[1].textContent],os:G.hud.e.obj.children[1].textContent,state:G.state,hits:window.__hm.slice()})`));
     const bKill = JSON.parse(await B.ev(`JSON.stringify({hits:window.__hits.slice(),hm:window.__hm.slice(),feed:G.hud.e.feed.children[0]?G.hud.e.feed.children[0].textContent:''})`));
-    check('reverse kill: Bravo headshots Alpha, kill marker + feed on both screens', bKill.hits.length === 4 && bKill.hits[3] === 2 && bKill.hm[3] === 'k' && /^You M4A1 \u2316 Alpha$/.test(bKill.feed) && /^Bravo M4A1 \u2316 You$/.test(aDead.feed), `B feed="${bKill.feed}" A feed="${aDead.feed}"`);
+    check('reverse kill: Bravo headshots Alpha, kill marker + feed on both screens', bKill.hits.length === 3 && bKill.hits[2] === 2 && bKill.hm[2] === 'k' && /^You SIG Sauer P226 \u2316 Alpha$/.test(bKill.feed) && /^Bravo SIG Sauer P226 \u2316 You$/.test(aDead.feed), `B feed="${bKill.feed}" A feed="${aDead.feed}"`);
     check('Alpha death UI: dead, hp 0, taken out by Bravo, respawn countdown, match not ended', aDead.dead && aDead.hp === 0 && aDead.hpTxt === '0' && aDead.say[0] === 'You were taken out' && /^by Bravo . headshot$/.test(aDead.say[1]) && /respawning in \d\.\d s/.test(aDead.os) && aDead.state === 'play', JSON.stringify(aDead.say) + ' | ' + aDead.os);
     await A.shot('combat-3-alpha-dead.png');
     await A.until(`G.mp.dead === false && G.pl.hp === 100`, 7000, 40);
     await sleep(200);
-    const ar = JSON.parse(await A.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,gun:G.hud.e.gun.querySelector('.m').textContent,am:G.arms.am.carbine,dead:G.mp.dead,say:G.hud.e.say.children[0].textContent,x:G.pl.p.x,z:G.pl.p.z})`));
-    check('Alpha respawns with full health and full ammo at a spawn point', ar.hp === 100 && ar.hpTxt === '100' && ar.gun === '30150' && ar.am.m === 30 && ar.am.r === 150 && !ar.dead && ar.say === 'Respawned' && FFA.spawns.some(s => Math.hypot(s.x - ar.x, s.z - ar.z) < 0.3), JSON.stringify(ar));
+    const ar = JSON.parse(await A.ev(`JSON.stringify({hp:G.pl.hp,hpTxt:G.hud.e.hp.children[0].textContent,gun:G.hud.e.gun.querySelector('.m').textContent,am:G.arms.am.pistol,own:[...G.arms.own],dead:G.mp.dead,say:G.hud.e.say.children[0].textContent,x:G.pl.p.x,z:G.pl.p.z})`));
+    check('Alpha respawns with full health and pistol-only ammo at a spawn point', ar.hp === 100 && ar.hpTxt === '100' && ar.gun === '1575' && ar.am.m === 15 && ar.am.r === 75 && ar.own.length === 1 && ar.own[0] === 'pistol' && !ar.dead && ar.say === 'Respawned' && FFA.spawns.some(s => Math.hypot(s.x - ar.x, s.z - ar.z) < 0.3), JSON.stringify(ar));
 
     // ---------- leaving resets both sessions ----------
     await A.ev(`G.toMenu()`); await B.ev(`G.toMenu()`);
@@ -499,31 +501,62 @@ async function fireAt(C, t) { const dot = await aimAt(C, t); await C.ev(`(()=>{G
       }
       return best;
     };
-    const t0 = Date.now(); let fired = 0, skipped = 0, aimBad = 0, lastFireAt = 0, endSeen = false, lastLog = 0;
+    const t0 = Date.now(); let fired = 0, skipped = 0, aimBad = 0, lastFireAt = 0, endSeen = false, lastLog = 0, restocks = 0;
     while (Date.now() - t0 < 240000) {
-      const me = JSON.parse(await B.ev(`JSON.stringify({m:G.arms.am.carbine.m,r:G.arms.am.carbine.r,st:G.arms.st,dead:G.mp.dead,state:G.state,cur:G.arms.cur,k:(G.mp.scores.find(s=>s.id===G.mp.id)||{k:0}).k})`));
+      const me = JSON.parse(await B.ev(`JSON.stringify({m:G.arms.am.pistol.m,r:G.arms.am.pistol.r,st:G.arms.st,dead:G.mp.dead,state:G.state,cur:G.arms.cur,k:(G.mp.scores.find(s=>s.id===G.mp.id)||{k:0}).k})`));
       if (me.state === 'end') { endSeen = true; break; }
       if (me.k >= FFA.killLimit) { await sleep(40); continue; }   // end frame is on its way
       if (me.dead) { await sleep(80); continue; }
-      if (me.cur !== 'carbine') { await B.ev(`G.arms.pick('carbine', true)`); await sleep(120); continue; }
+      if (me.cur !== 'pistol') { await B.ev(`G.arms.pick('pistol', true)`); await sleep(120); continue; }
+      // Low on pistol rounds: collect one of the dropped pistols (duplicate pickup restocks it)
+      // the way a player would — fly to the drop, hold KeyE, then return to the firing spot.
+      if (me.m + me.r <= 24 && me.st !== 'reload') {
+        const loot = JSON.parse(await B.ev(`JSON.stringify([...G.loot.loot.values()].map(l=>({id:l.id,w:l.w,x:l.x,y:l.y,z:l.z})))`));
+        const pool = loot.filter(l => l.w === 3);
+        if (pool.length) {
+          const l = pool.reduce((a, b) => (Math.hypot(a.x - bStart.x, a.z - bStart.z) <= Math.hypot(b.x - bStart.x, b.z - bStart.z) ? a : b));
+          const dx = bStart.x - l.x, dz = bStart.z - l.z, dl = Math.hypot(dx, dz) || 1;
+          let spot = null;
+          for (const off of [1.1, 1.4, 1.8, 0.8, 2.0]) {
+            const q = Math.min(off, dl), sx = l.x + dx / dl * q, sz = l.z + dz / dl * q;
+            const fy = solid.floor(sx, l.y + 3, sz, 10).y;
+            if (Number.isFinite(fy) && Math.abs(fy - l.y) < 1.5 && !positionBlocked(solid, { x: sx, y: fy, z: sz, flags: F.ON })) { spot = { x: sx, y: fy, z: sz }; break; }
+          }
+          if (spot) {
+            const okFly = await flyTo(B, spot, flightPath);
+            await sleep(260);
+            await B.ev(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyE'}))`);
+            const got = await B.until(`G.arms.am.pistol.m >= 15 && G.arms.am.pistol.r > 26`, 3000, 30).then(() => true).catch(() => false);
+            await sleep(100);
+            await B.ev(`window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyE'}))`);
+            await sleep(200);
+            if (got) restocks++;
+            const backOk = await flyTo(B, { x: bStart.x, y: bStart.y, z: bStart.z }, flightPath);
+            await sleep(400);
+            console.log(`  restock #${restocks}: ${okFly && got && backOk ? 'picked up a dropped pistol' : 'failed'} (loot left ${await B.ev(`G.loot.loot.size`)})`);
+            continue;
+          }
+        }
+      }
       if (me.m <= 0 || me.st === 'reload') { await sleep(50); continue; }
       const now = Date.now();
-      if (now - lastFireAt < 70) { await sleep(70 - (now - lastFireAt)); continue; }
+      if (now - lastFireAt < 170) { await sleep(170 - (now - lastFireAt)); continue; }
       const v = pick(now);
       if (!v) { await sleep(35); continue; }
       const dot = await aimAt(B, { x: v.slot.x, y: v.slot.y + 0.62, z: v.slot.z });
       if (!(dot > 0.9999)) { aimBad++; await sleep(20); continue; }
-      const res = await B.ev(`(()=>{const a=G.arms.am.carbine;if(a.m<=0||G.arms.st==='reload')return 'skip';G.arms.fire();return 'fired';})()`);
+      const res = await B.ev(`(()=>{const a=G.arms.am.pistol;if(a.m<=0||G.arms.st==='reload')return 'skip';G.arms.fire();return 'fired';})()`);
       if (res === 'fired') { fired++; lastFireAt = Date.now(); } else skipped++;
       if (Date.now() - lastLog > 10000) { lastLog = Date.now(); console.log(`  ... ${((Date.now() - t0) / 1000).toFixed(0)}s fired=${fired} kills=${me.k} mag=${me.m}/${me.r} ready=${victims.filter(v=>v.ready(now)).length}`); }
     }
     const dur2 = ((Date.now() - t0) / 1000).toFixed(1);
-    check('browser fired every winning shot and the server ended the match at 30 kills', endSeen && fired >= 100, `fired=${fired} skipped=${skipped} aimBad=${aimBad} in ${dur2}s`);
+    check('browser fired every winning shot and the server ended the match at 30 kills', endSeen && fired >= FFA.killLimit * 3, `fired=${fired} skipped=${skipped} aimBad=${aimBad} in ${dur2}s`);
 
     await B.until(`G.state === 'end' && !document.getElementById('end').hidden`, 8000);
     await sleep(350);
-    const end = JSON.parse(await B.ev(`JSON.stringify({title:document.getElementById('etitle').textContent,text:document.getElementById('etext').textContent,rows:[...document.querySelectorAll('#stats tr')].map(r=>r.textContent),retry:document.getElementById('retry').textContent,retryG:G.retry,hudHidden:G.hud.e.hud.hidden,endHidden:document.getElementById('end').hidden,sc:G.mp.scores.slice(),ms:G.mp.ms})`));
+    const end = JSON.parse(await B.ev(`JSON.stringify({title:document.getElementById('etitle').textContent,text:document.getElementById('etext').textContent,rows:[...document.querySelectorAll('#stats tr')].map(r=>r.textContent),retry:document.getElementById('retry').textContent,retryG:G.retry,hudHidden:G.hud.e.hud.hidden,endHidden:document.getElementById('end').hidden,sc:G.mp.scores.slice(),ms:G.mp.ms,loot:G.loot?.loot?.size})`));
     const rows = end.sc;
+    check('match end: every victim dropped a pistol, world drops minus collected restocks synced to the browser', end.loot === FFA.killLimit - restocks && restocks >= 1, `loot=${end.loot} restocks=${restocks}`);
     check('victory board: "Victory / You topped the free-for-all." with Back to lobby button', end.title === 'Victory' && end.text === 'You topped the free-for-all.' && end.retry === 'Back to lobby' && end.retryG === -1 && !end.endHidden && end.hudHidden && end.ms === 0, `${end.title} | ${end.text} | ${end.retry}`);
     const sorted = rows.length === 10 && rows.every((r, i) => i === 0 || rows[i - 1].k > r.k || (rows[i - 1].k === r.k && rows[i - 1].d <= r.d));
     const totalK = rows.reduce((s, r) => s + r.k, 0), totalD = rows.reduce((s, r) => s + r.d, 0);

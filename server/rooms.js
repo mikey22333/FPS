@@ -122,16 +122,21 @@ export class RoomManager {
     if (!this.canStart(room)) { fail(conn, 'NOT_READY'); return { ok: false, code: 'NOT_READY' }; }
     const now = this.now(); room.state = 'playing'; room.startAt = now; room.updatedAt = now;
     const players = [...room.players.values()];
+    // Random distinct spawns every match: shuffle the validated spawn slots and deal them out.
+    const slots = FFA.spawns.map((_, i) => i);
+    for (let i = slots.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = slots[i]; slots[i] = slots[j]; slots[j] = t; }
     for (const [index, q] of players.entries()) {
-      q.spawn = index; // respawns in the previous round may have reused a slot
+      q.spawn = slots[index]; // respawns in the previous round may have reused a slot
       const sp = FFA.spawns[q.spawn]; q.ready = true;
-      q.state = { seq: 0, x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, flags: F.ON, weapon: 0 };
+      q.state = { seq: 0, x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, flags: F.ON, weapon: 3 };
       q.stateAt = now; q.lastInputAt = 0;
     }
     room.combat.start(players);
+    const items = room.combat.items();
     const raw = JSON.stringify({
       t: MSG.START, game: FFA.id, room: room.code, mood: room.mood, epoch: this.epoch, tickMs: this.tickMs, now,
       players: players.map(q => ({ id: q.id, name: q.name, char: q.char, spawn: q.spawn })),
+      chests: items.chests, loot: items.loot,
     });
     for (const q of players) send(q.conn, raw);
     return { ok: true };
@@ -183,6 +188,12 @@ export class RoomManager {
     const p = conn.player, room = conn.room;
     if (!p || !room || room.state !== 'playing') return false;
     room.combat.setWeapon(p, w);
+    return true;
+  }
+  pickup(conn, id) {
+    const p = conn.player, room = conn.room;
+    if (!p || !room || room.state !== 'playing') return false;
+    room.combat.pickup(p, id);
     return true;
   }
 
@@ -260,9 +271,11 @@ export class RoomManager {
       p.stateAt = now; p.hist = []; p.lastInputAt = 0;
       room.combat.tick(); // finish any respawn or reload due during the outage
     } else p.ready = false;
+    const items = playing ? room.combat.items() : { chests: [], loot: [] };
     send(conn, JSON.stringify({ t: MSG.RESUMED, id, room: this.view(room), state: p.state,
       hp: p.hp, dead: p.dead, respawnMs: Math.max(0, p.respawnAt - now), fireSeq: p.fireSeq,
-      reloadMs: p.reload ? Math.max(0, (p.reload.end ?? p.reload.next) - now) : 0 }));
+      reloadMs: p.reload ? Math.max(0, (p.reload.end ?? p.reload.next) - now) : 0,
+      weapon: p.weapon, own: playing ? room.combat.ownList(p) : [], chests: items.chests, loot: items.loot }));
     if (room.state === 'playing') {
       const raw = JSON.stringify({ t: MSG.PEER_BACK, player: { id, name: p.name, char: p.char, spawn: p.spawn } });
       for (const q of room.players.values()) if (q !== p) send(q.conn, raw);

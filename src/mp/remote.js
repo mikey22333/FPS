@@ -46,7 +46,7 @@ export class Remotes {
       this.cur.set(p.id, {
         p: { x: sp.x, y: sp.y, z: sp.z }, yaw: sp.yaw, pitch: 0, roll: 0,
         v: { x: 0, y: 0, z: 0 }, sp: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0,
-        on: true, dead: false, by: 0, weapon: 0,
+        on: true, dead: false, by: 0, weapon: 3,
       });
       this._ensure(p);
     }
@@ -100,7 +100,7 @@ export class Remotes {
     const av = this.avatars.get(s.src);
     if (!av || s.src === this.me) return;
     const dir = new THREE.Vector3(s.dx, s.dy, s.dz).normalize();
-    const key = ORDER[s.weapon] || ORDER[0];
+    const key = ORDER[s.weapon] || ORDER[3];
     av.fire(key, dir);
     // Resolve the muzzle once the new aim and recoil pose has been applied.
     if (this.shots.length === 32) this.shots.shift();

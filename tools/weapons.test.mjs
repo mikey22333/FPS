@@ -148,12 +148,20 @@ test('switching guns clears heat and view-model kick without undoing aim climb',
 
 test('multiplayer respawn clears recoil and heat only for the local player', () => {
   const { arms, pl } = lane('carbine');
+  // Respawn restarts the kit with the pistol only; the partial test rig only models reset's state fields.
+  arms.reset = function (o = {}) {
+    this.own = new Set(o.own || ['pistol']); this.cur = o.first || 'pistol';
+    this.am = { pistol: { m: ARMS.pistol.mag, r: ARMS.pistol.res } };
+    this.heat = this.kz = this.kr = 0; this.st = 'idle'; this.t = 0; this.a = 0; this.cd = 0; this.tN = 0; this.tM = 0; this.off = false;
+  };
   const session = { id: 1, playing: true, G: { pl, arms } };
   const spawn = id => MpSession.prototype._respawn.call(session, { id, hp: 100, x: 2, y: 0, z: 2, yaw: 1 });
   arms.fire(); pl.recover(.04);
   spawn(2);
   assert.ok(arms.heat > 0 && pl.rec.x > 0 && pl.pitch > 0);
   spawn(1);
+  assert.equal(arms.cur, 'pistol');
+  assert.deepEqual([...arms.own], ['pistol']);
   assert.deepEqual([arms.heat, arms.kz, arms.kr, pl.rec.lengthSq(), pl.recv.lengthSq(), pl.pitch], [0, 0, 0, 0, 0, 0]);
   near(pl.yaw, 1);
 });

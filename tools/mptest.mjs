@@ -7,7 +7,7 @@ import os from 'node:os';
 import { WebSocket } from 'ws';
 import { MP, FFA, LIMITS, WORLD, STAND_EYE } from '../shared/config.js';
 import { MSG, F, BIN, encodeInput, decodeInput, encodeSnapshot, decodeSnapshot, encodeFire, sanitizeName, sanitizeCode, sanitizeChar, sanitizeMood } from '../shared/protocol.js';
-import { validateState } from '../server/validate.js';
+import { validateState, movementBlocked } from '../server/validate.js';
 import { RoomManager } from '../server/rooms.js';
 import { createMpServer } from '../server/app.js';
 import { loadWorld } from '../server/world.js';
@@ -288,21 +288,26 @@ test('live server: /health, two clients join, sync 20 Hz states, leave cleanup',
     const spawnOf = id => FFA.spawns[sa.players.find(p => p.id === id).spawn];
     const me = spawnOf(wa.id), other = spawnOf(wb.id);
     assert.ok(Math.hypot(me.x - other.x, me.z - other.z) > 20);
+    // Spawns are shuffled, so choose an open walking direction from each spawn.
+    const solid = await srv.rooms.world;
+    const dirOf = sp => [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dz]) =>
+      !movementBlocked(solid, { ...sp, seq: 1, flags: F.ON }, { ...sp, seq: 2, x: sp.x + dx * 3, z: sp.z + dz * 3 })) || [1, 0];
+    const [dxa, dza] = dirOf(me), [dxb, dzb] = dirOf(other);
 
-    const t0 = Date.now(); let seqA = 0, seqB = 0, posA = me.x, posB = other.x, acceptedStates = 0;
+    const t0 = Date.now(); let seqA = 0, seqB = 0, posA = me.x, posAz = me.z, posB = other.x, posBz = other.z, acceptedStates = 0;
     while (Date.now() - t0 < 600) {
       await new Promise(r => setTimeout(r, 50));
-      posA += .25; posB -= .25; seqA++; seqB++;
-      a.input(baseState({ seq: seqA, x: posA, y: me.y, z: me.z, yaw: .25, vx: 5, ph: seqA * .1, flags: F.ON }));
-      b.input(baseState({ seq: seqB, x: posB, y: other.y, z: other.z, yaw: -.25, vx: -5, ph: seqB * .1, flags: F.ON | F.CROUCH }));
+      posA += .25 * dxa; posAz += .25 * dza; posB += .25 * dxb; posBz += .25 * dzb; seqA++; seqB++;
+      a.input(baseState({ seq: seqA, x: posA, y: me.y, z: posAz, yaw: .25, vx: 5, ph: seqA * .1, flags: F.ON }));
+      b.input(baseState({ seq: seqB, x: posB, y: other.y, z: posBz, yaw: -.25, vx: -5, ph: seqB * .1, flags: F.ON | F.CROUCH }));
       acceptedStates++; srv.rooms.setPing(srv.rooms.rooms.get(code).players.get(wb.id).conn, 37);
     }
     const snapsA = a.snaps.filter(s => s && s.players.length === 2), snapsB = b.snaps.filter(s => s && s.players.length === 2);
     assert.ok(snapsA.length >= 8, `A received ${snapsA.length} snapshots`); assert.ok(snapsB.length >= 8, `B received ${snapsB.length} snapshots`);
     const lastA = snapsA[snapsA.length - 1], lastB = snapsB[snapsB.length - 1];
     const seenBbyA = lastA.players.find(p => p.id === wb.id), seenAbyB = lastB.players.find(p => p.id === wa.id);
-    assert.ok(Math.abs(seenBbyA.state.x - posB) < .6, `A sees B moving: ${seenBbyA.state.x} vs ${posB}`);
-    assert.ok(Math.abs(seenAbyB.state.x - posA) < .6, `B sees A moving: ${seenAbyB.state.x} vs ${posA}`);
+    assert.ok(Math.abs(seenBbyA.state.x - posB) < .6 && Math.abs(seenBbyA.state.z - posBz) < .6, `A sees B moving: ${seenBbyA.state.x},${seenBbyA.state.z} vs ${posB},${posBz}`);
+    assert.ok(Math.abs(seenAbyB.state.x - posA) < .6 && Math.abs(seenAbyB.state.z - posAz) < .6, `B sees A moving: ${seenAbyB.state.x},${seenAbyB.state.z} vs ${posA},${posAz}`);
     assert.equal(seenBbyA.state.flags & F.CROUCH, F.CROUCH, 'crouch flag relayed');
     assert.equal(seenBbyA.ping, 37, 'ping relayed');
     assert.equal(seenAbyB.ping, 0);

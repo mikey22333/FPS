@@ -71,6 +71,9 @@ export class Combat {
     this.scores = new Map();        // player id -> { k, d }
     this.endAt = 0; this.nextMatchAt = 0;
     this.solid = null;              // set once the shared world collision has loaded
+    this.chests = [];               // weapon chests left in the match: { id, name, x, y, z, w }
+    this.loot = [];                 // dropped guns waiting to be picked up: { id, w, x, y, z }
+    this.lootSeq = 0;
   }
   now() { return this.mgr.now(); }
   _send(p, obj) { try { p.conn.send(JSON.stringify(obj)); } catch { } }
@@ -91,21 +94,34 @@ export class Combat {
     this.scores = new Map();
     this.endAt = now + FFA.timeLimit * 1000;
     this.nextMatchAt = now + 1000;
+    // Every chest holds exactly one randomly chosen gun for this match.
+    this.chests = FFA.chests.map(c => ({ id: c.id, name: c.name, x: c.x, y: c.y, z: c.z, w: Math.floor(Math.random() * ORDER.length) }));
+    this.loot = []; this.lootSeq = 0;
     for (const p of players) { this.scores.set(p.id, { k: 0, d: 0 }); this.resetPlayer(p, now); }
     this._match(now);
   }
   resetPlayer(p, now = this.now()) {
     p.hp = FFA.health; p.dead = false; p.respawnAt = 0;
     p.protectUntil = now + FFA.protectMs;
-    p.weapon = 0;
-    p.ammo = {};
-    for (const k of ORDER) p.ammo[k] = { m: ARMS[k].mag, r: ARMS[k].res };
+    // Every player starts (and respawns) with the pistol only; other guns come from chests and drops.
+    const sidearm = ORDER[3];
+    p.own = new Set([sidearm]);
+    p.weapon = 3;
+    p.ammo = { [sidearm]: { m: ARMS[sidearm].mag, r: ARMS[sidearm].res } };
     p.reload = null; p.nextFireAt = now; p.fireSeq = 0;
-    p.nextRejectAt = 0; p.ammoPending = false;
+    p.nextRejectAt = 0; p.nextPickupAt = 0; p.ammoPending = false;
     p.fireTok = FFA.fireBurst; p.fireRefillAt = now;
     p.hist = [];
-    if (p.state) { p.state.flags &= ~F.DEAD; p.state.weapon = 0; }
+    if (p.state) { p.state.flags &= ~F.DEAD; p.state.weapon = 3; }
   }
+  // Serialisable item snapshot for START/RESUMED. Chest contents stay hidden until opened.
+  items() {
+    return {
+      chests: this.chests.map(c => ({ id: c.id, x: c.x, y: c.y, z: c.z })),
+      loot: this.loot.map(l => ({ id: l.id, w: l.w, x: l.x, y: l.y, z: l.z })),
+    };
+  }
+  ownList(p) { return ORDER.map((k, i) => p.own?.has(k) ? i : -1).filter(i => i >= 0); }
 
   // ---------- snapshot history ----------
   sample(p, now, state) {
@@ -132,6 +148,7 @@ export class Combat {
   setWeapon(p, w) {
     if (!this.active || this.over || this.room.state !== 'playing') return;
     if (!Number.isInteger(w) || w < 0 || w >= ORDER.length || p.dead) { this._reject(p, 'weapon'); return; }
+    if (!p.own?.has(ORDER[w])) { this._reject(p, 'weapon'); return; }
     if (w !== p.weapon) p.reload = null;
     p.weapon = w;
     if (p.state) p.state.weapon = w;   // snapshots relay the server's choice, never the client's
@@ -139,15 +156,17 @@ export class Combat {
   reload(p, w) {
     if (!this.active || this.over || this.room.state !== 'playing') return;
     if (p.dead) { this._reject(p, 'dead'); return; }
-    if (!Number.isInteger(w) || w < 0 || w >= ORDER.length || w !== p.weapon) { this._reject(p, 'weapon'); return; }
+    if (!Number.isInteger(w) || w < 0 || w >= ORDER.length || w !== p.weapon || !p.own?.has(ORDER[w])) { this._reject(p, 'weapon'); return; }
     const name = ORDER[w], arm = ARMS[name], am = p.ammo[name], now = this.now();
+    if (!am) { this._reject(p, 'weapon'); return; }
     if (p.reload) return;                                   // duplicate reload request
     if (am.m >= arm.mag || am.r <= 0) { this._reject(p, 'ammo'); return; }
     p.reload = arm.shell ? { w, shell: true, next: now + arm.rl * 1000 } : { w, end: now + arm.rl * 1000 };
   }
   _ammo(p) {
     p.ammoPending = false;
-    const list = ORDER.map((k, i) => [i, p.ammo[k].m, p.ammo[k].r]);
+    const list = [];
+    ORDER.forEach((k, i) => { if (p.own?.has(k) && p.ammo[k]) list.push([i, p.ammo[k].m, p.ammo[k].r]); });
     this._send(p, { t: MSG.AMMO, list });
   }
   _reject(p, why) {
@@ -157,6 +176,43 @@ export class Combat {
     this._send(p, { t: MSG.REJECT, why });
     // every refusal resyncs the shooter's ammo (the client predicted a shot that never happened)
     if (why !== 'state') this._ammo(p);
+  }
+
+  // ---------- weapon chests and dropped guns ----------
+  // The server owns each chest's random gun roll and every dropped-gun item. A pickup is
+  // accepted only when the item still exists and sits within reach of the player's state.
+  pickup(p, id) {
+    if (!this.active || this.over || this.room.state !== 'playing' || p.dead) return false;
+    if (typeof id !== 'string' || !id || id.length > 24) return false;
+    const now = this.now();
+    if (now < (p.nextPickupAt || 0)) return false;
+    p.nextPickupAt = now + 150;
+    const st = p.state; if (!st || !p.own) return false;
+    let at = null, w = -1, ci = -1, li = -1;
+    ci = this.chests.findIndex(c => c.id === id);
+    if (ci >= 0) { at = this.chests[ci]; w = at.w; }
+    else {
+      li = this.loot.findIndex(l => l.id === id);
+      if (li < 0) return false;
+      at = this.loot[li]; w = at.w;
+    }
+    if (Math.hypot(st.x - at.x, st.z - at.z) > 2.4 || Math.abs(st.y - at.y) > 2.6) return false;
+    if (!Number.isInteger(w) || w < 0 || w >= ORDER.length) return false;
+    if (ci >= 0) this.chests.splice(ci, 1); else this.loot.splice(li, 1);
+    const k = ORDER[w], arm = ARMS[k], fresh = !p.own.has(k);
+    if (fresh) {
+      // a new gun arrives with a full magazine and reserve, and is equipped at once
+      p.own.add(k); p.ammo[k] = { m: arm.mag, r: arm.res };
+      p.reload = null; p.weapon = w; if (p.state) p.state.weapon = w;
+    } else {
+      // duplicates restock the owned gun so a pickup is never wasted
+      const am = p.ammo[k];
+      if (am) { am.m = arm.mag; am.r = Math.min(arm.max, am.r + arm.res); }
+      else p.ammo[k] = { m: arm.mag, r: arm.res };
+    }
+    this._bcast({ t: MSG.TAKEN, id, by: p.id, w });
+    this._ammo(p);
+    return true;
   }
 
   // ---------- the shot ----------
@@ -174,8 +230,9 @@ export class Combat {
     if (p.fireTok < 1) { this._reject(p, 'flood'); return; }
     p.fireTok -= 1;
     // weapon must be owned, selected and valid
-    if (f.weapon >= ORDER.length || f.weapon !== p.weapon) { this._reject(p, 'weapon'); return; }
+    if (f.weapon >= ORDER.length || f.weapon !== p.weapon || !p.own?.has(ORDER[f.weapon])) { this._reject(p, 'weapon'); return; }
     const w = ARMS[ORDER[f.weapon]], am = p.ammo[ORDER[f.weapon]];
+    if (!w || !am) { this._reject(p, 'weapon'); return; }
     if (now + RATE_GRACE < p.nextFireAt) { this._reject(p, 'rate'); return; }   // fire-rate cooldown
     if (am.m <= 0) { this._reject(p, 'ammo'); return; }                 // server owns the magazine
     const rl = p.reload;
@@ -315,11 +372,27 @@ export class Combat {
   }
 
   // ---------- death, respawn, scoring ----------
+  _dropLoot(victim) {
+    const st = victim.state, own = victim.own;
+    if (!st || !own || !own.size) { own?.clear(); victim.ammo = {}; return; }
+    const guns = ORDER.filter(k => own.has(k)), items = [];
+    for (let i = 0; i < guns.length; i++) {
+      // fan multiple drops around the body so each gun can be seen and picked separately
+      const a = guns.length > 1 ? (i / guns.length) * 6.283 + (victim.id % 11) * .37 : 0, r = guns.length > 1 ? .42 : 0;
+      const item = { id: 'l' + (++this.lootSeq), w: ORDER.indexOf(guns[i]), x: st.x + Math.cos(a) * r, y: st.y, z: st.z + Math.sin(a) * r };
+      this.loot.push(item);
+      items.push({ id: item.id, w: item.w, x: item.x, y: item.y, z: item.z });
+    }
+    own.clear(); victim.ammo = {};
+    this._bcast({ t: MSG.LOOT, items });
+  }
   _kill(killer, victim, weapon, head, now) {
     victim.dead = true;
     victim.hp = 0;
+    victim.reload = null;
     victim.respawnAt = now + FFA.respawnMs;
     if (victim.state) victim.state.flags |= F.DEAD;        // corpses fall over in every snapshot
+    this._dropLoot(victim);                                // the victim's guns fall where they died
     const sc = this.scores.get(victim.id); if (sc) sc.d++;
     const kc = this.scores.get(killer.id); if (kc) kc.k++;
     this._bcast({
@@ -330,29 +403,32 @@ export class Combat {
     else this._match(now);   // standings and K/D land on the same tick as the kill feed
   }
   _respawn(p, now) {
-    // validated spawn assignment: the server picks the point farthest from live opponents
+    // validated spawn assignment: the server picks the point farthest from live opponents,
+    // breaking ties randomly so respawns are not biased towards the same slot.
     let best = p.spawn || 0, bestScore = -1;
     for (let i = 0; i < FFA.spawns.length; i++) {
       const s = FFA.spawns[i];
       let near = 1e9;
       for (const q of this.room.players.values()) if (q.id !== p.id && !q.dead && q.state) near = Math.min(near, Math.hypot(s.x - q.state.x, s.z - q.state.z));
-      const score = Math.min(near, 60) + (i === p.spawn ? 0 : 0);
+      const score = Math.min(near, 60) + Math.random() * .01;
       if (score > bestScore) { bestScore = score; best = i; }
     }
     const s = FFA.spawns[best];
     p.spawn = best;
     p.dead = false; p.hp = FFA.health; p.respawnAt = 0;
     p.protectUntil = now + FFA.protectMs;
-    p.reload = null; p.nextFireAt = now;
-    for (const k of ORDER) p.ammo[k] = { m: ARMS[k].mag, r: ARMS[k].res };
+    const sidearm = ORDER[3];
+    p.own = new Set([sidearm]); p.weapon = 3;
+    p.ammo = { [sidearm]: { m: ARMS[sidearm].mag, r: ARMS[sidearm].res } };
+    p.reload = null; p.nextFireAt = now; p.nextPickupAt = 0;
     const prevSeq = p.state ? p.state.seq : 0;
     p.state = {
       seq: prevSeq, x: s.x, y: s.y, z: s.z, yaw: s.yaw, pitch: 0, roll: 0,
-      vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, flags: F.ON, weapon: p.weapon,
+      vx: 0, vy: 0, vz: 0, ph: 0, eye: STAND_EYE, lift: 0, dip: 0, slide: 0, flags: F.ON, weapon: 3,
     };
     p.stateAt = now;
     p.hist = [{ t: now, x: s.x, y: s.y, z: s.z, eye: STAND_EYE }];
-    this._send(p, { t: MSG.RESPAWN, id: p.id, x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: FFA.health, protect: FFA.protectMs });
+    this._send(p, { t: MSG.RESPAWN, id: p.id, x: s.x, y: s.y, z: s.z, yaw: s.yaw, hp: FFA.health, protect: FFA.protectMs, weapon: 3, own: [3] });
     this._ammo(p);
   }
   standings() {
@@ -379,6 +455,7 @@ export class Combat {
     this.room.state = 'lobby';
     this.room.updatedAt = now;
     this.room.startAt = 0;
+    this.chests = []; this.loot = [];
     for (const p of this.room.players.values()) p.ready = false;
     const raw = JSON.stringify({ t: MSG.ROOM, room: this.mgr.view(this.room) });
     for (const p of this.room.players.values()) try { p.conn.send(raw); } catch { }
@@ -392,8 +469,9 @@ export class Combat {
       if (p.ammoPending && now >= p.nextRejectAt) this._ammo(p);
       const rl = p.reload;
       if (rl) {
-        const name = ORDER[rl.w], arm = ARMS[name], am = p.ammo[name];
-        if (rl.shell) {
+        const name = ORDER[rl.w], arm = ARMS[name], am = p.ammo?.[name];
+        if (!am) p.reload = null;
+        else if (rl.shell) {
           let changed = false;
           while (now >= rl.next && am.m < arm.mag && am.r > 0) { am.m++; am.r--; rl.next += arm.rl * 1000; changed = true; }
           if (am.m >= arm.mag || am.r <= 0) p.reload = null;

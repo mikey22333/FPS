@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { WebSocket } from 'ws';
 import { FFA } from '../shared/config.js';
 import { MSG, encodeFire, decodeFire, decodeShot, encodeShot, decodeSnapshot } from '../shared/protocol.js';
-import { ARMS } from '../shared/arms.js';
+import { ARMS, ORDER } from '../shared/arms.js';
 import { RoomManager } from '../server/rooms.js';
 import { createMpServer } from '../server/app.js';
 import { loadWorld } from '../server/world.js';
@@ -88,6 +88,14 @@ function frame(mgr, conn, over = {}) {
   return { tick: mgr.tick || 0, x: h.x, y: h.y, z: h.z, dx: 0, dy: 0, dz: -1, weapon: conn.player.weapon, ads: 1, heat: 0, seq: ++SEQ, ...over };
 }
 const shoot = (mgr, conn, over = {}) => mgr.fire(conn, frame(mgr, conn, over));
+// Test fixture: give a server-side player a gun and select it (matches start with the pistol only).
+function grant(p, w) {
+  const k = ORDER[w];
+  p.own.add(k); p.ammo[k] = { m: ARMS[k].mag, r: ARMS[k].res };
+  return w;
+}
+const arm = (conn, w) => { grant(conn.player, w); return w; };
+const equip = (mgr, conn, w) => { arm(conn, w); mgr.setWeapon(conn, w); };
 
 // ---------------------------------------------------------------------------
 // weapon damage and balance (the four shared arms, headshots, falloff, pellets)
@@ -95,6 +103,7 @@ const shoot = (mgr, conn, over = {}) => mgr.fire(conn, frame(mgr, conn, over));
 test('carbine body shot: 28 damage, ammo decremented, SHOT + DMG confirmed by the server', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.equal(B.player.hp, FFA.health - 28);
   assert.equal(A.player.ammo.carbine.m, ARMS.carbine.mag - 1);
@@ -120,7 +129,7 @@ test('shotgun at point blank: all 9 pellets land for 144 and a kill', async () =
   const { mgr, conns } = await match();
   const [A, B] = conns;
   place(B.player, 2);
-  mgr.setWeapon(A, 1);
+  equip(mgr, A, 1);
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.equal(B.player.hp, 0);
   assert.ok(B.player.dead);
@@ -135,7 +144,7 @@ test('shotgun at point blank: all 9 pellets land for 144 and a kill', async () =
 test('sniper body shot: 150 damage is lethal', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
-  mgr.setWeapon(A, 2);
+  equip(mgr, A, 2);
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.ok(B.player.dead);
   assert.equal(B.player.hp, 0);
@@ -145,6 +154,7 @@ test('sniper body shot: 150 damage is lethal', async () => {
 test('headshot: carbine at eye line multiplies 28 by 1.5 (42) and flags the SHOT', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   shoot(mgr, A, headAim(A.player, B.player));
   assert.equal(B.player.hp, FFA.health - 42);
   assert.equal(B.last(MSG.DMG).d, 42);
@@ -156,6 +166,7 @@ test('headshot: carbine at eye line multiplies 28 by 1.5 (42) and flags the SHOT
 test('falloff: a carbine shot at a target 60 world units away deals 21 damage', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   place(B.player, 60);
   shoot(mgr, A, bodyAim(A.player, B.player));
   // The capsule begins just short of 90 player metres, so 28 - (89.7 - 40) * .15 rounds to 21.
@@ -166,7 +177,7 @@ test('falloff: a carbine shot at a target 60 world units away deals 21 damage', 
 test('shotgun tube reload: one shell per rl tick, never a full refill', async () => {
   const { mgr, conns, clock, room } = await match();
   const [A] = conns;
-  mgr.setWeapon(A, 1);
+  equip(mgr, A, 1);
   shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });          // fires into the ground, m 7 -> 6
   assert.equal(A.player.ammo.shotgun.m, 6);
   mgr.reload(A, 1);
@@ -181,7 +192,7 @@ test('shotgun tube reload: one shell per rl tick, never a full refill', async ()
 test('pump between shells: firing during a tube reload is allowed and stops it', async () => {
   const { mgr, conns, clock } = await match();
   const [A] = conns;
-  mgr.setWeapon(A, 1);
+  equip(mgr, A, 1);
   shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });
   mgr.reload(A, 1);
   clock.t += 900;                              // past both rl (500 ms) and rpm (833 ms)
@@ -196,6 +207,7 @@ test('pump between shells: firing during a tube reload is allowed and stops it',
 test('fire-rate: a second shot inside the rpm cooldown is rejected and costs no ammo', async () => {
   const { mgr, conns, clock } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   shoot(mgr, A, bodyAim(A.player, B.player));
   clock.t += 10;
   shoot(mgr, A, bodyAim(A.player, B.player));
@@ -207,6 +219,7 @@ test('fire-rate: a second shot inside the rpm cooldown is rejected and costs no 
 test('empty magazine: the server owns ammo and refuses the shot', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   A.player.ammo.carbine.m = 0;
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.equal(A.last(MSG.REJECT).why, 'ammo');
@@ -216,6 +229,7 @@ test('empty magazine: the server owns ammo and refuses the shot', async () => {
 test('reload: blocked while the magazine reload runs, refilled only after w.rl seconds', async () => {
   const { mgr, conns, clock, room } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   shoot(mgr, A, bodyAim(A.player, B.player));      // m 30 -> 29
   mgr.reload(A, 0);
   assert.ok(A.player.reload);
@@ -230,23 +244,33 @@ test('reload: blocked while the magazine reload runs, refilled only after w.rl s
   assert.equal(B.player.hp, FFA.health - 28, 'the blocked shot did not hit');
 });
 
-test('invalid weapon: unknown index, unselected weapon and bad switch are all rejected', async () => {
+test('invalid weapon: unknown index, unowned gun, unselected weapon and bad switch are all rejected', async () => {
   const { mgr, conns, clock } = await match();
   const [A] = conns;
   shoot(mgr, A, { weapon: 9 });
   assert.equal(A.last(MSG.REJECT).why, 'weapon');
   clock.t += 200;
-  shoot(mgr, A, { weapon: 1 });                    // owned, but not selected
+  assert.equal(A.player.weapon, 3, 'everyone starts on the pistol');
+  mgr.setWeapon(A, 0);                             // carbine is not owned yet
+  assert.equal(A.player.weapon, 3, 'unowned switch ignored');
+  assert.equal(A.last(MSG.REJECT).why, 'weapon');
+  clock.t += 200;
+  arm(A, 1);                                       // owned, but not selected
+  shoot(mgr, A, { weapon: 1 });
   assert.equal(A.last(MSG.REJECT).why, 'weapon');
   clock.t += 200;
   mgr.setWeapon(A, 7);
-  assert.equal(A.player.weapon, 0, 'bad switch ignored');
+  assert.equal(A.player.weapon, 3, 'bad switch ignored');
+  assert.equal(A.last(MSG.REJECT).why, 'weapon');
+  clock.t += 200;
+  mgr.reload(A, 1);                                // reloading an unselected gun is refused too
   assert.equal(A.last(MSG.REJECT).why, 'weapon');
 });
 
 test('dead players cannot fire', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   A.player.dead = true;
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.equal(A.last(MSG.REJECT).why, 'dead');
@@ -304,6 +328,7 @@ test('malformed frames: short, wrong-typed and NaN fire/shot buffers decode to n
 test('wall occlusion: a player behind campus geometry takes no damage', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   B.traces = true;
   const { wall } = dirs();
   const d = wall.t + 2;                           // two metres beyond the wall face
@@ -324,7 +349,7 @@ test('observer receives three shotgun paths, shooter and legacy peer retain the 
   const { mgr, conns: [A,B,C] } = await match(3);
   place(B.player, 2); place(C.player, 12);
   A.traces = B.traces = true;
-  mgr.setWeapon(A, 1); shoot(mgr, A, bodyAim(A.player, B.player));
+  equip(mgr, A, 1); shoot(mgr, A, bodyAim(A.player, B.player));
   const bytes = B.bin()[0], shot = decodeShot(bytes);
   assert.deepEqual(A.bin()[0], C.bin()[0]);
   assert.deepEqual(bytes.subarray(0,-36), A.bin()[0]);
@@ -338,6 +363,7 @@ test('observer receives three shotgun paths, shooter and legacy peer retain the 
 test('crouch hitbox: the head zone drops with the pose', async () => {
   const { mgr, conns, clock } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   B.player.state.eye = 0.65;                      // crouched eye height
   B.player.state.flags |= 2;                      // F.CROUCH
   shoot(mgr, A, { dx: dirs().far.x, dy: 0, dz: dirs().far.z });   // standing head height: miss
@@ -352,7 +378,7 @@ test('sniper penetration: one round hits two heads and stops before the third', 
   const { mgr, conns } = await match(4);
   const [A, B, C, D] = conns;
   place(C.player, 7); place(D.player, 10);
-  mgr.setWeapon(A, 2);
+  equip(mgr, A, 2);
   shoot(mgr, A, { dx: dirs().far.x, dy: 0, dz: dirs().far.z });   // eye line hits both heads
   assert.ok(B.player.dead && C.player.dead, 'both lined-up players die');
   assert.deepEqual(decodeShot(A.bin()[0]).hits.map(h => [h.id, h.dmg, h.head]),
@@ -365,6 +391,7 @@ test('sniper penetration: one round hits two heads and stops before the third', 
 test('lag compensation: only the echoed snapshot tick counts, clamped and bounded', async () => {
   const { mgr, conns, clock } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   mgr.tick = 500;
   const aim = bodyAim(A.player, B.player);
   shoot(mgr, A, { ...aim, tick: 490 });            // 500 ms old > 300 ms reject window
@@ -386,6 +413,7 @@ test('lag compensation: only the echoed snapshot tick counts, clamped and bounde
 test('duplicate shots: a replayed fire sequence is dropped silently', async () => {
   const { mgr, conns } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   const f = frame(mgr, A, bodyAim(A.player, B.player));
   mgr.fire(A, f);
   mgr.fire(A, f);
@@ -398,6 +426,7 @@ test('duplicate shots: a replayed fire sequence is dropped silently', async () =
 test('fire flood: the per-player token bucket caps sustained fire', async () => {
   const { mgr, conns } = await match();
   const [A] = conns;
+  equip(mgr, A, 0);
   const s0 = SEQ;
   for (let i = 0; i < 70; i++) shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });
   assert.equal(A.player.fireTok, 0, 'burst of 60 drained, refill rate capped');
@@ -411,7 +440,7 @@ test('fire flood: the per-player token bucket caps sustained fire', async () => 
 test('kill attribution: scores, kill feed fields and no damage to a corpse', async () => {
   const { mgr, conns, clock } = await match();
   const [A, B] = conns;
-  mgr.setWeapon(A, 2);
+  equip(mgr, A, 2);
   shoot(mgr, A, bodyAim(A.player, B.player));      // 150: lethal
   const kill = B.last(MSG.KILL);
   assert.equal(kill.k, A.player.id);
@@ -431,13 +460,13 @@ test('kill attribution: scores, kill feed fields and no damage to a corpse', asy
   function roomScore(c) { return c.room.combat.scores; }
 });
 
-test('respawn: nothing before respawnMs, then full health, ammo and a protected spawn', async () => {
+test('respawn: nothing before respawnMs, then full health, a fresh pistol and a protected spawn', async () => {
   const { mgr, conns, clock, room } = await match();
   const [A, B] = conns;
-  mgr.setWeapon(A, 2);
+  equip(mgr, A, 2);
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.ok(B.player.dead);
-  B.player.ammo.carbine = { m: 3, r: 9 };          // corrupt the magazine to prove the reset
+  B.player.ammo.pistol = { m: 3, r: 9 };          // corrupt the magazine to prove the reset
   clock.t += 2999; room.combat.tick();
   assert.ok(B.player.dead, 'no early respawn');
   assert.equal(B.last(MSG.RESPAWN), undefined);
@@ -446,18 +475,29 @@ test('respawn: nothing before respawnMs, then full health, ammo and a protected 
   const rs = B.last(MSG.RESPAWN);
   assert.equal(rs.hp, FFA.health);
   assert.equal(rs.id, B.player.id);
+  assert.equal(rs.weapon, 3);
+  assert.deepEqual(rs.own, [3]);
   assert.equal(B.player.hp, FFA.health);
-  assert.equal(B.player.ammo.carbine.m, ARMS.carbine.mag, 'full magazine reset');
-  assert.equal(B.player.ammo.carbine.r, ARMS.carbine.res, 'full reserve reset');
+  assert.equal(B.player.weapon, 3);
+  assert.deepEqual([...B.player.own], ['pistol'], 'respawn restarts with the pistol only');
+  assert.equal(B.player.ammo.pistol.m, ARMS.pistol.mag, 'full magazine reset');
+  assert.equal(B.player.ammo.pistol.r, ARMS.pistol.res, 'full reserve reset');
   assert.equal(B.player.protectUntil, clock.t + FFA.protectMs);
   assert.ok(!(B.player.state.flags & 16), 'dead flag cleared');   // F.DEAD
+  const ammo = B.last(MSG.AMMO);
+  assert.deepEqual(ammo.list, [[3, ARMS.pistol.mag, ARMS.pistol.res]], 'AMMO lists only the owned pistol');
   const atSpawn = FFA.spawns.some(s => s.x === B.player.state.x && s.z === B.player.state.z);
   assert.ok(atSpawn, 'respawn placed on a validated spawn point');
+  // The killer picked nothing up, so the drop from the kill is still lying where B died.
+  const drop = B.last(MSG.LOOT);
+  assert.equal(drop.items.length, 1);
+  assert.deepEqual([drop.items[0].w, drop.items[0].x, drop.items[0].z], [3, dirs().far.x * 5 + ORIGIN.x, dirs().far.z * 5 + ORIGIN.z]);
 });
 
 test('spawn protection: the protected take no damage and the protected deal none', async () => {
   const { mgr, conns, clock } = await match();
   const [A, B] = conns;
+  equip(mgr, A, 0);
   B.player.protectUntil = clock.t + 2000;
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.equal(B.player.hp, FFA.health, 'protected target untouched');
@@ -474,6 +514,7 @@ test('spawn protection: the protected take no damage and the protected deal none
 test('no self-damage: a shot into your own feet cannot kill you', async () => {
   const { mgr, conns } = await match();
   const [A] = conns;
+  equip(mgr, A, 0);
   shoot(mgr, A, { dx: 0, dy: -1, dz: 0 });
   assert.equal(A.player.hp, FFA.health);
   assert.equal(decodeShot(A.bin()[0]).hits.length, 0);
@@ -484,7 +525,7 @@ test('score limit: the 30th kill ends the match and returns the room to the lobb
   const { mgr, conns, room } = await match();
   const [A, B] = conns;
   room.combat.scores.get(A.player.id).k = FFA.killLimit - 1;
-  mgr.setWeapon(A, 2);
+  equip(mgr, A, 2);
   shoot(mgr, A, bodyAim(A.player, B.player));
   const m = A.last(MSG.MATCH);
   assert.equal(m.over, 1);
@@ -521,6 +562,7 @@ test('room isolation: shots, kills and scores never cross between two live rooms
   r1.combat.solid = r2.combat.solid = await mgr.world;
   place(A.player, 0); place(B.player, 5);
   place(C.player, 0); place(D.player, 5);          // identical coordinates on purpose
+  equip(mgr, A, 0); equip(mgr, C, 0);
   shoot(mgr, A, bodyAim(A.player, B.player));
   assert.equal(B.player.hp, FFA.health - 28, 'room 1 victim hit');
   assert.equal(D.player.hp, FFA.health, 'the same coordinates in room 2 were untouched');
@@ -531,6 +573,197 @@ test('room isolation: shots, kills and scores never cross between two live rooms
   shoot(mgr, C, bodyAim(C.player, D.player));      // room 2 fights back normally
   assert.equal(D.player.hp, FFA.health - 28);
   assert.equal(r1.combat.over, false);
+});
+
+// ---------------------------------------------------------------------------
+// FFA loot: random spawns, pistol-only start, weapon chests and dropped guns
+// ---------------------------------------------------------------------------
+test('match start: random distinct spawns, pistol only, and chests whose contents stay on the server', async () => {
+  const clock = { t: 8_000_000 };
+  const mgr = new RoomManager({ now: () => clock.t });
+  const conns = [];
+  for (let i = 0; i < 10; i++) {
+    const c = fakeConn();
+    if (!i) mgr.create(c, { name: `P${i}` }); else mgr.join(c, conns[0].room.code, { name: `P${i}` });
+    conns.push(c);
+  }
+  for (const c of conns.slice(1)) mgr.setReady(c, true);
+  mgr.start(conns[0]);
+  const room = conns[0].room;
+  const start = conns[0].last(MSG.START);
+  assert.equal(start.chests.length, FFA.chests.length);
+  for (const c of start.chests) {
+    assert.deepEqual(Object.keys(c).sort(), ['id', 'x', 'y', 'z'], 'START never reveals the rolled gun');
+  }
+  assert.deepEqual(start.loot, []);
+  const players = [...room.players.values()];
+  for (const p of players) {
+    assert.equal(p.weapon, 3, 'every player starts on the pistol');
+    assert.deepEqual([...p.own], ['pistol']);
+    assert.deepEqual(Object.keys(p.ammo), ['pistol']);
+    assert.deepEqual(p.ammo.pistol, { m: ARMS.pistol.mag, r: ARMS.pistol.res });
+    const sp = FFA.spawns[p.spawn];
+    assert.deepEqual([p.state.x, p.state.y, p.state.z, p.state.weapon], [sp.x, sp.y, sp.z, 3]);
+  }
+  const seen = new Set();
+  for (let round = 0; round < 6; round++) {
+    const order = players.map(p => p.spawn);
+    assert.equal(new Set(order).size, order.length, 'no two players share a spawn');
+    assert.ok(order.every(i => Number.isInteger(i) && i >= 0 && i < FFA.spawns.length));
+    seen.add(order.join(','));
+    if (round < 5) {
+      // back to the lobby and start again: the next match re-deals the spawn slots
+      room.state = 'lobby';
+      for (const c of conns.slice(1)) mgr.setReady(c, true);
+      mgr.start(conns[0]);
+    }
+  }
+  assert.ok(seen.size > 1, 'spawns are shuffled per match, not fixed to join order');
+});
+
+test('chest pickup: one random gun per chest, equipped with full ammo, then the chest is gone', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A, B] = conns;
+  assert.equal(room.combat.chests.length, FFA.chests.length);
+  for (const c of room.combat.chests) {
+    assert.ok(Number.isInteger(c.w) && c.w >= 0 && c.w < ORDER.length);
+    assert.equal(c.name, FFA.chests.find(f => f.id === c.id).name);
+  }
+  // Walk the first player onto a chest (prefer one that is not a duplicate pistol) and open it.
+  const c = room.combat.chests.find(x => x.w !== 3) || room.combat.chests[0];
+  const at = FFA.chests.find(f => f.id === c.id);
+  A.player.state.x = at.x; A.player.state.y = at.y; A.player.state.z = at.z;
+  if (c.w === 3) A.player.ammo.pistol.m = 1;       // force the duplicate-pistol restock branch
+  assert.equal(room.combat.pickup(A.player, c.id), true);
+  const k = ORDER[c.w];
+  if (c.w === 3) {
+    assert.deepEqual([...A.player.own], ['pistol'], 'a pistol chest adds no duplicate weapon');
+    assert.equal(A.player.weapon, 3);
+    assert.equal(A.player.ammo.pistol.m, ARMS.pistol.mag, 'duplicate pickup refills the magazine');
+  } else {
+    assert.deepEqual([...A.player.own], ['pistol', k]);
+    assert.equal(A.player.weapon, c.w, 'a fresh gun is equipped at once');
+    assert.deepEqual(A.player.ammo[k], { m: ARMS[k].mag, r: ARMS[k].res });
+  }
+  assert.equal(room.combat.chests.length, FFA.chests.length - 1, 'the chest is consumed');
+  assert.ok(!room.combat.chests.some(x => x.id === c.id));
+  const taken = A.last(MSG.TAKEN);
+  assert.deepEqual(taken, { t: MSG.TAKEN, id: c.id, by: A.player.id, w: c.w });
+  assert.deepEqual(B.last(MSG.TAKEN), taken, 'everyone sees who took what');
+  const ammo = A.last(MSG.AMMO);
+  assert.deepEqual(ammo.list.find(e => e[0] === c.w), [c.w, ARMS[k].mag, ARMS[k].res]);
+  // The chest cannot be opened twice, even from right on top of it.
+  clock.t += 200;
+  const mag = A.player.ammo[k].m;
+  assert.equal(room.combat.pickup(A.player, c.id), false);
+  assert.equal(A.player.ammo[k].m, mag);
+});
+
+test('kill drops: every gun the victim carried falls as pickable loot, and respawn restores only the pistol', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A, B] = conns;
+  arm(B, 1); arm(B, 2);                            // B is carrying shotgun + sniper + pistol
+  equip(mgr, A, 2);
+  shoot(mgr, A, bodyAim(A.player, B.player));      // sniper kill
+  const pick = (conn, id) => room.combat.pickup(conn.player, id);
+  assert.ok(B.player.dead);
+  assert.deepEqual([...B.player.own], []);
+  assert.deepEqual(B.player.ammo, {});
+  const drops = B.last(MSG.LOOT).items;
+  assert.deepEqual(drops.map(d => d.w).sort(), [1, 2, 3], 'all three guns dropped');
+  const bom = B.player.state;
+  for (const d of drops) {
+    assert.equal(d.y, bom.y);
+    assert.ok(Math.hypot(d.x - bom.x, d.z - bom.z) <= .43, 'drops fan out around the body');
+    assert.ok(room.combat.loot.some(l => l.id === d.id && l.w === d.w));
+  }
+  assert.equal(new Set(drops.map(d => d.id)).size, 3);
+  // The dead victim cannot pick anything up.
+  const shotgun = drops.find(d => d.w === 1), sniper = drops.find(d => d.w === 2);
+  A.player.state.x = shotgun.x; A.player.state.y = shotgun.y; A.player.state.z = shotgun.z;
+  assert.equal(pick(B, shotgun.id), false, 'dead players cannot pick up loot');
+  // A walks over the shotgun: full gun, equipped, broadcast, ammo pushed.
+  assert.equal(pick(A, shotgun.id), true);
+  assert.ok(A.player.own.has('shotgun'));
+  assert.equal(A.player.weapon, 1);
+  assert.deepEqual(A.player.ammo.shotgun, { m: ARMS.shotgun.mag, r: ARMS.shotgun.res });
+  assert.deepEqual(A.last(MSG.TAKEN), { t: MSG.TAKEN, id: shotgun.id, by: A.player.id, w: 1 });
+  assert.deepEqual(B.last(MSG.TAKEN), A.last(MSG.TAKEN));
+  assert.equal(room.combat.loot.some(l => l.id === shotgun.id), false);
+  // Throttled within 150 ms, and out of reach from across the lawn.
+  assert.equal(pick(A, sniper.id), false);
+  clock.t += 160;
+  A.player.state.x = sniper.x + 6;
+  assert.equal(pick(A, sniper.id), false, 'too far from the sniper drop');
+  assert.ok(room.combat.loot.some(l => l.id === sniper.id), 'a refused pickup leaves the item in the world');
+  A.player.state.x = sniper.x; A.player.state.y = sniper.y; A.player.state.z = sniper.z;
+  clock.t += 160;
+  assert.equal(pick(A, sniper.id), true);
+  assert.equal(A.player.weapon, 1, 'a duplicate gun restocks without swapping off the shotgun');
+  assert.equal(A.player.ammo.sniper.m, ARMS.sniper.mag, 'duplicate pickup refills the magazine');
+  assert.equal(room.combat.loot.length, 1, 'only the pistol drop is left');
+  assert.equal(room.combat.loot[0].w, 3);
+  // B respawns with the pistol only; the pistol drop is still there for anyone to collect.
+  clock.t += 3000; room.combat.tick(); B.player.protectUntil = 0;
+  assert.equal(B.player.dead, false);
+  assert.deepEqual([...B.player.own], ['pistol']);
+  assert.equal(B.player.weapon, 3);
+  assert.equal(room.combat.loot.length, 1);
+  assert.equal(room.combat.loot[0].w, 3);
+});
+
+test('pickup rules: duplicates restock up to the reserve cap, bad ids and unknown items are ignored', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A] = conns, pick = id => room.combat.pickup(A.player, id);
+  arm(A, 1);                                       // already owns the shotgun, not selected
+  A.player.ammo.shotgun = { m: 2, r: 5 };
+  const chest = room.combat.chests[5];
+  chest.w = 1;                                     // force the roll so the test is deterministic
+  const at = FFA.chests.find(f => f.id === chest.id);
+  A.player.state.x = at.x; A.player.state.y = at.y; A.player.state.z = at.z;
+  assert.equal(pick(chest.id), true);
+  assert.equal(A.player.weapon, 3, 'a duplicate pickup keeps the equipped gun');
+  assert.deepEqual(A.player.ammo.shotgun, { m: ARMS.shotgun.mag, r: 5 + ARMS.shotgun.res });
+  // Another shotgun at the player's feet, with the reserve now high enough to test the cap.
+  A.player.ammo.shotgun.r = 40;
+  room.combat.loot.push({ id: 'lt1', w: 1, x: at.x, y: at.y, z: at.z });
+  clock.t += 200;
+  assert.equal(pick('lt1'), true);
+  assert.equal(A.player.ammo.shotgun.r, ARMS.shotgun.max, 'reserve capped at the gun maximum');
+  // Unknown, malformed and already-taken ids never grant anything.
+  for (const [i, id] of [undefined, '', 'nope', 'x'.repeat(40), 42].entries()) {
+    clock.t += 200;
+    assert.equal(pick(id), false);
+  }
+  assert.deepEqual([...A.player.own], ['pistol', 'shotgun']);
+});
+
+test('respawn placement: the server picks the furthest validated spawn from living opponents', async () => {
+  const { mgr, conns, clock, room } = await match();
+  const [A, B] = conns;
+  equip(mgr, A, 2);
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.ok(B.player.dead);
+  clock.t += 3000; room.combat.tick();
+  assert.equal(B.player.dead, false);
+  // A is still at the front lawn spawn; the respawn must maximise distance from A.
+  const dist = i => { const s = FFA.spawns[i]; return Math.min(Math.hypot(s.x - A.player.state.x, s.z - A.player.state.z), 60); };
+  const best = Math.max(...FFA.spawns.map((_, i) => dist(i)));
+  assert.ok(dist(B.player.spawn) > best - .02, 'respawn chose a furthest valid spawn');
+  assert.ok(B.player.spawn !== 0, 'never respawns on top of the live opponent');
+  const sp = FFA.spawns[B.player.spawn];
+  assert.deepEqual([B.player.state.x, B.player.state.y, B.player.state.z, B.player.state.yaw], [sp.x, sp.y, sp.z, sp.yaw]);
+});
+
+test('match end clears the remaining chests and dropped guns', async () => {
+  const { mgr, conns, room } = await match();
+  const [A, B] = conns;
+  equip(mgr, A, 2);
+  room.combat.scores.get(A.player.id).k = FFA.killLimit - 1;
+  shoot(mgr, A, bodyAim(A.player, B.player));
+  assert.equal(room.state, 'lobby');
+  assert.equal(room.combat.chests.length, 0);
+  assert.equal(room.combat.loot.length, 0);
 });
 
 // ---------------------------------------------------------------------------
@@ -573,6 +806,7 @@ async function bootPair() {
   room.combat.solid = await srv.rooms.world;
   const [pa, pb] = [...room.players.values()];
   place(pa, 0); place(pb, 5);
+  grant(pa, 0); grant(pa, 2); room.combat.setWeapon(pa, 0);   // the live shooter carries a carbine and a sniper
   return { clock, srv, A, B, pa, pb, room };
 }
 
@@ -608,16 +842,24 @@ test('live combat: rifle hit, reload rejection, sniper kill and timed respawn ov
     assert.equal(kill.d.v, pb.id);
     assert.equal(kill.d.w, 2);
     assert.ok(pb.dead);
+    // the victim's pistol falls where they died, announced to the room
+    const loot = await until(() => j(B, 'loot'));
+    assert.equal(loot.d.items.length, 1);
+    assert.equal(loot.d.items[0].w, 3, 'pistol drop');
+    assert.ok(Math.hypot(loot.d.items[0].x - pb.state.x, loot.d.items[0].z - pb.state.z) < .01);
 
-    // respawn after the configured delay, full ammo restored
+    // respawn after the configured delay: back to the pistol only, full ammo restored
     clock.t += 3000;
     const rs = await until(() => j(B, 'respawn'));
     assert.equal(rs.d.hp, FFA.health);
+    assert.equal(rs.d.weapon, 3);
+    assert.deepEqual(rs.d.own, [3]);
     assert.equal(pb.dead, false);
     assert.equal(pb.hp, FFA.health);
-    assert.equal(pb.ammo.sniper.m, ARMS.sniper.mag);
+    assert.equal(pb.ammo.pistol.m, ARMS.pistol.mag);
+    assert.equal(pb.ammo.sniper, undefined, 'respawn took the sniper away');
     const ammo = await until(() => j(B, 'ammo'));
-    assert.ok(ammo.d.list.length === 4);
+    assert.deepEqual(ammo.d.list, [[3, ARMS.pistol.mag, ARMS.pistol.res]]);
   } finally { await srv.close(); }
 });
 
@@ -642,6 +884,7 @@ test('live isolation: two rooms fight at identical coordinates without crossing'
     const pa = [...r1.players.values()][0], pb = [...r1.players.values()][1];
     const pc = [...r2.players.values()][0], pd = [...r2.players.values()][1];
     place(pa, 0); place(pb, 5); place(pc, 0); place(pd, 5);   // same world coordinates
+    grant(pa, 0); r1.combat.setWeapon(pa, 0); grant(pc, 0); r2.combat.setWeapon(pc, 0);
     A.ws.send(encodeFire(liveFrame(pa, bodyAim(pa, pb))));
     await until(() => j(B, 'dmg'));
     await wait(150);

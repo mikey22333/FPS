@@ -133,9 +133,9 @@ async function joinShooter(code, hostId) {
     shooter.sendBin(encodeInput({ ...p, seq:++seq, x:pos.x, y:pos.y, z:pos.z,
       yaw:Math.atan2(-x,-z), pitch:Math.asin(y/len), flags:F.ON|F.ADS }));
     if (d > .01 || tick < next) return;
-    shooter.sendBin(encodeFire({tick,x:pos.x,y:pos.y+p.eye,z:pos.z,dx:x/len,dy:y/len,dz:z/len,weapon:0,ads:1,heat:0,seq:++shots}));
-    if (shots%30 === 0) shooter.send({t:'reload',w:0});
-    next = tick + (shots%30 === 0 ? 46 : 3);
+    shooter.sendBin(encodeFire({tick,x:pos.x,y:pos.y+p.eye,z:pos.z,dx:x/len,dy:y/len,dz:z/len,weapon:3,ads:1,heat:0,seq:++shots}));
+    if (shots%15 === 0) shooter.send({t:'reload',w:3});
+    next = tick + (shots%15 === 0 ? 46 : 4);
   });
   await shooter.connect();
   shooter.send({t:'join',name:'Rifleman',code});
@@ -171,6 +171,7 @@ const measure = `new Promise(resolve => {
     if(${fire}) {
       G.pl.pitch = 0; // compensate for recoil to keep the same campus view
       G.I.fire = seconds % 2 < 1.2;
+      G.I.press = G.I.fire; // FFA starts with the semi-automatic pistol; pulse the trigger
     }
     if(seconds>2&&walking){walking=false;dispatchEvent(new KeyboardEvent('keyup',{code:'KeyW'}));}
     if(seconds<${duration}) return requestAnimationFrame(sample);

@@ -103,6 +103,39 @@ try {
   await until(() => roster.every(p => state(p) && distance(state(p), p.target)<.05), 'firing positions', 30000);
   await wait(500);
   console.log('10 WebSocket clients, median RTT', percentile(.5), 'ms');
+
+  // Everyone starts with the pistol only. Collect the map's weapon chests (each holds one
+  // random gun) so the host owns other weapons, then return to the firing lane.
+  const C2 = FFA.chests.find(c => c.id === 'c2'), C2_OUT = { x: 3.07, y: 0.26, z: -14.36 };
+  const C5 = FFA.chests.find(c => c.id === 'c5'), C5_OUT = { x: 10.31, y: -12.95, z: 152.26 };
+  const line = (a, b) => { const n = Math.max(1, Math.ceil(distance(a, b) / 1.0)), pts = []; for (let i = 1; i <= n; i++) { const t = i / n; pts.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t }); } return pts; };
+  const inC2 = p => Math.hypot(p.x - C2.x, p.z - C2.z) < 2.5 && Math.abs(p.y - C2.y) < 3;
+  const flyTo = async (p, to, label, timeout = 45000) => {
+    const from = { ...p.pos };
+    let path;
+    if (inC2(from)) path = [...line(from, C2_OUT), ...flightPath(C2_OUT, to)];
+    else if (to === C2) path = [...flightPath(from, C2_OUT), ...line(C2_OUT, C2)];
+    else path = flightPath(from, to);
+    p.path = path; p.target = to === C2 ? { x: C2.x, y: C2.y, z: C2.z } : to;
+    await until(() => { const s = state(p); return s && !p.path?.length && distance(s, p.target) < .05; }, label, timeout);
+    await wait(140);
+  };
+  const home = { x: origin.x, y: origin.y, z: origin.z };
+  let takenCount = 0;
+  for (const c of FFA.chests) {
+    const to = c.id === 'c2' ? C2 : c.id === 'c5' ? C5_OUT : { x: c.x, y: c.y, z: c.z };
+    await flyTo(host, to, 'chest ' + c.id);
+    host.send('pickup', { id: c.id });
+    await until(() => { const i = host.messages.findIndex(m => m.t === 'taken' && m.id === c.id); if (i < 0) return false; host.messages.splice(i, 1); return true; }, 'taken ' + c.id, 6000);
+    takenCount++; await wait(180);
+  }
+  await flyTo(host, home, 'return to firing lane');
+  const ammoList = [...host.messages].reverse().find(m => m.t === 'ammo')?.list || [];
+  const owned = new Set(ammoList.map(e => e[0]));
+  console.log(`Collected ${takenCount}/${FFA.chests.length} weapon chests; owned: ${[...owned].map(i => ORDER[i]).join(', ')}`);
+  assert.ok(owned.has(3), 'Expected the starting pistol to remain owned');
+  for (const w of [0, 1, 2]) if (!owned.has(w)) console.log(`NOTE: the chest rolls did not include ${ORDER[w]}; skipping its check this run`);
+
   const fire = async (weapon, p) => {
     G.arms.cur = ORDER[weapon]; host.send('weapon', { w: weapon });
     remotes.step(.016, performance.now());
@@ -130,20 +163,27 @@ try {
     const phase = (performance.now()-t0)*.0025;
     moving.target.x = origin.x + 1.4*Math.sin(phase); moving.vx = 3.5*Math.cos(phase);
   }, 25);
+  let hostKills = 0;
   try {
     await wait(1100);
-    for (let i=0; i<3; i++) {
-      const hits = await fire(0,moving); assert.equal(hits[0]?.id, moving.id); assert.equal(hits[0].dmg,28); await wait(350);
-    }
+    if (owned.has(0)) {
+      for (let i=0; i<3; i++) {
+        const hits = await fire(0,moving); assert.equal(hits[0]?.id, moving.id); assert.equal(hits[0].dmg,28); await wait(350);
+      }
+    } else console.log('NOTE: skipping carbine hits (not rolled by any chest this run)');
   } finally { clearInterval(strafe); moving.vx = 0; }
   const pistol = await fire(3,peers[6]);
   assert.deepEqual(pistol.map(h=>[h.id,h.dmg,h.hp]), [[peers[6].id,36,64]]); await wait(350);
-  for (const p of peers.slice(1,4)) {
-    p.retired=true; const hits = await fire(1,p);
-    assert.deepEqual(hits.map(h=>[h.id,h.dmg]), [[p.id,144]]); await wait(900);
-  }
-  const hits = await fire(2,peers[4]);
-  assert.deepEqual(hits.map(h=>[h.id,h.dmg]), peers.slice(4,6).map(p=>[p.id,150]));
+  if (owned.has(1)) {
+    for (const p of peers.slice(1,4)) {
+      p.retired=true; const hits = await fire(1,p);
+      assert.deepEqual(hits.map(h=>[h.id,h.dmg]), [[p.id,144]]); hostKills++; await wait(900);
+    }
+  } else console.log('NOTE: skipping shotgun kills (not rolled by any chest this run)');
+  if (owned.has(2)) {
+    const hits = await fire(2,peers[4]);
+    assert.deepEqual(hits.map(h=>[h.id,h.dmg]), peers.slice(4,6).map(p=>[p.id,150])); hostKills += 2;
+  } else console.log('NOTE: skipping sniper penetration (not rolled by any chest this run)');
   // Move the last peer towards a stationary player, then try to cross it in a single step.
   const [blocker, runner] = peers.slice(-2);
   runner.target.z = blocker.target.z - 0.6;
@@ -169,8 +209,12 @@ try {
   const resumed = await back.next('resumed'); assert.equal(resumed.id, host.id); assert.equal(resumed.room.players.length,10);
   assert.equal(resumed.room.host, start.players[1].id);
   assert.equal((await moving.next('peer_back')).player.id, host.id);
-  assert.equal((await back.next('ammo')).list[2][1],4);
-  assert.equal((await back.next('match')).scores.find(q=>q.id===host.id).k,5);
+  const resumedAmmo = await back.next('ammo');
+  const sniperAmmo = resumedAmmo.list.find(e => e[0] === 2);
+  if (owned.has(2)) assert.equal(sniperAmmo?.[1], 4);
+  else assert.equal(sniperAmmo, undefined);
+  assert.equal((await back.next('match')).scores.find(q=>q.id===host.id).k, hostKills);
+  console.log(`PASS resumed score ${hostKills}${owned.has(2) ? ', sniper magazine 4' : ''}`);
   await until(() => back.latest?.players.length===10, 'resumed snapshots');
   back.send('leave'); assert.equal((await moving.next('peer_leave')).reason, 'left');
   console.log('PASS late join refused, host migrated, reconnect restored score, ammo and snapshots, explicit leave');

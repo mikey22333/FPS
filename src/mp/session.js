@@ -103,7 +103,7 @@ export class MpSession {
           const A = this.G.arms, sw = me.state.weapon | 0, lw = ORDER.indexOf(A.cur);
           if (sw === lw) { this.wantW = -1; this.resyncW = false; }
           else if (this.resyncW || (this.wantAt && performance.now() - this.wantAt > 800)) {
-            this.resyncW = false; this.wantW = -1; A.pick(ORDER[sw] || ORDER[0], true);
+            this.resyncW = false; this.wantW = -1; A.pick(ORDER[sw] || ORDER[3], true);
           }
         }
       }
@@ -120,6 +120,8 @@ export class MpSession {
     net.on(MSG.AMMO, m => this._ammo(m));
     net.on(MSG.MATCH, m => this._match(m));
     net.on(MSG.REJECT, m => this._reject(m));
+    net.on(MSG.LOOT, m => { if (this.playing && Array.isArray(m.items)) this.G.loot?.addLoot(m.items); });
+    net.on(MSG.TAKEN, m => this._taken(m));
     net.on('_close', () => {
       if (this.net !== net) return;
       if (this.room && this.token) this._retry(net);
@@ -166,10 +168,13 @@ export class MpSession {
     p.p.set(s.x, s.y, s.z); p.v.set(s.vx, s.vy, s.vz); p.yaw = s.yaw; p.pitch = s.pitch;
     p.on = !!(s.flags & F.ON); p.crouch = !!(s.flags & F.CROUCH); p.h = p.crouch ? HC : HT; p.eye = s.eye;
     p.slide = s.slide; p.lift = s.lift; p.dip = s.dip;
-    a.pick(ORDER[s.weapon], true); a.rest(); a.st = 'idle'; a.want = null; a.t = a.buf = 0;
+    const own = Array.isArray(m.own) ? m.own.map(i => ORDER[i]).filter(Boolean) : [];
+    if (own.length) a.own = new Set(own);
+    a.pick(ORDER[s.weapon] || ORDER[3], true); a.rest(); a.st = 'idle'; a.want = null; a.t = a.buf = 0;
     if (m.reloadMs) { a.st = 'reload'; a.ev = 0; a.rp = [0,0,0,0,0,0]; a.t = Math.max(0, a.w.rl - m.reloadMs / 1000); }
-    this.wantAt = 0; this.resyncW = false;
+    this.wantAt = 0; this.resyncW = false; this.lastPickup = 0;
     this.remotes.setRoster(m.room.players, this.id);
+    this._items(m);
     this._cancelRetry(); this._stat(); this.G.hud.say('Reconnected', `Room ${m.room.code}`, 1.5);
   }
 
@@ -228,15 +233,17 @@ export class MpSession {
     this.spawn = FFA.spawns[me.spawn] || FFA.spawns[0];
     this.seq = 0; this.sendT = 0; this.statT = 0;
     this.lastTick = 0; this.fireSeq = 0; this.dead = false; this.respawnAt = 0;
-    this.wantW = -1; this.wantAt = 0; this.resyncW = false;
+    this.wantW = -1; this.wantAt = 0; this.resyncW = false; this.lastPickup = 0;
     this.ms = FFA.timeLimit * 1000;
     this.scores = m.players.map(p => ({ id: p.id, n: p.name, k: 0, d: 0 }));
     this.remotes.setRoster(m.players, this.id);
     this.e.stat.hidden = false;
     this.G.mpStart?.();
+    this._items(m);
     this._stat();
     this._hud();
   }
+  _items(m) { this.G.loot?.setSnapshot(Array.isArray(m?.chests) ? m.chests : [], Array.isArray(m?.loot) ? m.loot : []); }
 
   collide(p) {
     const latest = this.remotes.buf.at(-1);
@@ -262,13 +269,14 @@ export class MpSession {
     const G = this.G, p = G.pl;
     if (!p) return;
     this.seq = (this.seq + 1) >>> 0;
+    const wi = G.arms ? ORDER.indexOf(G.arms.cur) : -1;
     this.net.sendBin(encodeInput({
       seq: this.seq,
       x: p.p.x, y: p.p.y, z: p.p.z,
       yaw: p.yaw, pitch: p.pitch, roll: p.roll || 0,
       vx: p.v.x, vy: p.v.y, vz: p.v.z,
       ph: p.ph, eye: p.eye, lift: p.lift || 0, dip: p.dip || 0, slide: p.slide || 0,
-      weapon: Math.max(0, ORDER.indexOf(G.arms?.cur)),
+      weapon: wi >= 0 ? wi : 3,
       flags: (p.on ? F.ON : 0) | (p.crouch ? F.CROUCH : 0) | (p.sprint ? F.SPRINT : 0) |
         (p.slide > 0 ? F.SLIDE : 0) | (p.dead ? F.DEAD : 0) |
         (G.arms?.a > .5 ? F.ADS : 0) | (G.arms?.st === 'reload' ? F.RELOAD : 0),
@@ -284,9 +292,10 @@ export class MpSession {
     const tick = this.remotes.renderTick || this.lastTick;
     const budget = Math.max(0, Math.round((FFA.rewindMaxMs - this.net.rtt) / MP.TICK_MS));
     const age = (this.lastTick - tick) >>> 0;
+    const wi = ORDER.indexOf(A.cur);
     this.net.sendBin(encodeFire({
       tick: (this.lastTick - Math.min(age, budget)) >>> 0, x: o.x, y: o.y, z: o.z, dx: f.x, dy: f.y, dz: f.z,
-      weapon: Math.max(0, ORDER.indexOf(A.cur)), ads, heat: heat || 0, seq: ++this.fireSeq,
+      weapon: wi >= 0 ? wi : 3, ads, heat: heat || 0, seq: ++this.fireSeq,
     }));
   }
   onWeapon(w) {
@@ -297,6 +306,13 @@ export class MpSession {
   onReload(w) {
     if (!this.playing || this.retry || !this.net?.open) return;
     this.net.send({ t: MSG.RELOAD, w });
+  }
+  pickup(id) {
+    if (!this.playing || this.retry || this.dead || !this.net?.open) return;
+    const now = performance.now();
+    if (now - (this.lastPickup || 0) < 160) return;
+    this.lastPickup = now;
+    this.net.send({ t: MSG.PICKUP, id });
   }
 
   // ---------- server events ----------
@@ -312,7 +328,7 @@ export class MpSession {
       }
       return;
     }
-    const cur = this.remotes.cur.get(s.src), w = ARMS[ORDER[s.weapon] || ORDER[0]];
+    const cur = this.remotes.cur.get(s.src), w = ARMS[ORDER[s.weapon] || ORDER[3]];
     if (G.state === 'play' && !G.mapOn && !this.retry) this.remotes.shot(s);
     if (cur && w?.snd?.length) G.snd(w.snd[0], { v: .9, rev: w.scope || w.pel ? .55 : .3, p: cur.p, max: 90 });
   }
@@ -325,7 +341,7 @@ export class MpSession {
   }
   _kill(m) {
     if (!this.playing) return;
-    const G = this.G, w = ARMS[ORDER[m.w] || ORDER[0]];
+    const G = this.G, w = ARMS[ORDER[m.w] || ORDER[3]];
     G.hud?.feed(`${m.k === this.id ? '<b>You</b>' : esc(m.kn)} <b>${esc(w?.n || '')}</b>${m.head ? ' ⌖' : ''} ${m.v === this.id ? '<b>You</b>' : esc(m.vn)}`);
     if (m.v === this.id) this._die(m);
   }
@@ -341,15 +357,42 @@ export class MpSession {
     const G = this.G, p = G.pl, A = G.arms;
     this.dead = false; this.respawnAt = 0;
     if (p) { p.dead = false; p.hp = m.hp; p.armor = 0; p.hurtT = 9; p.shake = 0; p.put(m.x, m.y + .1, m.z, m.yaw); }
-    if (A) A.heat = A.kr = A.kz = 0;
-    if (A && A.st === 'reload') { A.st = 'idle'; A.t = 0; A.rest(); }
-    G.hud?.say('Respawned', 'spawn protection active', 1.6);
+    // Respawns restart with the pistol only (or whatever the server's RESPAWN payload lists).
+    const own = Array.isArray(m.own) ? m.own.map(i => ORDER[i]).filter(Boolean) : ['pistol'];
+    if (A) { A.reset({ own, first: ORDER[m.weapon] || 'pistol' }); A.off = false; }
+    this.lastPickup = 0; this.wantAt = 0; this.resyncW = false;
+    G.hud?.say('Respawned', 'pistol only · spawn protection active', 1.6);
   }
   _ammo(m) {
     if (!this.playing) return;
-    const A = this.G.arms; if (!A) return;
-    for (const [i, mm, rr] of m.list) { const k = ORDER[i]; if (A.am[k]) { A.am[k].m = mm; A.am[k].r = rr; } }
+    const A = this.G.arms; if (!A || !Array.isArray(m.list)) return;
+    // The server lists exactly the guns this player owns; reconcile the local inventory with it.
+    const own = new Set();
+    for (const [i, mm, rr] of m.list) {
+      const k = ORDER[i], w = ARMS[k];
+      if (!w) continue;
+      own.add(k);
+      if (!A.am[k]) A.am[k] = { m: ARMS[k].mag, r: ARMS[k].res };
+      A.am[k].m = mm; A.am[k].r = rr;
+    }
+    let changed = own.size !== A.own.size;
+    if (!changed) for (const k of own) if (!A.own.has(k)) { changed = true; break; }
+    if (changed) {
+      A.own = own;
+      if (!own.has(A.cur)) { const k = [...own][0] || 'pistol'; A.own.add(k); A.pick(k, true); }
+    }
     this.G.hud?.weapon(A);
+  }
+  // Another player picked something up: remove its world pick, and apply it locally when it was us.
+  _taken(m) {
+    if (!this.playing) return;
+    this.G.loot?.remove?.(m.id);
+    if (m.by !== this.id) return;
+    const G = this.G, A = G.arms, k = ORDER[m.w];
+    if (!k || !A) return;
+    A.acquire(k);
+    G.hud?.feed(`Picked up <b>${esc(ARMS[k].n)}</b>`);
+    G.snd('pick', { v: .5 });
   }
   _match(m) {
     if (Array.isArray(m.scores)) this.scores = m.scores;
@@ -403,6 +446,7 @@ export class MpSession {
     this.dead = false; this.respawnAt = 0; this.fireSeq = 0; this.lastTick = 0;
     this.scores = []; this.wantW = -1; this.wantAt = 0; this.resyncW = false;
     this.remotes.reset();
+    this.G.loot?.clear?.();
     this.e.stat.hidden = true;
     this._last = '';
     this.render();

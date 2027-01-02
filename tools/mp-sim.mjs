@@ -90,7 +90,7 @@ class Fighter {
   constructor(bot, role, slot) {
     this.b = bot; this.role = role; this.slot = slot;
     this.seq = 0; this.fireSeq = 0; this.pos = null; this.dead = false; this.protectUntil = 0;
-    this.mag = 30; this.shotsSinceAmmo = 0; this.reloadAt = 0; this.nextShotAt = 0;
+    this.mag = 15; this.shotsSinceAmmo = 0; this.reloadAt = 0; this.nextShotAt = 0;
     this.readyAt = new Map(); this.startAt = 0;
     bot.onMsg = m => {
       if (m.t === MSG.START) this.onStart(m);
@@ -127,7 +127,7 @@ class Fighter {
     this.seq++;
     b.sendBin(encodeInput({
       seq: this.seq, x: p.x, y: p.y, z: p.z, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0,
-      ph: 0, eye: EYE, lift: 0, dip: 0, slide: 0, weapon: 0, flags: F.ON,
+      ph: 0, eye: EYE, lift: 0, dip: 0, slide: 0, weapon: 3, flags: F.ON,
     }));
     if (this.role === 'killer') this.killLoop();
   }
@@ -150,15 +150,15 @@ class Fighter {
     if (now < this.startAt + FFA.protectMs + 150) return;                 // own spawn protection
     if (now < this.reloadAt) return;
     if (this.mag - this.shotsSinceAmmo <= 0) {                             // empty mag: ask the server to reload
-      this.b.send({ t: MSG.RELOAD, w: 0 }); this.reloadAt = now + 2300; return;
+      this.b.send({ t: MSG.RELOAD, w: 3 }); this.reloadAt = now + 1600; return;
     }
     if (now < this.nextShotAt) return;
     const t = this.pickTarget(); if (!t) return;
     const ox = this.pos.x, oy = this.pos.y + EYE, oz = this.pos.z;
     const tx = t.slot.x, ty = t.slot.y + .6, tz = t.slot.z;
     const dx = tx - ox, dy = ty - oy, dz = tz - oz, l = Math.hypot(dx, dy, dz) || 1;
-    this.nextShotAt = now + 95; this.shotsSinceAmmo++;
-    this.b.sendBin(encodeFire({ tick: this.b.tick, x: ox, y: oy, z: oz, dx: dx / l, dy: dy / l, dz: dz / l, weapon: 0, ads: 0, heat: 0, seq: ++this.fireSeq }));
+    this.nextShotAt = now + 165; this.shotsSinceAmmo++;
+    this.b.sendBin(encodeFire({ tick: this.b.tick, x: ox, y: oy, z: oz, dx: dx / l, dy: dy / l, dz: dz / l, weapon: 3, ads: 0, heat: 0, seq: ++this.fireSeq }));
   }
 }
 
@@ -212,8 +212,8 @@ async function main() {
     until(() => c.of(MSG.KILL, m => m.k === c.id && m.v === d.id)[0], 9000, 'room2 kill'),
   ]);
   const dmgB = b.of(MSG.DMG), dmgD = d.of(MSG.DMG);
-  check('room 1: A killed B with 4 server-confirmed carbine hits', ka.w === 0 && dmgB.length === 3 && dmgB.every(m => m.d === 28) && dmgB.map(m => m.hp).join(',') === '72,44,16', 'dmg=' + dmgB.map(m => m.d + '->' + m.hp).join(' '));
-  check('room 2: C killed D independently', kc.w === 0 && dmgD.length === 3 && dmgD.every(m => m.d === 28), 'dmg=' + dmgD.map(m => m.d + '->' + m.hp).join(' '));
+  check('room 1: A killed B with 3 server-confirmed pistol hits', ka.w === 3 && dmgB.length === 2 && dmgB.every(m => m.d === 36) && dmgB.map(m => m.hp).join(',') === '64,28', 'dmg=' + dmgB.map(m => m.d + '->' + m.hp).join(' '));
+  check('room 2: C killed D independently', kc.w === 3 && dmgD.length === 2 && dmgD.every(m => m.d === 36), 'dmg=' + dmgD.map(m => m.d + '->' + m.hp).join(' '));
   // isolation: nobody in either room ever saw the other room's combat traffic
   const ids1 = new Set([a.id, b.id]), ids2 = new Set([c.id, d.id]);
   const leak = [];
@@ -286,7 +286,7 @@ async function main() {
 
   // a shot sent after the match ended is ignored by the room (never traced, no shot/damage/kill)
   const before = { shots: bots[0].shots().length, kills: bots[0].of(MSG.KILL).length, dmg: bots[1].of(MSG.DMG).length };
-  for (let i = 0; i < 4; i++) bots[0].sendBin(encodeFire({ tick: bots[0].tick, x: K.x, y: K.y + EYE, z: K.z, dx: far.x, dy: 0, dz: far.z, weapon: 0, ads: 0, heat: 0, seq: 999990 + i }));
+  for (let i = 0; i < 4; i++) bots[0].sendBin(encodeFire({ tick: bots[0].tick, x: K.x, y: K.y + EYE, z: K.z, dx: far.x, dy: 0, dz: far.z, weapon: 3, ads: 0, heat: 0, seq: 999990 + i }));
   await sleep(300);
   const after = { shots: bots[0].shots().length, kills: bots[0].of(MSG.KILL).length, dmg: bots[1].of(MSG.DMG).length, over: bots[0].of(MSG.MATCH, m => m.over === 1).length };
   check('fire after match end is ignored (no shot, damage or kill)', after.shots === before.shots && after.kills === before.kills && after.dmg === before.dmg && after.over === 1, JSON.stringify(after));

@@ -9,7 +9,7 @@ import { FFA, MP } from '../shared/config.js';
 import { F, encodeInput, decodeShot, decodeSnapshot, BIN } from '../shared/protocol.js';
 import { MpSession } from '../src/mp/session.js';
 import { Remotes } from '../src/mp/remote.js';
-import { ORDER } from '../shared/arms.js';
+import { ARMS, ORDER } from '../shared/arms.js';
 import { contact } from '../shared/contact.js';
 import { FX } from '../src/fx.js';
 import { Vector3 } from 'three';
@@ -114,14 +114,14 @@ test('full room: host drop, migration, reserved slot, restored stats, death time
     b.send('ready', { ready: true }); await until(() => srv.rooms.canStart(room));
     guests[0].send('start'); await b.next('start');
     other.send('join', { code }); assert.equal((await other.next('error')).code, 'MATCH_IN_PROGRESS');
-    p.hp = 42; p.state.x += 1; p.ammo.sniper.m = 2; p.fireSeq = 17; room.combat.setWeapon(p, 2);
+    p.hp = 42; p.state.x += 1; p.own.add('sniper'); p.ammo.sniper = { m: 2, r: ARMS.sniper.res }; p.fireSeq = 17; room.combat.setWeapon(p, 2);
     room.combat.scores.get(id).k = 8;
     b.ws.terminate(); await guests[0].next('peer_leave');
     assert.equal(room.players.size, 9); assert.equal(room.combat.scores.has(id), false);
     other.send('resume', { ...request, token: 'wrong' }); assert.equal((await other.next('error')).code, 'RESUME_EXPIRED');
     const c = await connect(port); c.send('resume', request);
     const m = await c.next('resumed'); assert.equal(m.hp, 42); assert.equal(m.state.x, p.state.x);
-    assert.equal(m.state.weapon, 2); assert.equal(m.fireSeq, 17); assert.equal((await c.next('ammo')).list[2][1], 2);
+    assert.equal(m.state.weapon, 2); assert.equal(m.fireSeq, 17); assert.equal((await c.next('ammo')).list.find(e => e[0] === 2)[1], 2);
     assert.equal((await guests[0].next('peer_back')).player.id, id);
     assert.equal((await c.next('match')).scores.find(q => q.id === id).k, 8);
     assert.equal((await c.next('snap')).players.length, 10);
@@ -149,12 +149,15 @@ async function lane(port, mgr, rtt) {
   }
   await until(() => mgr.canStart(room)); a.send('start'); await a.next('start');
   const [shooter, first, second] = room.players.values();
+  for (const w of [0, 1, 2]) { const k = ORDER[w]; shooter.own.add(k); shooter.ammo[k] = { m: ARMS[k].mag, r: ARMS[k].res }; }
   const G = { mode: { id: 'ffa' }, arms: {}, mp: { net: { rtt } } };
   const remotes = new Remotes(G), net = { open: true, rtt, sendBin: a.sendBin };
   remotes.meta.set(first.id, first);
   remotes.avatars.set(first.id, { update() {} }); // exercise the actual visual prediction without WebGL
   const session = { G, net, remotes, playing: true, fireSeq: 0 };
-  const s = shooter.state; s.y += 5;
+  // The lane is synthetic: root it at the open Front lawn instead of the shuffled spawn slot.
+  const s = shooter.state, lane0 = FFA.spawns[0];
+  s.x = lane0.x; s.y = lane0.y + 5; s.z = lane0.z;
   const eye = { x: s.x, y: s.y + s.eye, z: s.z };
   const reset = (p, distance) => {
     p.dead = false; p.hp = 100; p.hist = []; p.protectUntil = 0;
@@ -258,7 +261,7 @@ test('server collision corrects the sender, ignores corpses and retains authorit
   const s = a.player.state; b.player.state = { ...s, x: s.x + 1 };
   mgr.input(a, { ...s, seq: 1, x: s.x + 1.5, flags: F.DEAD, weapon: 2 });
   assert.equal(a.last.t, 'correct'); assert.ok(a.player.state.x < s.x + .57);
-  assert.equal(a.player.state.flags & F.DEAD, 0); assert.equal(a.player.state.weapon, 0);
+  assert.equal(a.player.state.flags & F.DEAD, 0); assert.equal(a.player.state.weapon, 3);
   now += 50; b.player.dead = true; mgr.input(a, { ...s, seq: 2, x: s.x + 1.5 });
   assert.equal(a.player.state.x, s.x + 1.5);
 });

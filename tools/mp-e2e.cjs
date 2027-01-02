@@ -130,10 +130,48 @@ async function launch(cdpPort) {
     // then descend onto the floor (server-valid steps; velocity zeroed).
     const solid = await (await import('../server/world.js')).loadWorld();
     const { flightPath } = await import('./flypath.mjs');
+    const { FFA: FFA_CFG } = await import('../shared/config.js');
+    const { positionBlocked } = await import('../server/validate.js');
+    const { F } = await import('../shared/protocol.js');
+    const clearColumn = (x, z, y0) => { for (let y = y0; y <= 36.5; y += .25) if (positionBlocked(solid, { x, y, z, flags: F.ON })) return false; return true; };
+    // Random spawns: face A along an open 2.5 m lane so the walk-to-contact checks never start at a wall.
+    const openLane = (x, y, z, yaw0) => {
+      for (let k = 0; k < 72; k++) {
+        const d = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 36), yaw = yaw0 + d;
+        const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+        let ok = true;
+        for (let dist = .25; dist <= 2.75 && ok; dist += .25) {
+          const px = x + fx * dist, pz = z + fz * dist, fy = solid.floor(px, y + 1.5, pz, 6).y;
+          if (!Number.isFinite(fy) || Math.abs(fy - y) > 0.9 || positionBlocked(solid, { x: px, y: fy, z: pz, flags: F.ON })) ok = false;
+        }
+        if (!ok) continue;
+        const tx = x + fx * 2.5, tz = z + fz * 2.5, ty = solid.floor(tx, y + 1.5, tz, 6).y;
+        if (Number.isFinite(ty) && Math.abs(ty - y) <= 0.9 && !positionBlocked(solid, { x: tx, y: ty, z: tz, flags: F.ON }) && clearColumn(tx, tz, ty)) return { yaw, target: { x: tx, y: ty, z: tz } };
+      }
+      return null;
+    };
+    const flyBrowser = async (C, target) => {
+      const start = JSON.parse(await C.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z})`));
+      await C.ev(`window.__path = ${JSON.stringify(flightPath(start, target))}`);
+      let arrived = false;
+      for (let i = 0; i < 900 && !arrived; i++) {
+        arrived = await C.ev(`(()=>{const path=window.__path,p=G.pl.p;
+          if(!path.length)return true;
+          let left=1.3;
+          while(path.length&&left>1e-9){const t=path[0],dx=t.x-p.x,dy=t.y-p.y,dz=t.z-p.z,d=Math.hypot(dx,dy,dz);
+            if(d<=left+1e-9){p.x=t.x;p.y=t.y;p.z=t.z;left-=d;path.shift();}
+            else {const s=left/d;p.x+=dx*s;p.y+=dy*s;p.z+=dz*s;left=0;}}
+          G.pl.v.x=0;G.pl.v.y=0;G.pl.v.z=0;return path.length===0;})()`);
+        if (!arrived) await sleep(65);
+      }
+      return arrived;
+    };
     const apos = JSON.parse(await A.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z,yaw:G.pl.yaw})`));
-    const fx = -Math.sin(apos.yaw), fz = -Math.cos(apos.yaw);
-    const target = { x: apos.x + fx * 2.5, z: apos.z + fz * 2.5 };
-    target.y = solid.floor(target.x, apos.y + 4, target.z, 12).y;
+    const lane = openLane(apos.x, apos.y, apos.z, apos.yaw);
+    if (!lane) throw new Error('no open walk lane from A spawn');
+    await A.ev(`G.pl.yaw = ${lane.yaw}; true`);
+    await sleep(250);
+    const target = lane.target;
     const bstart = JSON.parse(await B.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z})`));
     await B.ev(`window.__path = ${JSON.stringify(flightPath(bstart, target))}`);
     let arrived = false;
@@ -250,19 +288,46 @@ async function launch(cdpPort) {
     let dy = (yaw1 - yaw0) % (Math.PI * 2); if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2;
     check('look rotation synced', Math.abs(dy - Math.PI / 2) < 0.35, 'dy=' + dy.toFixed(2) + 'rad');
 
-    // ---------- weapon sync: A switches, B's avatar must follow ----------
-    await A.ev(`G.arms.pick('sniper')`);
-    await A.until(`G.arms.cur === 'sniper'`, 5000);
-    await B.until(`[...G.mp.remotes.avatars.values()][0] && [...G.mp.remotes.avatars.values()][0].wkey === 'sniper'`, 8000);
-    check('B sees A switch to sniper', true);
+    // ---------- weapon sync: A opens a weapon chest with KeyE, switches to the new gun, B follows ----------
+    // Only chests with an open vertical column can be reached by the sky-descent test flight.
+    const chests = FFA_CFG.chests.filter(c => {
+      const fy = solid.floor(c.x, c.y + 1, c.z, 6).y;
+      return Number.isFinite(fy) && Math.abs(fy - c.y) < 0.5 && !positionBlocked(solid, { x: c.x, y: fy, z: c.z, flags: F.ON }) && clearColumn(c.x, c.z, fy);
+    }).map(c => ({ ...c }));
+    let got = null, opened = 0;
+    while (!got && chests.length) {
+      const aPos = JSON.parse(await A.ev(`JSON.stringify({x:G.pl.p.x,y:G.pl.p.y,z:G.pl.p.z})`));
+      chests.sort((p, q) => Math.hypot(p.x - aPos.x, p.z - aPos.z) - Math.hypot(q.x - aPos.x, q.z - aPos.z));
+      const c = chests.shift();
+      const ok = await flyBrowser(A, { x: c.x, y: c.y, z: c.z });
+      if (!ok) throw new Error('could not fly A to chest ' + c.id);
+      await sleep(250);
+      await A.until(`G.loot?.near?.id === ${JSON.stringify(c.id)}`, 4000);
+      await A.ev(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyE'}))`);
+      await A.until(`!G.loot.chests.has(${JSON.stringify(c.id)})`, 5000);
+      await sleep(120);
+      await A.ev(`window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyE'}))`);
+      opened++;
+      const after = JSON.parse(await A.ev(`JSON.stringify({own:[...G.arms.own],cur:G.arms.cur})`));
+      const extra = after.own.find(k => k !== 'pistol');
+      if (extra) got = extra;
+      await sleep(220);   // let G.use release so the next chest prompt can trigger
+    }
+    check('A opened a weapon chest with KeyE and received a new gun', !!got && opened >= 1, 'gun=' + got + ' chests=' + opened);
+    await B.until(`G.loot?.chests?.size === ${FFA_CFG.chests.length - opened}`, 4000);
+    const bChests = await B.ev(`G.loot?.chests?.size`);
+    check('B sees the opened chest removed from the loot view', bChests === FFA_CFG.chests.length - opened, 'B chests=' + bChests + ' opened=' + opened);
+    await A.until(`G.arms.cur === ${JSON.stringify(got)}`, 5000);
+    await B.until(`[...G.mp.remotes.avatars.values()][0] && [...G.mp.remotes.avatars.values()][0].wkey === ${JSON.stringify(got)}`, 8000);
+    check(`B sees A switch to the picked-up ${got}`, true);
     const gun = JSON.parse(await B.ev(`(()=>{const av=[...G.mp.remotes.avatars.values()][0];return JSON.stringify({w:av.wkey, vis:!!(av.guns[av.wkey]&&av.guns[av.wkey].wrap.visible)})})()`));
-    check('B avatar shows the sniper mount', gun.w === 'sniper' && gun.vis === true, JSON.stringify(gun));
+    check(`B avatar shows the ${got} mount`, gun.w === got && gun.vis === true, JSON.stringify(gun));
     await B.ev(aim); await sleep(600);
-    await B.shot('9-b-sees-sniper.png');
-    await A.ev(`G.arms.pick('carbine')`);
-    await A.until(`G.arms.cur === 'carbine'`, 5000);
-    await B.until(`[...G.mp.remotes.avatars.values()][0] && [...G.mp.remotes.avatars.values()][0].wkey === 'carbine'`, 8000);
-    check('B sees A switch back to carbine', true);
+    await B.shot('9-b-sees-picked-gun.png');
+    await A.ev(`G.arms.pick('pistol')`);
+    await A.until(`G.arms.cur === 'pistol'`, 5000);
+    await B.until(`[...G.mp.remotes.avatars.values()][0] && [...G.mp.remotes.avatars.values()][0].wkey === 'pistol'`, 8000);
+    check('B sees A switch back to the pistol', true);
 
     // Drop just the transport and require recovery before testing a hard browser exit.
     await B.ev(`window.oldId = G.mp.id; window.oldSocket = G.mp.net.ws; oldSocket.close()`);

@@ -8,6 +8,8 @@ export const MSG = Object.freeze({
   // Stage 4 combat (JSON control messages; shots themselves are binary)
   RELOAD: 'reload', WEAPON: 'weapon', KILL: 'kill', DMG: 'dmg', RESPAWN: 'respawn',
   AMMO: 'ammo', MATCH: 'match', REJECT: 'reject',
+  // FFA loot: weapon chests, dropped guns and pickups
+  PICKUP: 'pickup', LOOT: 'loot', TAKEN: 'taken',
 });
 export const BIN = Object.freeze({ INPUT: 0x10, SNAPSHOT: 0x20, FIRE: 0x30, SHOT: 0x31 });
 // State flags bitfield
@@ -46,7 +48,7 @@ function writeState(dv, o, s) {
   dv.setFloat32(o + 30, fin(s.ph), true); dv.setFloat32(o + 34, fin(s.eye), true); dv.setFloat32(o + 38, fin(s.lift), true);
   dv.setFloat32(o + 42, fin(s.dip), true); dv.setFloat32(o + 46, fin(s.slide), true);
   dv.setUint8(o + 50, (s.flags | 0) & 0xff);
-  dv.setUint8(o + 51, Math.max(0, Math.min(3, s.weapon | 0)));   // ORDER index; out-of-range -> 0
+  dv.setUint8(o + 51, Math.max(0, Math.min(3, (s.weapon ?? 3) | 0)));   // ORDER index; unset -> pistol (3)
 }
 function readState(dv, o) {
   const w = dv.getUint8(o + 51);
@@ -56,7 +58,7 @@ function readState(dv, o) {
     vx: dv.getInt16(o + 24, true) / 1000, vy: dv.getInt16(o + 26, true) / 1000, vz: dv.getInt16(o + 28, true) / 1000,
     ph: dv.getFloat32(o + 30, true), eye: dv.getFloat32(o + 34, true), lift: dv.getFloat32(o + 38, true),
     dip: dv.getFloat32(o + 42, true), slide: dv.getFloat32(o + 46, true), flags: dv.getUint8(o + 50),
-    weapon: w <= 3 ? w : 0,
+    weapon: w <= 3 ? w : 3,
   };
 }
 
@@ -105,7 +107,7 @@ export function encodeFire(f) {
   dv.setUint8(0, BIN.FIRE); dv.setUint32(1, f.tick >>> 0, true);
   dv.setFloat32(5, fin(f.x), true); dv.setFloat32(9, fin(f.y), true); dv.setFloat32(13, fin(f.z), true);
   dv.setFloat32(17, fin(f.dx), true); dv.setFloat32(21, fin(f.dy), true); dv.setFloat32(25, fin(f.dz), true);
-  dv.setUint8(29, Math.max(0, Math.min(3, f.weapon | 0)));
+  dv.setUint8(29, Math.max(0, Math.min(3, (f.weapon ?? 3) | 0)));
   dv.setUint8(30, Math.max(0, Math.min(255, Math.round(fin(f.ads) * 255))));
   dv.setUint8(31, Math.max(0, Math.min(255, Math.round(fin(f.heat) * 100))));
   dv.setUint32(32, f.seq >>> 0, true);
@@ -131,7 +133,7 @@ export function decodeFire(buf) {
 export function encodeShot(s) {
   const n = Math.min(4, s.hits.length), paths = Math.min(3, s.ends?.length || 0);
   const ab = new ArrayBuffer(11 + n * 8 + paths * 12), dv = new DataView(ab);
-  dv.setUint8(0, BIN.SHOT); dv.setUint32(1, s.src >>> 0, true); dv.setUint8(5, Math.max(0, Math.min(3, s.weapon | 0)));
+  dv.setUint8(0, BIN.SHOT); dv.setUint32(1, s.src >>> 0, true); dv.setUint8(5, Math.max(0, Math.min(3, (s.weapon ?? 3) | 0)));
   const q = v => Math.max(-127, Math.min(127, Math.round(fin(v) * 127)));
   dv.setInt8(6, q(s.dx)); dv.setInt8(7, q(s.dy)); dv.setInt8(8, q(s.dz));
   dv.setUint8(9, (s.head ? 1 : 0) | (s.flags || 0)); dv.setUint8(10, n);

@@ -42,6 +42,25 @@ export const FFA = Object.freeze({
     { name: 'Quad', x: 55.1, y: -1.17, z: 8.3, yaw: -0.533 },
   ].map(Object.freeze)),
 
+  // Fourteen weapon chests in three.js world metres, each snapped to walkable ground. Every
+  // match gives each chest exactly one random gun (the server rolls it and reveals it on open).
+  chests: Object.freeze([
+    { id: 'c0', name: 'Front lawn', x: 88.1, y: -4.592, z: -24.1 },
+    { id: 'c1', name: 'West lawn', x: 16.7, y: 0, z: -9.1 },
+    { id: 'c2', name: 'Amphitheatre', x: -7.9, y: 0.75, z: -10.9 },
+    { id: 'c3', name: 'CLC Terrace', x: -37.9, y: 4.9, z: 29.9 },
+    { id: 'c4', name: 'CLC lawn', x: -48.1, y: 17.7, z: -7.3 },
+    { id: 'c5', name: 'Workshop north', x: 10.1, y: -12.95, z: 151.7 },
+    { id: 'c6', name: 'Workshop south', x: 52.1, y: -13.416, z: 146.3 },
+    { id: 'c7', name: 'Applied Sciences', x: 105.5, y: -11.6, z: 109.1 },
+    { id: 'c8', name: 'Admin block', x: 133.1, y: -7.89, z: -7.9 },
+    { id: 'c9', name: 'College ground north', x: 139.1, y: -11.55, z: -61.9 },
+    { id: 'c10', name: 'College ground west', x: 169.7, y: -13.125, z: 20.3 },
+    { id: 'c11', name: 'Basketball court', x: 56.9, y: -2.601, z: -51.1 },
+    { id: 'c12', name: 'Hostel lawn', x: -24.1, y: 0.075, z: -111.7 },
+    { id: 'c13', name: 'Main gate', x: 13.7, y: -4.866, z: 106.1 },
+  ].map(Object.freeze)),
+
   // ---- Stage 4 combat rules (server-authoritative; the client may not change these) ----
   killLimit: 30,            // first player to reach this many kills wins the match
   timeLimit: 600,           // seconds; standings decide the winner when the clock expires
